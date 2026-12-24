@@ -7,7 +7,7 @@ const ENGINE = fileURLToPath(new URL('../src/engine', import.meta.url));
 
 /** エンジンで使わない名前（ENG-01: ブラウザーの API、ENG-02: 実行のたびに変わる値）。 */
 const FORBIDDEN =
-  /\b(?:window|document|navigator|localStorage|requestAnimationFrame|setTimeout|setInterval|performance|Date|Math\.random|crypto)\b/g;
+  /\b(?:window|document|navigator|localStorage|requestAnimationFrame|setTimeout|setInterval|performance|Date|Math\.random|crypto|globalThis)\b|\bMath\s*\[/g;
 
 /** コメントを除く。`//` の前が `:` のもの（URL）は残す。 */
 export function stripComments(source: string): string {
@@ -49,6 +49,7 @@ describe('エンジンの境界（ENG-01・ENG-02）', () => {
     expect(violations(file, `import '../../ui/theme.css';`)).toEqual(['import ../../ui/theme.css']);
     expect(violations(file, `const m = import('node:fs');`)).toEqual(['import node:fs']);
     expect(violations(file, `const t = Date.now() + Math.random();`)).toEqual(['Date', 'Math.random']);
+    expect(violations(file, `const t = Math['random']() + globalThis.x;`)).toEqual(['Math[', 'globalThis']);
     expect(violations(file, `import { a } from '../ratio'; // window は使わない`)).toEqual([]);
   });
 });

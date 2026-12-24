@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { centerDistance, compileMovement, parseMovement, ratio, toNumber } from '../src/engine';
+import { centerDistance, compileMovement, initialState, inspect, type Movement, parseMovement, type Ratio, ratio, toNumber } from '../src/engine';
 import { bodyWith, compiled, fixed, gear, machine, mesh, randomNumbers, rejected, sample, shuffled } from './helpers';
 
+/** 噛み合いのすべてで、歯の送られる量がつり合い、向きが逆になっているか: Za·ra + Zb·rb = 0。 */
+function expectMeshed(movement: Movement): void {
+  for (const { gears, bodies } of movement.meshes) {
+    const [a, b] = bodies.map((index) => movement.bodies[index]!.rate) as [Ratio, Ratio];
+    expect(a.num).not.toBe(0n);
+    expect(BigInt(gears[0].teeth) * a.num * b.den + BigInt(gears[1].teeth) * b.num * a.den).toBe(0n);
+  }
+}
 const codes = (list: readonly { code: string; where: string }[]) => list.map(({ code, where }) => `${code} ${where}`);
 /** ゼンマイ → a（60 歯） → b（10 歯） → ガンギ車。 */
 const simple = (parts: unknown[] = [], connections: unknown[] = []) =>
@@ -23,6 +31,7 @@ describe('回転の伝わり方（MOV-04）', () => {
         [fixed('spring', 'a'), mesh('a', 'idler'), mesh('idler', 'b'), fixed('b', 'escape')],
       ),
     );
+    expectMeshed(movement);
     expect(bodyWith(movement, 'a').rate).toEqual(ratio(1, 180));
     expect(bodyWith(movement, 'b').rate).toEqual(ratio(1, 30));
   });
@@ -30,6 +39,7 @@ describe('回転の伝わり方（MOV-04）', () => {
   it.each(['small-second', 'sweep-second'] as const)('%s は、設計書 3.2 の表の値で回る', (name) => {
     const { movement, warnings } = compiled(sample(name));
     expect(warnings).toEqual([]);
+    expectMeshed(movement);
     const perSecond = movement.beatsPerHour / 3600;
     const period = (part: string) => {
       const { num, den } = bodyWith(movement, part).rate;
@@ -90,7 +100,7 @@ describe('回らない機構（MOV-07）', () => {
 
   it('ガンギ車から離れたまとまりの矛盾も見つける', () => {
     const found = rejected(
-      simple([gear('x', 20), gear('y', 20), gear('z', 20)], [mesh('x', 'y'), mesh('y', 'z'), mesh('x', 'z')]),
+      simple([gear('x', 20), gear('y', 20), gear('z', 20)], [mesh('x', 'y', 90), mesh('x', 'z', 30), mesh('y', 'z', 330)]), // 正三角形に並べる
     );
     expect(codes(found)).toEqual(['locked y, z', 'unreached x, y, z']);
   });
@@ -104,6 +114,7 @@ describe('回らない機構（MOV-07）', () => {
     // b から出て、同じ歯数の 4 枚が四角に並ぶ輪
     const square = [mesh('b', 'c', 0), mesh('c', 'd', 90), mesh('d', 'e', 180), mesh('e', 'b', 270)];
     const { movement } = compiled(simple([gear('c', 10), gear('d', 10), gear('e', 10)], square));
+    expectMeshed(movement);
     expect(bodyWith(movement, 'd').rate).toEqual(bodyWith(movement, 'b').rate);
   });
 });
@@ -187,6 +198,69 @@ describe('軸の位置（MOV-06・MOV-11）と名前（MOV-10）', () => {
     const loop = (last: number) => simple(parts, [mesh('b', 'c', 0), mesh('c', 'd', 90), mesh('d', 'e', 180), mesh('e', 'b', last)]);
     expect(rejected(loop(280)).map(({ code }) => code)).toEqual(['misplaced']);
     expect(compiled(loop(270.1)).warnings).toEqual([]); // 0.002 mm のずれ
+  });
+
+  it('許すずれは 0.01 mm ちょうどまで', () => {
+    // a と b を、中心距離 1 mm と、それより少し長い 2 組の歯車で、同じ向きにつなぐ
+    const pair = (distance: number) =>
+      machine(
+        [gear('a', 10), gear('b', 10), gear('a2', 10, distance / 10), gear('b2', 10, distance / 10)],
+        [fixed('spring', 'escape', 'a', 'a2'), fixed('b', 'b2'), mesh('a', 'b'), mesh('a2', 'b2')],
+      );
+    expect(compiled(pair(1.0099)).warnings).toEqual([]);
+    expect(compiled(pair(1.01)).warnings).toEqual([]);
+    const [over] = rejected(pair(1.0101));
+    expect(over?.code).toBe('misplaced');
+    expect(over?.message).toContain('0.00010 mm 超え'); // 0.0101 と 0.01 の違いが読める
+  });
+
+  it('原点から遠くても、許すずれは変わらない', () => {
+    // いちばん大きな歯車を 68 段つないだ先で、上と同じ 2 組をつなぐ
+    const far = (distance: number) => {
+      const chain = Array.from({ length: 69 }, (_, i) => `w${i}`);
+      return machine(
+        [...chain.map((id) => gear(id, 1000, 1000)), gear('a', 10), gear('b', 10), gear('a2', 10, distance / 10), gear('b2', 10, distance / 10)],
+        [
+          fixed('spring', 'escape', 'w0'),
+          ...chain.slice(1).map((id, i) => mesh(`w${i}`, id)),
+          fixed('w68', 'a', 'a2'),
+          fixed('b', 'b2'),
+          mesh('a', 'b'),
+          mesh('a2', 'b2'),
+        ],
+      );
+    };
+    expect(compiled(far(1.01)).warnings).toEqual([]);
+    expect(rejected(far(1.0101)).map(({ code }) => code)).toEqual(['misplaced']);
+  });
+
+  it('力の届かない輪でも、位置の矛盾を見つける', () => {
+    const parts = ['c', 'd', 'e', 'f'].map((id) => gear(id, 10));
+    const loop = (last: number) => simple(parts, [mesh('c', 'd', 0), mesh('d', 'e', 90), mesh('e', 'f', 180), mesh('f', 'c', last)]);
+    expect(rejected(loop(90)).map(({ code }) => code).sort()).toEqual(['misplaced', 'unreached']);
+    const { movement, warnings } = compiled(loop(270));
+    expect(warnings.map(({ code }) => code)).toEqual(['unreached']);
+    expect(bodyWith(movement, 'd').position).toBeNull();
+  });
+
+  it('上限いっぱいの輪列でも、値が有限に収まる', () => {
+    // 1,000 歯と 1 歯を交互につなぎ、部品を 200 個にする
+    const stages = Array.from({ length: 99 }, (_, i) => i);
+    for (const [first, second] of [[1000, 1], [1, 1000]] as const) {
+      const json = machine(
+        stages.flatMap((i) => [gear(`p${i}`, second, 1000), gear(`w${i}`, first, 1000)]),
+        stages.flatMap((i) => [fixed(`p${i}`, `w${i}`), i === 0 ? fixed('spring', 'p0') : mesh(`w${i - 1}`, `p${i}`)]),
+      );
+      json.connections.push(fixed('w98', 'escape'));
+      const { movement } = compiled(json);
+      const reading = inspect(movement, initialState(movement));
+      const values = [
+        ...movement.meshes.map(({ distance }) => distance),
+        ...movement.bodies.flatMap(({ position, torqueRatio }) => [position!.x, position!.y, torqueRatio!]),
+        ...reading.bodies.flatMap(({ angle, torque, turnsPerSecond }) => [angle, torque!, turnsPerSecond]),
+      ];
+      expect(values.every(Number.isFinite)).toBe(true);
+    }
   });
 
   it('軸の名前。省けば、ID の順が先の部品の ID で呼ぶ', () => {

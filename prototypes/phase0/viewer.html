@@ -17,6 +17,7 @@
   .page { max-width: 1240px; margin: 0 auto; padding: 16px; display: grid; gap: 12px; }
   header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
   h1 { margin: 0; font-size: 22px; color: var(--barrel); }
+  .bars { display: grid; gap: 12px; }
   h2 { margin: 0; font-size: 14px; color: var(--muted); font-weight: 600; }
   p { margin: 0; }
   .note { color: var(--muted); font-size: 13px; font-weight: 400; }
@@ -48,8 +49,8 @@
   #watch.dial .gears, #watch.dial .plate, #watch.dial .dims { display: none; }
   #watch.train .face, #watch.train .hands { display: none; }
   #watch.skeleton .brand { display: none; }
-  .selected > path:first-child { stroke: #fff; stroke-width: 0.7; }
-  #watch.dial .selected > path:first-child { stroke: #ff9e80; stroke-width: 1.4; }
+  body:not(.look) .selected > path:first-child { stroke: #fff; stroke-width: 1; }
+  body:not(.look) #watch.dial .selected > path:first-child { stroke: #ff9e80; stroke-width: 1.4; }
   .path { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; margin-top: 6px; }
   .path button { padding: 2px 9px; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
   .path b { font-weight: 600; color: var(--text); }
@@ -71,6 +72,22 @@
   .grid dd { margin: 0; font-size: 18px; font-variant-numeric: tabular-nums; }
   .grid small { font-size: 12px; color: var(--muted); display: block; min-height: 1.7em; }
   label.check { font-size: 13px; color: var(--muted); display: inline-flex; gap: 5px; align-items: center; }
+  .spacer { flex: 1; }
+  .sync.on { border-color: var(--third); color: var(--third); }
+  /* 眺める: 説明と数値を隠し、時計を大きくする */
+  body.look .learn, body:not(.look) .enjoy { display: none !important; }
+  body.look .page { max-width: none; height: 100vh; min-height: 480px; display: flex; flex-direction: column; }
+  body.look .bars { display: flex; flex-wrap: wrap; gap: 8px; }
+  body.look .bars .panel { padding: 6px 10px; }
+  body.look .views { flex: 1; min-height: 0; grid-template: minmax(0, 1fr) / minmax(0, 1fr); align-items: stretch; }
+  body.look .side { min-height: 0; grid-template-rows: minmax(0, 1fr); }
+  body.look .views .panel { background: none; border: 0; padding: 0; min-height: 0; }
+  body.look #watch, body.look #escapement { height: 100%; }
+  body.look .caption { display: none; }
+  body.look svg [data-key] { cursor: default; }
+  body.look:not([data-view=escapement]):not([data-view=both]) .zoom, body.look[data-view=escapement] .watchPanel { display: none; }
+  body.look[data-view=both] .views { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  body.look.full .page > :not(.views) { display: none; }
   @media (max-width: 860px) { .views { grid-template-columns: 1fr; } .slider { grid-template-columns: 1fr; gap: 2px; } }
 </style>
 </head>
@@ -78,75 +95,87 @@
 <div class="page">
   <header>
     <h1>Watch Lens</h1><span>See inside every tick.</span>
-    <span class="note">Phase 0 の画面の試作。寸法と物理の値は仮の値です。</span>
+    <span class="note learn" data-tr="draft"></span>
+    <span class="spacer"></span>
+    <span class="bar" id="styles" data-label="styles" role="group"></span>
+    <span class="bar" id="langs" data-label="langs" role="group"></span>
   </header>
 
-  <section class="panel" aria-label="時計の構造">
-    <div class="bar"><h2>時計の構造</h2><span class="bar" id="presets"></span></div>
-    <p class="note" id="presetNote"></p>
+  <div class="bars">
+  <section class="panel" data-label="structure">
+    <div class="bar"><h2 data-tr="structure"></h2><span class="bar" id="presets"></span></div>
+    <p class="note learn" id="presetNote"></p>
   </section>
 
-  <section class="panel" aria-label="操作">
+  <section class="panel" data-label="controls">
     <div class="bar">
-      <button id="back">◀ Step Back</button>
-      <button id="step" class="main">Step ▶</button>
+      <button id="back" class="learn">◀ Step Back</button>
+      <button id="step" class="main learn">Step ▶</button>
       <button id="run">Run</button>
-      <button id="reset">Reset</button>
-      <select id="speed" aria-label="Run の速さ">
-        <option value="1">実際の速さ</option>
-        <option value="0.1" selected>1/10 の速さ</option>
-        <option value="0.02">1/50 の速さ</option>
+      <button id="reset" class="learn">Reset</button>
+      <select id="speed" data-label="speed">
+        <option value="1" data-tr="speed1"></option>
+        <option value="0.1" data-tr="speed10" selected></option>
+        <option value="0.02" data-tr="speed50"></option>
       </select>
-      <span class="sep"></span>
-      <button data-skip="60">1 分進める</button>
-      <button data-skip="3600">1 時間進める</button>
-      <button data-skip="21600">6 時間進める</button>
-      <button data-skip="86400">1 日進める</button>
-      <button id="wind">1 巻き巻く</button>
+      <button id="sync" class="sync" data-tr="sync"></button>
+      <span class="sep learn"></span>
+      <button class="learn" data-skip="60" data-tr="skip1m"></button>
+      <button class="learn" data-skip="3600" data-tr="skip1h"></button>
+      <button class="learn" data-skip="21600" data-tr="skip6h"></button>
+      <button class="learn" data-skip="86400" data-tr="skip1d"></button>
+      <button id="wind" data-tr="wind"></button>
+      <button id="full" class="enjoy" data-tr="full"></button>
+      <span class="note enjoy" id="lookNote" role="status"></span>
     </div>
-    <div class="slider">
-      <label for="history">履歴</label><input id="history" type="range" min="0" max="0" value="0" /><output id="historyText"></output>
+    <div class="slider learn">
+      <label for="history" data-tr="history"></label><input id="history" type="range" min="0" max="0" value="0" /><output id="historyText"></output>
     </div>
-    <div class="slider">
-      <label for="within">1 ビートの中</label><input id="within" type="range" min="0" max="1000" value="0" /><output id="withinText"></output>
+    <div class="slider learn">
+      <label for="within" data-tr="within"></label><input id="within" type="range" min="0" max="1000" value="0" /><output id="withinText"></output>
     </div>
   </section>
 
-  <section class="panel" aria-label="いま起きていること">
+  <section class="panel learn" data-label="now">
     <div class="bar phases" id="phases"></div>
     <p id="explain" aria-live="polite"></p>
   </section>
 
-  <div class="views">
-    <div class="side">
-    <section class="panel" aria-label="時計">
-      <div class="bar"><span class="bar" id="modes"></span><span class="sep"></span><span class="bar" id="layers"></span></div>
-      <svg id="watch" viewBox="-93 -93 186 186" role="img" aria-label="輪列と文字盤"></svg>
-    </section>
-  <section class="panel">
-    <h2>計測</h2>
-    <dl class="grid" id="meters"></dl>
+  <section class="panel bar" data-label="views">
+    <h2 data-tr="views"></h2><span class="bar" id="modes"></span><span class="sep learn"></span><span class="bar learn" id="layers"></span>
   </section>
+  </div>
+
+  <div class="views">
+    <div class="side watchPanel">
+      <section class="panel" data-label="watch">
+        <svg id="watch" viewBox="-93 -93 186 186" role="img" data-label="watch"></svg>
+      </section>
+      <section class="panel learn">
+        <h2 data-tr="meters"></h2>
+        <dl class="grid" id="meters"></dl>
+      </section>
     </div>
-    <div class="side">
-      <section class="panel" aria-label="選んだ部品">
-        <div class="bar"><h2>部品</h2><select id="pick" aria-label="部品を選ぶ"></select><span class="note">図の部品を押しても選べます</span></div>
+    <div class="side zoom">
+      <section class="panel learn" data-label="part">
+        <div class="bar"><h2 data-tr="part"></h2><select id="pick" data-label="pick"></select><span class="note" data-tr="pickNote"></span></div>
         <div id="part"></div>
       </section>
       <section class="panel">
-        <h2>脱進機とテンプ</h2>
-        <svg id="escapement" viewBox="-125 -288 250 262" role="img" aria-label="ガンギ車、アンクル、テンプの拡大図"></svg>
+        <h2 class="learn" data-tr="escapement"></h2>
+        <svg id="escapement" viewBox="-125 -288 250 262" role="img" data-label="escapement"></svg>
       </section>
     </div>
   </div>
 
-  <section class="panel">
-    <h2>力の通り道 <span class="note">（各軸のトルク。色の付いた部品は、いま動いている）</span></h2>
+  <section class="panel learn">
+    <h2><span data-tr="path"></span> <span class="note" data-tr="pathNote"></span></h2>
     <div class="path" id="path"></div>
   </section>
 </div>
 <script src="viewer-presets.js"></script>
 <script src="viewer-model.js"></script>
+<script src="viewer-text.js"></script>
 <script>
 'use strict';
 const { DEG, LIFT, createMovement, createSession } = globalThis.WatchModel;
@@ -165,6 +194,21 @@ const polar = (r, deg) => [r * Math.sin(deg * DEG), -r * Math.cos(deg * DEG)]; /
 const plus = ([a, b], [c, d]) => [a + c, b + d];
 const points = (list) => 'M' + list.map(([x, y]) => `${x.toFixed(2)} ${y.toFixed(2)}`).join('L') + 'Z';
 
+// ---- 言葉（viewer-text.js） ----
+const LANGS = [['ja', '日本語'], ['en', 'English']];
+const remember = (key, value) => { try { localStorage.setItem(`watch-lens-${key}`, value); } catch { /* 覚えられなくても動く */ } };
+const recall = (key) => { try { return localStorage.getItem(`watch-lens-${key}`); } catch { return null; } };
+let lang = recall('lang') ?? (navigator.language.startsWith('ja') ? 'ja' : 'en');
+/** いまの言葉の文。値を差し込む文は関数になっている。 */
+const tr = (key, ...values) => { const text = globalThis.WatchText[lang][key]; return typeof text === 'function' ? text(...values) : text; };
+const nameOf = (name) => tr('names')[name] ?? name; // 部品の名前。中では日本語の名前を鍵に使う
+const applyText = () => {
+  document.documentElement.lang = lang;
+  document.title = tr('title');
+  for (const el of document.querySelectorAll('[data-tr]')) el.textContent = tr(el.dataset.tr);
+  for (const el of document.querySelectorAll('[data-label]')) el.setAttribute('aria-label', tr(el.dataset.label));
+};
+
 // ---- 状態 ----
 let movement, session, watch;
 let selected = '二番車'; // 回転体の名前か、'アンクル'・'テンプ'
@@ -173,8 +217,7 @@ let motion = null; // { kind: 'step' | 'back' | 'run', … }
 let message = '';
 
 // ---- 歯車 ----
-const GEAR_NAMES = { barrel: '香箱の歯', 'cannon-pinion': '筒カナ', 'minute-pinion': '日の裏カナ', 'minute-wheel': '日の裏車', 'hour-wheel': '筒車', 'escape-pinion': 'ガンギカナ' };
-const gearName = (gear, body) => GEAR_NAMES[gear.id] ?? (gear.id.endsWith('-pinion') ? body.name.replace('車', 'カナ') : body.name);
+const gearName = (gear, body) => tr('gearName', gear.id, body.name);
 const gearPath = ({ teeth: z, module }) => {
   const m = module * MM, root = (z * m) / 2 - 1.2 * m, tip = (z * m) / 2 + m, q = 360 / z, list = [];
   for (let i = 0; i < z; i++) for (const [r, a] of [[root, -0.32], [tip, -0.12], [tip, 0.12], [root, 0.32]]) list.push(polar(r, q * (i + a)));
@@ -295,7 +338,7 @@ const buildWatch = (m) => {
   for (let i = 0; i < 60; i++) tick([0, 0], i % 5 ? 85.5 : 82.5, 88, i * 6, i % 5 ? 0.45 : 1.5);
   for (let i = 1; i <= 12; i++) { const [x, y] = polar(73.5, i * 30); word(x, y, 11.5, String(i), { 'font-weight': 600 }); }
   word(0, -45, 6.4, 'WATCH LENS', { 'letter-spacing': 0.8, 'font-weight': 600, class: 'brand' });
-  word(0, -37, 4, `${m.beatsPerHour.toLocaleString('ja-JP')} 振動/時`, { class: 'brand' });
+  word(0, -37, 4, tr('vph', m.beatsPerHour), { class: 'brand' });
   const secondBody = m.bodies.find((b) => b.hands.includes('second'));
   const small = secondBody && Math.hypot(...secondBody.at) > 0.5;
   if (small) {
@@ -316,27 +359,27 @@ const buildWatch = (m) => {
     const color = kind === 'second' ? '#ff5555' : css('hand');
     svg('path', { d: `M${-w * 0.7} ${tail}L${-w} ${-length * 0.45}L0 ${-length}L${w} ${-length * 0.45}L${w * 0.7} ${tail}Z`, fill: color, stroke: css('panel'), 'stroke-width': 0.3 }, g);
     svg('circle', { r: Math.max(1.6, w * 1.5), fill: color }, g);
-    hands.push({ g, body, start: start[kind] });
+    hands.push({ g, body, start: start[kind], perSecond: 360 / { hour: 43200, minute: 3600, second: 60 }[kind] });
   }
 
   // 名前と寸法
   const names = svg('g', { class: 'gears', 'pointer-events': 'none' }, root);
   const caption = (parent, [x, y], text, color, size = 5) => { svg('text', { x, y: y + size * 0.36, fill: color, 'font-size': size, 'font-weight': 600, 'text-anchor': 'middle', stroke: '#1b1c25', 'stroke-width': 1.3, 'paint-order': 'stroke' }, parent).textContent = text; };
   const radius = (body) => Math.max(...body.gears.map((g) => (g.teeth * g.module * MM) / 2), body.escape ? (body.escape.diameter * MM) / 2 : 0);
-  for (const body of m.path) caption(names, plus(at(body), polar(radius(body) * 0.68, body.label)), body.name, css(body.color));
-  caption(names, plus(balanceAt, polar(12, 180)), 'テンプ', css('balance'), 4.4);
+  for (const body of m.path) caption(names, plus(at(body), polar(radius(body) * 0.68, body.label)), nameOf(body.name), css(body.color));
+  caption(names, plus(balanceAt, polar(12, 180)), nameOf('テンプ'), css('balance'), 4.4);
   const dims = svg('g', { class: 'dims', 'pointer-events': 'none' }, root);
 
   const poseLarge = buildEscapement(zoom, m, true);
-  for (const [x, y, text, color] of [[-118, -268, 'テンプ', 'balance'], [58, -268, 'ヒゲゼンマイ', 'center'], [-118, shape.forkY + 5, 'アンクル', 'fork'], [-21, -44, 'ガンギ車', 'escape']]) {
-    svg('text', { x, y, fill: css(color), 'font-size': 10.5, stroke: css('panel'), 'stroke-width': 3, 'paint-order': 'stroke', 'pointer-events': 'none' }, zoom).textContent = text;
+  for (const [x, y, text, color] of [[-118, -268, 'テンプ', 'balance'], [58, -268, 'ヒゲゼンマイ', 'center'], [-118, shape.forkY + 5, 'アンクル', 'fork'], [0, -44, 'ガンギ車', 'escape']]) {
+    svg('text', { x, y, fill: css(color), 'font-size': 10.5, stroke: css('panel'), 'stroke-width': 3, 'paint-order': 'stroke', 'pointer-events': 'none', class: 'caption', 'text-anchor': x === 0 ? 'middle' : 'start' }, zoom).textContent = nameOf(text);
   }
 
   return {
     layer, names, dims,
-    pose(beat, pose) {
+    pose(beat, pose, set) {
       for (const w of spinning) w.el.setAttribute('transform', `translate(${at(w.body)}) rotate(${m.angleOf(w.body, beat, pose.wheel) + w.phase})`);
-      for (const h of hands) h.g.setAttribute('transform', `translate(${at(h.body)}) rotate(${h.start + m.angleOf(h.body, beat, pose.wheel)})`);
+      for (const h of hands) h.g.setAttribute('transform', `translate(${at(h.body)}) rotate(${h.start + ((set * h.perSecond) % 360) + m.angleOf(h.body, beat, pose.wheel)})`);
       poseSmall(beat, pose);
       poseLarge(beat, pose);
     },
@@ -370,36 +413,68 @@ const buildWatch = (m) => {
 };
 
 // ---- 表示の切り替え ----
-const MODES = [['skeleton', '重ねる'], ['train', '輪列'], ['dial', '文字盤']];
+/** 選べるボタンの列を作る。選ばれているものは aria-pressed で示す。 */
+const choices = (box, list, textOf, choose) => {
+  $(box).replaceChildren(...list.map((key) => {
+    const button = Object.assign(document.createElement('button'), { textContent: textOf(key) });
+    button.dataset.value = key;
+    button.addEventListener('click', () => choose(key));
+    return button;
+  }));
+};
+const press = (box, key) => { for (const b of $(box).children) b.setAttribute('aria-pressed', String(b.dataset.value === key)); };
+
+const MODES = ['skeleton', 'train', 'dial', 'escapement', 'both']; // 後の 2 つは「眺める」だけ
 let mode = 'skeleton';
+let look = false;
 const setMode = (next) => {
   mode = next;
-  $('watch').setAttribute('class', mode);
+  document.body.dataset.view = mode;
+  $('watch').setAttribute('class', mode === 'both' || mode === 'escapement' ? 'dial' : mode);
   $('layers').style.visibility = mode === 'dial' ? 'hidden' : '';
-  [...$('modes').children].forEach((b, i) => b.setAttribute('aria-pressed', String(MODES[i][0] === mode)));
+  press('modes', mode);
 };
-for (const [key, text] of MODES) {
-  const button = Object.assign(document.createElement('button'), { textContent: text });
-  button.addEventListener('click', () => setMode(key));
-  $('modes').append(button);
-}
 const shown = { main: true, escapement: true, motion: false, names: true, dims: true };
 const applyLayers = () => {
-  for (const key of ['main', 'escapement', 'motion']) watch.layer[key].style.display = shown[key] ? '' : 'none';
-  watch.names.style.visibility = shown.names ? '' : 'hidden';
-  watch.dims.style.visibility = shown.dims ? '' : 'hidden';
+  for (const key of ['main', 'escapement', 'motion']) watch.layer[key].style.display = look || shown[key] ? '' : 'none';
+  watch.names.style.visibility = shown.names && !look ? '' : 'hidden';
+  watch.dims.style.visibility = shown.dims && !look ? '' : 'hidden';
 };
-for (const [key, text] of [['main', '表輪列'], ['escapement', '脱進機'], ['motion', '日の裏'], ['names', '名前'], ['dims', '寸法']]) {
-  const label = Object.assign(document.createElement('label'), { className: 'check' });
-  const box = Object.assign(document.createElement('input'), { type: 'checkbox', checked: shown[key] });
-  box.addEventListener('change', () => { shown[key] = box.checked; applyLayers(); watch.select(selected); });
-  box.dataset.layer = key;
-  label.append(box, text);
-  $('layers').append(label);
-}
+/** 「学ぶ」と「眺める」。眺めるに入ったら、いまの時刻に合わせて動かす。 */
+const setLook = (next) => {
+  look = next;
+  document.body.classList.toggle('look', look);
+  press('styles', look ? 'look' : 'learn');
+  if (!look && (mode === 'escapement' || mode === 'both')) setMode('skeleton');
+  if (!look && document.fullscreenElement) document.exitFullscreen();
+  if (watch) applyLayers();
+};
+const buildSwitches = () => {
+  choices('langs', LANGS.map(([key]) => key), (key) => LANGS.find(([k]) => k === key)[1], (key) => { lang = key; remember('lang', lang); rebuild(); });
+  press('langs', lang);
+  choices('styles', ['learn', 'look'], tr, (key) => { setLook(key === 'look'); if (look) doSync(); else draw(); });
+  press('styles', look ? 'look' : 'learn');
+  choices('modes', MODES, (key) => tr('modes')[key], setMode);
+  for (const b of $('modes').children) b.classList.toggle('enjoy', b.dataset.value === 'escapement' || b.dataset.value === 'both');
+  press('modes', mode);
+  choices('presets', PRESETS.map((p) => p.id), (id) => tr('presets')[id][0], (id) => choose(PRESETS.find((p) => p.id === id)));
+  $('layers').replaceChildren(...Object.keys(shown).map((key) => {
+    const label = Object.assign(document.createElement('label'), { className: 'check' });
+    const box = Object.assign(document.createElement('input'), { type: 'checkbox', checked: shown[key] });
+    box.addEventListener('change', () => { shown[key] = box.checked; applyLayers(); watch.select(selected); });
+    box.dataset.layer = key;
+    label.append(box, tr('layers')[key]);
+    return label;
+  }));
+  $('phases').replaceChildren(...PHASES.map((_, i) => {
+    const button = Object.assign(document.createElement('button'), { textContent: tr('phases')[i] });
+    button.addEventListener('click', () => { halt(); u = STARTS[i] + SHARE[i] * 0.5; draw(); });
+    return button;
+  }));
+};
 
 // ---- 1 ビートの中の見せ方: 速すぎる区間を引き伸ばす ----
-const PHASES = [['rest', '静止'], ['unlock', '解放'], ['impulse', '衝撃'], ['drop', '落下'], ['hold', '静止']];
+const PHASES = ['rest', 'unlock', 'impulse', 'drop', 'hold'];
 const SHARE = [0.2, 0.16, 0.3, 0.12, 0.22];
 const STARTS = SHARE.map((_, i) => SHARE.slice(0, i).reduce((a, b) => a + b, 0));
 const locate = (v) => { // 引き伸ばした位置 0〜1 → 区間と割合
@@ -412,64 +487,59 @@ const stretched = (beat, seconds) => { // 実際の時間 → 引き伸ばした
   while (i > 0 && seconds < beat.segments[i].t) i--;
   return STARTS[i] + SHARE[i] * Math.min(1, (seconds - beat.segments[i].t) / beat.segments[i].seconds);
 };
-PHASES.forEach(([, text], i) => {
-  const button = Object.assign(document.createElement('button'), { textContent: text });
-  button.addEventListener('click', () => { halt(); u = STARTS[i] + SHARE[i] * 0.5; draw(); });
-  $('phases').append(button);
-});
 
 // ---- 数値の書き方 ----
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const digits = (v, n = 3) => Number(v.toPrecision(n)).toLocaleString('ja-JP', { maximumFractionDigits: 8 });
-const fixed = (v, n) => { const t = v.toFixed(n); return Number(t) === 0 ? t.replace('-', '') : t; }; // 「-0.0」を出さない
+const digits = (v, n = 3) => Number(v.toPrecision(n)).toLocaleString('en-US', { maximumFractionDigits: 8 });
+const fixed = (v, n) => { const text = v.toFixed(n); return Number(text) === 0 ? text.replace('-', '') : text; }; // 「-0.0」を出さない
+const signed = (v, n) => { const text = fixed(v, n); return Number(text) > 0 ? `+${text}` : text; };
 const nano = (j) => `${fixed(j * 1e9, 1)} nJ`;
-const newton = (t) => (t === 0 ? '0' : t >= 1e-3 ? `${(t * 1e3).toFixed(2)} mN·m` : t >= 1e-6 ? `${(t * 1e6).toFixed(2)} µN·m` : `${(t * 1e9).toFixed(0)} nN·m`);
-const clock = (seconds) => [(seconds / 3600) % 24, (seconds / 60) % 60, seconds % 60].map((v) => String(Math.floor(v)).padStart(2, '0')).join(':');
+const newton = (v) => (v === 0 ? '0' : v >= 1e-3 ? `${(v * 1e3).toFixed(2)} mN·m` : v >= 1e-6 ? `${(v * 1e6).toFixed(2)} µN·m` : `${(v * 1e9).toFixed(0)} nN·m`);
+const clock = (seconds) => { const v = ((seconds % 86400) + 86400) % 86400; return [v / 3600, (v / 60) % 60, v % 60].map((x) => String(Math.floor(x)).padStart(2, '0')).join(':'); };
 const span = (seconds) => {
-  const h = Math.floor(seconds / 3600), m = Math.floor((seconds % 3600) / 60), s = seconds % 60;
-  return [h && `${h} 時間`, m && `${m} 分`, s && `${digits(s)} 秒`].filter(Boolean).join(' ');
+  const [h, min, sec] = tr('spanUnits');
+  const parts = [[Math.floor(seconds / 3600), h], [Math.floor((seconds % 3600) / 60), min], [seconds % 60, sec]];
+  return parts.filter(([v]) => v).map(([v, unit]) => `${digits(v)} ${unit}`).join(' ');
 };
 const speed = (body) => {
   const perSecond = (Math.abs(body.rate[0]) / body.rate[1]) * movement.beatsPerSecond;
-  const [value, unit] = perSecond * 60 >= 0.1 ? [perSecond * 60, '分'] : perSecond * 3600 >= 0.1 ? [perSecond * 3600, '時'] : [perSecond * 86400, '日'];
-  return { period: span(1 / perSecond), rate: `${digits(value)} 回転/${unit}` };
+  const [value, unit] = perSecond * 60 >= 0.1 ? [perSecond * 60, 0] : perSecond * 3600 >= 0.1 ? [perSecond * 3600, 1] : [perSecond * 86400, 2];
+  return { period: span(1 / perSecond), rate: `${digits(value)} ${tr('rateUnits')[unit]}` };
 };
 
 // ---- 選んだ部品 ----
-const rows = (list) => `<dl>${list.filter(Boolean).map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
+const rows = (list) => `<dl>${list.filter(Boolean).map(([k, v]) => `<dt>${tr('info')[k]}</dt><dd>${v}</dd>`).join('')}</dl>`;
 const partInfo = (state, beat, pose) => {
   const m = movement;
   if (selected === 'アンクル') {
     const x = Math.max(-LIFT, Math.min(LIFT, pose.theta));
-    return rows([['動き', `1 ビートに 1 回、左右に倒れる（1 秒に ${digits(m.beatsPerSecond)} 回）`], ['振れる角度', '±5°'], ['またぐ歯', `${(escapementShape(m).half * m.wheel.teeth) / 180} 枚ぶん`], ['ツメ', '2 つ（入りヅメ・出ヅメ）'], ['いまの角度', `${fixed((-x * 5) / LIFT, 1)}°`]]);
+    return rows([['motion', tr('forkMotion', digits(m.beatsPerSecond))], ['swing', '±5°'], ['span', tr('teethSpan', (escapementShape(m).half * m.wheel.teeth) / 180)], ['stones', tr('forkStones')], ['angle', `${fixed((-x * 5) / LIFT, 1)}°`]]);
   }
   if (selected === 'テンプ') {
     const amplitude = Math.abs(state.theta);
     return rows([
-      ['振動数', `${m.beatsPerHour.toLocaleString('ja-JP')} 振動/時（1 往復 ${digits(2 / m.beatsPerSecond)} 秒、${digits(m.beatsPerSecond / 2)} Hz）`],
-      ['振り角', `${(amplitude / DEG).toFixed(1)}°`],
-      ['最大の速さ', `約 ${digits((m.omega0 * amplitude * 60) / (2 * Math.PI))} 回転/分（中心を通るとき）`],
-      ['直径', `${watch.balanceDiameter.toFixed(2)} mm`],
-      ['慣性モーメント', `${digits(m.balance.inertia * 1e10)} mg·cm²`],
-      ['ヒゲゼンマイ', `ばね定数 ${digits(m.stiffness * 1e9)} nN·m/rad`],
-      ['いまの角度', `${fixed(pose.theta, 1)}°`],
+      ['frequency', tr('frequency', m.beatsPerHour, digits(2 / m.beatsPerSecond), digits(m.beatsPerSecond / 2))],
+      ['amplitude', `${(amplitude / DEG).toFixed(1)}°`],
+      ['fastest', tr('fastest', digits((m.omega0 * amplitude * 60) / (2 * Math.PI)))],
+      ['diameter', `${watch.balanceDiameter.toFixed(2)} mm`],
+      ['inertia', `${digits(m.balance.inertia * 1e10)} mg·cm²`],
+      ['hairspring', tr('stiffness', digits(m.stiffness * 1e9))],
+      ['angle', `${fixed(pose.theta, 1)}°`],
     ]);
   }
   const body = m.bodies.find((b) => b.name === selected);
   const table = [...body.gears.map((g) => [gearName(g, body), g.teeth, g.module.toFixed(3), (g.teeth * g.module).toFixed(2), ((g.teeth + 2) * g.module).toFixed(2)]),
-    ...(body.escape ? [['ガンギ車', body.escape.teeth, '—', '—', body.escape.diameter.toFixed(2)]] : [])];
+    ...(body.escape ? [[nameOf('ガンギ車'), body.escape.teeth, '—', '—', body.escape.diameter.toFixed(2)]] : [])];
   const { period, rate } = speed(body);
   const turned = (((m.angleOf(body, state.beat, pose.wheel) % 360) + 360) % 360).toFixed(2);
-  const angle = turned === '360.00' ? '0.00' : turned;
-  const HAND = { hour: '時針', minute: '分針', second: '秒針' };
-  return `<table><tr><th></th><th>歯数</th><th>モジュール</th><th>ピッチ円 mm</th><th>歯先円 mm</th></tr>${table.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</table>` + rows([
-    ['回転', `${period}で 1 回転、${body.rate[0] > 0 ? '時計回り' : '反時計回り'}`],
-    ['速さ', `${rate}（1 ビートに ${digits((Math.abs(body.rate[0]) / body.rate[1]) * 360)}°）`],
-    ['噛み合う相手', body.links.map((l) => `${l.to.name}（${l.gear.teeth} : ${l.other.teeth}、中心距離 ${l.distance.toFixed(2)} mm）`).join('<br>')],
-    ['トルク', body.gain === undefined ? '力の通り道の外（針を回すだけ）' : beat.stop ? '0' : newton(m.torqueOf(state, body))],
-    body.hands.length > 0 && ['付いている針', body.hands.map((k) => HAND[k]).join('・')],
-    body.spring && ['ゼンマイ', `満巻き ${m.spring.turns} 巻き、${span(m.reserveSeconds)}動く`],
-    ['いまの角度', `${angle}°`],
+  return `<table><tr>${['', ...tr('columns')].map((c) => `<th>${c}</th>`).join('')}</tr>${table.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</table>` + rows([
+    ['turn', tr('turn', period, body.rate[0] > 0)],
+    ['speed', tr('speedText', rate, digits((Math.abs(body.rate[0]) / body.rate[1]) * 360))],
+    ['partners', body.links.map((l) => tr('partner', nameOf(l.to.name), l.gear.teeth, l.other.teeth, l.distance.toFixed(2))).join('<br>')],
+    ['torque', body.gain === undefined ? tr('noTorque') : beat.stop ? '0' : newton(m.torqueOf(state, body))],
+    body.hands.length > 0 && ['hands', body.hands.map((k) => tr('hands')[k]).join(tr('comma'))],
+    body.spring && ['spring', tr('springText', m.spring.turns, span(m.reserveSeconds))],
+    ['angle', `${turned === '360.00' ? '0.00' : turned}°`],
   ]);
 };
 const showMotion = () => { shown.motion = true; $('layers').querySelector('[data-layer=motion]').checked = true; applyLayers(); };
@@ -477,45 +547,65 @@ const select = (key) => {
   selected = key;
   const body = movement.bodies.find((b) => b.name === key);
   if (body && !movement.path.includes(body)) showMotion(); // 日の裏の部品を選んだら、その層を出す
-  $('pick').value = key; watch.select(key); draw();
+  $('pick').value = key;
+  watch.select(key);
+  draw();
 };
 $('pick').addEventListener('change', (e) => select(e.target.value));
-for (const id of ['watch', 'escapement']) $(id).addEventListener('click', (e) => { const el = e.target.closest('[data-key]'); if (el) select(el.dataset.key); });
+for (const id of ['watch', 'escapement']) $(id).addEventListener('click', (e) => { const el = e.target.closest('[data-key]'); if (el && !look) select(el.dataset.key); });
 $('path').addEventListener('click', (e) => { const el = e.target.closest('button'); if (el) select(el.dataset.part); });
 
 // ---- 解説 ----
 const explain = (state, beat, phase, atStart) => {
-  if (message) return message;
-  if (beat.stop) return `${beat.stop}で止まっています。${beat.stop === 'ゼンマイ切れ' ? '「1 巻き巻く」で、また動きます。' : ''}`;
+  if (message) return tr(message);
+  if (beat.stop) return tr('stopped', beat.stop);
   const energy = movement.energyOf(state, beat);
-  const [inside, other] = state.beat % 2 === 0 ? ['入りヅメ', '出ヅメ'] : ['出ヅメ', '入りヅメ'];
+  const entry = state.beat % 2 === 0; // いまのビートで外れるのは、入りヅメか
   const from = Math.abs(state.theta / DEG).toFixed(1), to = Math.abs(beat.next.theta / DEG).toFixed(1);
   if (atStart) {
     const cause = session.record.cause;
-    if (cause === 'wind') return 'ゼンマイを巻きました。時間は進まず、残量だけが増えました。Step Back で、巻く前に戻れます。';
-    if (cause === 'start') return `テンプが ${from}° まで振れて、折り返すところです。ガンギ車は${inside}に止められています。Step で 1 ビート（約 ${digits(movement.nominal)} 秒）進みます。`;
+    if (cause === 'wind') return tr('exWind');
+    if (cause === 'set') return tr('exSet', clock(watchSeconds(state)));
+    if (cause === 'start') return tr('exStart', from, entry, digits(movement.nominal));
     const before = session.position > session.oldest ? session.at(session.position - 1).state : null;
     const done = before && movement.beatOf(before);
-    if (!done || done.stop) return `テンプが ${from}° で折り返すところです。`;
+    if (!done || done.stop) return tr('exTurning', from);
     const e = movement.energyOf(before, done);
-    const second = 360 / (60 * movement.beatsPerSecond);
-    return `1 ビート終わりました。テンプはガンギ車から ${nano(e.impulse)} もらい、解放に ${nano(e.unlock)}、摩擦に ${nano(e.friction)} 使いました（差は ${nano(e.change)}）。秒針は ${digits(second)}° 進み、テンプは ${from}° で折り返すところです。`;
+    return tr('exDone', { impulse: nano(e.impulse), unlock: nano(e.unlock), friction: nano(e.friction), change: nano(e.change), second: digits(6 / movement.beatsPerSecond), from });
   }
   switch (phase) {
-    case 'rest': return `テンプが ${from}° の折り返しから戻ってきます。ガンギ車は${inside}に止められたままです。ゼンマイの力は歯車を伝わってガンギ車まで来て、そこで待っています。`;
-    case 'unlock': return `テンプの振り石がアンクルを押し、${inside}をガンギ車の歯から外します。この仕事はテンプの持ち出しで、${nano(energy.unlock)} 使います。`;
-    case 'impulse': return `外れた歯が${inside}の斜面を押し、アンクルを通してテンプを押します。テンプは ${nano(energy.impulse)} もらいます。輪列と針が動くのは、この衝撃と次の落下の間だけで、実際には ${((beat.segments[2].seconds + beat.segments[3].seconds) * 1000).toFixed(1)} ミリ秒です。`;
-    case 'drop': return `歯が${inside}を離れました。ガンギ車は、次の歯が${other}に当たるまで少しだけ空回りします。当たって止まる音が、チクタクの一部です。`;
-    default: return `${other}が次の歯を受け止め、輪列は止まりました。テンプだけがそのまま振れ続け、${to}° でヒゲゼンマイに引き戻されます。`;
+    case 'rest': return tr('exRest', from, entry);
+    case 'unlock': return tr('exUnlock', entry, nano(energy.unlock));
+    case 'impulse': return tr('exImpulse', entry, nano(energy.impulse), ((beat.segments[2].seconds + beat.segments[3].seconds) * 1000).toFixed(1));
+    case 'drop': return tr('exDrop', entry);
+    default: return tr('exHold', entry, to);
   }
 };
+
+// ---- 実時間 ----
+/** 針の示す時刻（0 時からの秒数。ビートの初め） */
+const watchSeconds = (state) => movement.startSeconds + state.set + state.beat * movement.nominal;
+/** いまの時刻（その地域の 0 時からの秒数） */
+const wallSeconds = () => { const now = new Date(); return now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds() + now.getMilliseconds() / 1000; };
+/** ビートの中で、実際に何秒たったか */
+const secondsInBeat = (beat) => { const [i, share] = locate(u); return beat.stop ? 0 : beat.segments[i].t + beat.segments[i].seconds * share; };
+/** 時計の、実時間との差（秒）。進みが正。針は 12 時間でひと回りなので、±6 時間に直す */
+const aheadOf = (state, beat) => { const d = watchSeconds(state) - (wallSeconds() - secondsInBeat(beat)); return ((((d + 21600) % 43200) + 43200) % 43200) - 21600; };
 
 const draw = () => {
   const m = movement, state = session.record.state, beat = m.beatOf(state);
   if (beat.stop) u = 0;
   const [index, ratio] = locate(u);
   const pose = beat.stop ? { phase: 'rest', theta: state.theta / DEG, wheel: 0 } : m.poseAt(beat, index, ratio);
-  watch.pose(state.beat, pose);
+  watch.pose(state.beat, pose, state.set);
+  const synced = motion?.sync === true;
+  $('sync').classList.toggle('on', synced);
+  $('run').textContent = motion?.kind === 'run' ? 'Pause' : 'Run';
+  if (look) {
+    const note = beat.stop ? tr('stopped', beat.stop) : synced ? tr('syncNote', clock(watchSeconds(state))) : '';
+    if ($('lookNote').textContent !== note) $('lookNote').textContent = note;
+    return;
+  }
 
   [...$('phases').children].forEach((el, i) => el.setAttribute('aria-current', String(!beat.stop && i === index)));
   const text = explain(state, beat, pose.phase, u === 0);
@@ -528,62 +618,69 @@ const draw = () => {
     { name: 'アンクル', value: '', move: pose.phase === 'impulse' || pose.phase === 'unlock', push: pose.phase !== 'drop' },
     { name: 'テンプ', value: pose.phase === 'impulse' ? newton(m.impulseTorque(state)) : '0', move: u > 0, push: false },
   ];
-  put($('path'), items.map((x) => `<button data-part="${x.name}" class="${beat.stop ? '' : x.move ? 'move' : x.push ? 'push' : ''}"><b>${x.name}</b> ${x.value}</button>`).join('<i>→</i>'));
+  put($('path'), items.map((x) => `<button data-part="${x.name}" class="${beat.stop ? '' : x.move ? 'move' : x.push ? 'push' : ''}"><b>${nameOf(x.name)}</b> ${x.value}</button>`).join('<i>→</i>'));
 
   // 日差: 直近の 1 分まで（操作の記録をまたいでもよいように、ビート数と時刻の差で求める）
   const past = session.at(Math.max(session.oldest, session.position - 60 * m.beatsPerSecond)).state;
   const beats = state.beat - past.beat;
   const rate = beats > 0 ? ((beats * m.nominal) / (state.t - past.t) - 1) * 86400 : null;
   const left = m.remaining(state);
+  const run = state.beat * m.nominal;
   const meters = [
-    ['針の示す時刻', clock(m.startSeconds + state.beat * m.nominal), `動き始めから ${Math.floor((state.beat * m.nominal) / 3600)} 時間 ${Math.floor(((state.beat * m.nominal) / 60) % 60)} 分`],
-    ['ゼンマイの残量', `${((left / m.spring.turns) * 100).toFixed(1)}%`, `${left.toFixed(2)} 巻き / ${m.spring.turns} 巻き`],
-    ['テンプの振り角', `${Math.abs(state.theta / DEG).toFixed(1)}°`, ''],
-    ['日差', rate === null ? '—' : `${rate >= 0.05 ? '+' : ''}${fixed(rate, 1)} 秒/日`, rate === null ? '' : `直近 ${beats} ビート`],
-    ['ビート数', state.beat.toLocaleString('ja-JP'), `1 秒に ${m.beatsPerSecond} ビート`],
-    ['満巻きで動く時間', span(m.reserveSeconds), ''],
+    ['shows', clock(watchSeconds(state)), tr('elapsed', Math.floor(run / 3600), Math.floor((run / 60) % 60))],
+    ['ahead', synced ? tr('seconds', signed(aheadOf(state, beat), 2)) : '—', tr(synced ? 'aheadNote' : 'aheadOff')],
+    ['reserve', `${((left / m.spring.turns) * 100).toFixed(1)}%`, tr('turnsLeft', left.toFixed(2), m.spring.turns, span(m.reserveSeconds))],
+    ['amplitude', `${Math.abs(state.theta / DEG).toFixed(1)}°`, ''],
+    ['rate', rate === null ? '—' : tr('perDay', signed(rate, 1)), rate === null ? '' : tr('lastBeats', beats)],
+    ['beats', state.beat.toLocaleString('en-US'), tr('beatsPerSecond', m.beatsPerSecond)],
   ];
-  put($('meters'), meters.map(([k, v, s]) => `<div><dt>${k}</dt><dd>${v} <small>${s}</small></dd></div>`).join(''));
+  put($('meters'), meters.map(([k, v, note]) => `<div><dt>${tr('meterNames')[k]}</dt><dd>${v} <small>${note}</small></dd></div>`).join(''));
 
   const history = $('history');
   history.min = session.oldest; history.max = session.latest; history.value = session.position;
-  $('historyText').textContent = `記録 ${session.position.toLocaleString('ja-JP')}（${session.oldest.toLocaleString('ja-JP')}〜${session.latest.toLocaleString('ja-JP')}）`;
+  $('historyText').textContent = tr('records', ...[session.position, session.oldest, session.latest].map((v) => v.toLocaleString('en-US')));
   $('within').value = Math.round(u * 1000);
-  const seconds = beat.stop ? 0 : beat.segments[index].t + beat.segments[index].seconds * ratio;
-  $('withinText').textContent = `${(seconds * 1000).toFixed(1)} ms${beat.stop ? '' : ` / ${(beat.seconds * 1000).toFixed(1)} ms`}`;
+  $('withinText').textContent = `${(secondsInBeat(beat) * 1000).toFixed(1)} ms${beat.stop ? '' : ` / ${(beat.seconds * 1000).toFixed(1)} ms`}`;
   $('back').disabled = session.position === session.oldest && u === 0;
-  $('run').textContent = motion?.kind === 'run' ? 'Pause' : 'Run';
 };
 
 // ---- 構造を選ぶ ----
+/** 図と文を作り直す。時計の状態は変えない。 */
+const rebuild = () => {
+  applyText();
+  buildSwitches();
+  watch = buildWatch(movement);
+  applyLayers();
+  press('presets', movement.id);
+  $('presetNote').textContent = tr('presets')[movement.id][1];
+  const names = [...movement.path, ...movement.bodies.filter((b) => !movement.path.includes(b))].map((b) => b.name);
+  names.splice(movement.path.length, 0, 'アンクル', 'テンプ');
+  $('pick').replaceChildren(...names.map((name) => Object.assign(document.createElement('option'), { value: name, textContent: nameOf(name) })));
+  select(names.includes(selected) ? selected : '二番車');
+};
 const choose = (preset) => {
+  const again = motion?.sync === true || look;
   halt();
   u = 0;
   movement = createMovement(preset);
   session = createSession(movement);
-  watch = buildWatch(movement);
-  applyLayers();
-  [...$('presets').children].forEach((b, i) => b.setAttribute('aria-pressed', String(PRESETS[i] === preset)));
-  $('presetNote').textContent = preset.note;
-  const names = [...movement.path, ...movement.bodies.filter((b) => !movement.path.includes(b))].map((b) => b.name);
-  names.splice(movement.path.length, 0, 'アンクル', 'テンプ');
-  $('pick').replaceChildren(...names.map((name) => Object.assign(document.createElement('option'), { value: name, textContent: name })));
-  select(names.includes(selected) ? selected : '二番車');
+  rebuild();
+  if (again) doSync(); // 実時間に合わせている間は、選んだ時計も合わせる
 };
-for (const preset of PRESETS) {
-  const button = Object.assign(document.createElement('button'), { textContent: preset.name });
-  button.addEventListener('click', () => choose(preset));
-  $('presets').append(button);
-}
 
 // ---- 動き ----
-const nextIsWind = () => session.position < session.latest && session.at(session.position + 1).cause === 'wind';
+const nextIsOperation = () => session.position < session.latest && session.at(session.position + 1).cause !== 'beat';
 const halt = () => { motion = null; message = ''; };
 const advance = () => { const stop = session.step(); u = 0; if (stop) motion = null; return stop; };
 const tick = (now) => {
   if (motion) {
-    const dt = Math.min(0.1, Math.max(0, (now - motion.last) / 1000));
+    let dt = Math.min(0.1, Math.max(0, (now - motion.last) / 1000));
     motion.last = Math.max(now, motion.last);
+    if (motion.sync) { // 実時間では、画面を隠していた間のぶんも進める（多くて 2 日）
+      const wall = Date.now();
+      dt = Math.min(172_800, Math.max(0, (wall - motion.wall) / 1000));
+      motion.wall = wall;
+    }
     if (motion.kind === 'step') {
       u += dt / 2.4;
       if (u >= 1) { advance(); motion = null; }
@@ -592,8 +689,13 @@ const tick = (now) => {
       if (u <= 0) { u = 0; motion = null; }
     } else {
       motion.seconds += dt * Number($('speed').value);
+      if (motion.seconds > 5 && session.position === session.latest) { // 長い間のぶんは、まとめて計算する
+        const before = session.record.state.t;
+        session.step(Math.floor((motion.seconds / movement.nominal) * 0.999) - 1);
+        motion.seconds -= session.record.state.t - before;
+      }
       for (;;) {
-        if (nextIsWind()) { advance(); continue; }
+        if (nextIsOperation()) { advance(); continue; }
         const beat = movement.beatOf(session.record.state);
         if (beat.stop) { u = 0; motion = null; break; }
         if (motion.seconds < beat.seconds) { u = stretched(beat, motion.seconds); break; }
@@ -609,7 +711,7 @@ const start = (kind, extra) => { message = ''; motion = { kind, last: performanc
 const doStep = () => {
   if (motion?.kind === 'step') { advance(); motion = null; draw(); return; } // もう一度押したら、すぐ終わりまで
   halt();
-  if (calm || nextIsWind() || movement.beatOf(session.record.state).stop) { advance(); draw(); return; }
+  if (calm || nextIsOperation() || movement.beatOf(session.record.state).stop) { advance(); draw(); return; }
   start('step');
 };
 const doBack = () => {
@@ -625,20 +727,36 @@ const doRun = () => {
   halt();
   const beat = movement.beatOf(session.record.state);
   if (beat.stop) { draw(); return; }
-  const [i, r] = locate(u);
-  start('run', { seconds: beat.segments[i].t + beat.segments[i].seconds * r });
+  start('run', { seconds: secondsInBeat(beat) });
+};
+/** 針をいまの時刻に合わせ、実際の速さで動かす。針だけを動かす操作で、履歴の 1 件になる。 */
+const doSync = () => {
+  halt();
+  const state = session.record.state, beat = movement.beatOf(state);
+  session.setHands(state.set + wallSeconds() - secondsInBeat(beat) - watchSeconds(state));
+  if (beat.stop) message = 'syncEmpty';
+  else { $('speed').value = '1'; start('run', { seconds: secondsInBeat(beat), sync: true, wall: Date.now() }); }
+  draw();
 };
 $('step').addEventListener('click', doStep);
 $('back').addEventListener('click', doBack);
 $('run').addEventListener('click', doRun);
+$('sync').addEventListener('click', doSync);
+$('speed').addEventListener('change', () => { if (motion?.sync && $('speed').value !== '1') motion.sync = false; }); // 速さを変えたら、実時間から離れる
+$('full').addEventListener('click', () => document.documentElement.requestFullscreen?.());
+document.addEventListener('fullscreenchange', () => document.body.classList.toggle('full', document.fullscreenElement !== null));
 $('reset').addEventListener('click', () => { halt(); u = 0; session.reset(); draw(); });
-$('wind').addEventListener('click', () => { halt(); u = 0; if (movement.remaining(session.record.state) > movement.spring.turns - 0.01 || !session.wind(1)) message = 'ほぼ満巻きなので、これ以上は巻けません。「6 時間進める」で少しほどいてから試してください。'; draw(); });
+$('wind').addEventListener('click', () => {
+  halt(); u = 0;
+  if (movement.remaining(session.record.state) > movement.spring.turns - 0.01 || !session.wind(1)) message = 'windFull';
+  if (look) doSync(); else draw(); // 眺めている間は、巻いたらまた動かす
+});
 $('history').addEventListener('input', (e) => { halt(); u = 0; session.seek(Number(e.target.value)); draw(); });
 $('within').addEventListener('input', (e) => { halt(); u = Number(e.target.value) / 1000; draw(); });
 for (const button of document.querySelectorAll('[data-skip]')) {
   button.addEventListener('click', () => {
     halt(); u = 0;
-    $('explain').textContent = '計算しています…';
+    $('explain').textContent = tr('computing');
     setTimeout(() => { // 上の文を先に見せる
       session.seek(session.latest); // 記録のある範囲は、最後まで飛ばす
       session.step(Number(button.dataset.skip) * movement.beatsPerSecond);
@@ -649,19 +767,22 @@ for (const button of document.querySelectorAll('[data-skip]')) {
 document.addEventListener('keydown', (e) => {
   const on = e.target instanceof Element ? e.target : document.body;
   if (on.matches('input, select') || (on.matches('button') && e.key === ' ')) return;
-  if (e.key === 'ArrowRight') doStep(); else if (e.key === 'ArrowLeft') doBack(); else if (e.key === ' ') doRun(); else return;
+  if (e.key === ' ') doRun(); else if (look) return; else if (e.key === 'ArrowRight') doStep(); else if (e.key === 'ArrowLeft') doBack(); else return;
   e.preventDefault();
 });
 
-// 確かめ用: #m=sweep&beats=480&u=0.5&mode=dial&part=四番車 で、その位置から開く
+// 確かめ用: #m=sweep&beats=480&u=0.5&mode=dial&part=四番車&lang=en&look=1 で、その位置から開く
 {
   const params = new URLSearchParams(location.hash.slice(1));
   selected = params.get('part') ?? selected;
-  setMode(MODES.some(([key]) => key === params.get('mode')) ? params.get('mode') : mode);
-  if (params.get('motion')) shown.motion = $('layers').querySelector('[data-layer=motion]').checked = true;
+  if (LANGS.some(([key]) => key === params.get('lang'))) lang = params.get('lang');
+  if (params.get('motion')) shown.motion = true;
   choose(PRESETS.find((p) => p.id === params.get('m')) ?? PRESETS[0]);
+  setLook(params.has('look'));
+  setMode(MODES.includes(params.get('mode')) ? params.get('mode') : mode);
   if (params.has('beats')) session.step(Math.min(1_300_000, Math.max(0, Number(params.get('beats')) || 0)));
   if (params.has('u')) u = Math.min(1, Math.max(0, Number(params.get('u')) || 0));
+  if (look) doSync();
 }
 draw();
 requestAnimationFrame(tick);

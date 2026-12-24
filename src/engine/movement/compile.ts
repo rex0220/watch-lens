@@ -41,7 +41,7 @@ export interface MeshLink {
   readonly distance: number;
 }
 
-/** 計算の済んだ機構。変わらない。 */
+/** 計算の済んだ機構。中の値まで凍結してある。 */
 export interface Movement {
   readonly name: string;
   readonly beatsPerHour: number;
@@ -65,6 +65,14 @@ export type CompileResult =
 /** 位置のずれをここまで許す（mm）。向きを、丸めた度で書けるようにするため。 */
 const PLACEMENT_TOLERANCE = 0.01;
 
+function deepFreeze<T>(value: T): T {
+  if (typeof value === 'object' && value !== null && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const inner of Object.values(value)) deepFreeze(inner);
+  }
+  return value;
+}
+
 /** 中心距離（MOV-06）。 */
 export const centerDistance = (a: Gear, b: Gear): number => (a.module * (a.teeth + b.teeth)) / 2;
 
@@ -72,7 +80,7 @@ export const centerDistance = (a: Gear, b: Gear): number => (a.module * (a.teeth
 const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const pairKey = (mesh: Mesh): string => JSON.stringify([...mesh.parts].sort(byText));
 
-/** 機構の定義から、軸ごとの回転・トルク・位置を求める（docs/architecture.md 3.3）。 */
+/** 機構の定義から、軸ごとの回転・トルク・位置を求める（docs/architecture.md 3.3）。定義は parseMovement を通したもの。 */
 export function compileMovement(definition: MovementDefinition): CompileResult {
   const diagnostics: Diagnostic[] = [];
   const report = (severity: Diagnostic['severity'], code: DiagnosticCode, ids: Iterable<string>, message: string) => {
@@ -195,8 +203,10 @@ export function compileMovement(definition: MovementDefinition): CompileResult {
   if (!main.has(springBody)) {
     report('error', 'not-driven', [spring.id, escapeWheel.id], 'ゼンマイとガンギ車が、つながっていません。');
   }
+  const apart: number[] = []; // ガンギ車とつながらないまとまりの、始まりの軸
   for (const index of bodyParts.keys()) {
     if (seen.has(index)) continue;
+    apart.push(index);
     const group = solveRates(index, ratio(1));
     for (const body of group) {
       seen.add(body);
@@ -210,26 +220,34 @@ export function compileMovement(definition: MovementDefinition): CompileResult {
   if ((rates.get(guide)?.num ?? 0n) < 0n) for (const [body, rate] of rates) rates.set(body, negate(rate));
 
   // 8. 位置（MOV-11）
-  const minuteBody = handBody('minute');
-  const origin = minuteBody !== undefined && main.has(minuteBody) ? minuteBody : escapeBody;
-  const positions = new Map<number, Position>([[origin, { x: 0, y: 0 }]]);
+  const positions = new Map<number, Position>();
   const placed = (link: MeshLink, side: 0 | 1, from: number): Position => {
     const base = positions.get(from) ?? { x: 0, y: 0 };
     const angle = (link.angle * Math.PI) / 180;
     const distance = side === 0 ? link.distance : -link.distance;
     return { x: base.x + distance * Math.sin(angle), y: base.y - distance * Math.cos(angle) };
   };
-  walk(
-    origin,
-    (link, side, from, to) => positions.set(to, placed(link, side, from)),
-    (link, side, from, to) => {
-      const [a, b] = [placed(link, side, from), positions.get(to)];
-      if (from === to || b === undefined) return; // 同じ軸の中の噛み合いは、上で「回らない機構」になっている
-      const gap = Math.hypot(a.x - b.x, a.y - b.y);
-      if (gap <= PLACEMENT_TOLERANCE) return;
-      report('error', 'misplaced', link.gears.map((g) => g.id), `軸の位置が合いません。この噛み合いの置く向きでは、ほかの道で決まる位置と ${gap.toFixed(2)} mm 離れます。`);
-    },
-  );
+  // ちょうど 0.01 mm のずれを、小数の計算の誤差で断らないための余裕。誤差は、足す距離の大きさと回数で決まる
+  const reach = links.reduce((sum, link) => sum + link.distance, 0);
+  const limit = PLACEMENT_TOLERANCE + 1e-9 + 1e-15 * links.length * reach;
+  const solvePositions = (origin: number): Set<number> => {
+    positions.set(origin, { x: 0, y: 0 });
+    return walk(
+      origin,
+      (link, side, from, to) => positions.set(to, placed(link, side, from)),
+      (link, side, from, to) => {
+        const [a, b] = [placed(link, side, from), positions.get(to)];
+        if (from === to || b === undefined) return; // 同じ軸の中の噛み合いは、上で「回らない機構」になっている
+        const gap = Math.hypot(a.x - b.x, a.y - b.y);
+        if (gap <= limit) return;
+        report('error', 'misplaced', link.gears.map((g) => g.id), `軸の位置が合いません。この噛み合いで決まる位置と、ほかの道で決まる位置との差が、許す ${PLACEMENT_TOLERANCE} mm を ${(gap - PLACEMENT_TOLERANCE).toPrecision(2)} mm 超えます。`);
+      },
+    );
+  };
+  const minuteBody = handBody('minute');
+  solvePositions(minuteBody !== undefined && main.has(minuteBody) ? minuteBody : escapeBody);
+  // 力の届かないまとまりは、矛盾だけを調べる。ほかのまとまりとの位置の関係は決まらない
+  for (const start of apart) for (const body of solvePositions(start)) positions.delete(body);
 
   const finish = (): CompileResult => ({ ok: false, diagnostics });
   if (diagnostics.some((d) => d.severity === 'error')) return finish();
@@ -271,7 +289,7 @@ export function compileMovement(definition: MovementDefinition): CompileResult {
   return {
     ok: true,
     warnings: diagnostics,
-    movement: {
+    movement: deepFreeze({
       name: definition.name,
       beatsPerHour: definition.beatsPerHour,
       startSeconds: definition.startSeconds,
@@ -283,6 +301,6 @@ export function compileMovement(definition: MovementDefinition): CompileResult {
       escapeWheel,
       escapeBody,
       unwindPerBeat: absolute(rates.get(springBody) ?? ZERO),
-    },
+    }),
   };
 }

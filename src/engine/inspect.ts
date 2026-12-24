@@ -44,7 +44,7 @@ export function inspect(movement: Movement, state: State): Reading {
   const stopped = stopReason(movement, state);
   const remaining = remainingTurns(movement, state);
   const full = toNumber(remaining) / spring.turns;
-  const springTorque = stopped === null ? spring.torqueEmpty + (spring.torqueFull - spring.torqueEmpty) * full : 0;
+  const springTorque = stopped === null ? spring.torqueEmpty * (1 - full) + spring.torqueFull * full : 0;
 
   const bodies = movement.bodies.map((body): BodyReading => {
     const turns = multiply(body.rate, beats);

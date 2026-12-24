@@ -8,6 +8,7 @@ export type Cause =
   | { readonly type: 'beat' }
   | { readonly type: 'wind'; readonly turns: Ratio };
 
+/** 履歴の 1 件。中の値まで凍結してあるので、外へそのまま渡せる。 */
 export interface HistoryRecord {
   /** 初期状態を 0 とする通し番号。ビート数とは別（AD-08） */
   readonly position: number;
@@ -39,11 +40,14 @@ export interface Session {
 
 export const DEFAULT_HISTORY_LIMIT = 100_000;
 
+const INITIAL: Cause = Object.freeze({ type: 'initial' });
+const BEAT: Cause = Object.freeze({ type: 'beat' });
+
 export function createSession(movement: Movement, options: { readonly limit?: number } = {}): Session {
   const limit = options.limit ?? DEFAULT_HISTORY_LIMIT;
   if (!Number.isSafeInteger(limit) || limit < 1) throw new RangeError('履歴の上限は、1 以上の整数にしてください');
 
-  const start = (): HistoryRecord => ({ position: 0, cause: { type: 'initial' }, state: initialState(movement) });
+  const start = (): HistoryRecord => Object.freeze({ position: 0, cause: INITIAL, state: initialState(movement) });
   // slots の head 番目からが、残っている記録。古い記録を 1 件捨てるたびに配列を詰めると遅いので、まとめて詰める
   let slots: (HistoryRecord | undefined)[] = [start()];
   let head = 0;
@@ -59,7 +63,7 @@ export function createSession(movement: Movement, options: { readonly limit?: nu
   const append = (cause: Cause, state: State): void => {
     slots.length = head + position - oldest + 1; // 過去位置なら、後の記録を捨てる
     position += 1;
-    slots.push({ position, cause, state });
+    slots.push(Object.freeze({ position, cause, state }));
     if (slots.length - head <= limit) return;
     slots[head] = undefined;
     head += 1;
@@ -90,7 +94,7 @@ export function createSession(movement: Movement, options: { readonly limit?: nu
       const { state } = record(position);
       const next = nextBeat(movement, state);
       if (next === null) return stopReason(movement, state);
-      append({ type: 'beat' }, next);
+      append(BEAT, next);
       return null;
     },
     stepBack() {
@@ -103,7 +107,7 @@ export function createSession(movement: Movement, options: { readonly limit?: nu
     },
     wind(turns) {
       const { state, wound } = windMainspring(movement, record(position).state, turns);
-      if (compare(wound, ZERO) > 0) append({ type: 'wind', turns: wound }, state);
+      if (compare(wound, ZERO) > 0) append(Object.freeze({ type: 'wind', turns: wound }), state);
       return wound;
     },
     reset() {

@@ -29,10 +29,15 @@ describe('ゼンマイ（MOV-08）', () => {
   it('トルクは、残量に応じて直線で下がり、止まると 0 になる', () => {
     const torque = (beat: number) => inspect(movement, at(beat)).springTorque;
     expect(torque(0)).toBe(0.008);
+    const json = sample('small-second');
+    Object.assign(json.parts[0], { torqueFull: 1e-12, torqueEmpty: 1000 });
+    const extreme = compiled(json).movement;
+    expect(inspect(extreme, initialState(extreme)).springTorque).toBe(1e-12); // けたが違っても、満巻きでは書いた値
     expect(torque(LAST / 2)).toBeCloseTo(0.006, 15);
     expect(torque(LAST - 1)).toBeCloseTo(0.004, 8);
     expect(torque(LAST)).toBe(0);
     const stopped = inspect(movement, at(LAST));
+    expect([inspect(movement, at(LAST - 1)).stopped, stopped.stopped]).toEqual([null, 'mainspring-empty']);
     expect(stopped.bodies.filter(({ torque: t }) => t !== null).every(({ torque: t }) => t === 0)).toBe(true);
     expect(stopped.bodies.every(({ turnsPerSecond }) => turnsPerSecond === 0)).toBe(true);
   });
@@ -47,6 +52,27 @@ describe('ゼンマイ（MOV-08）', () => {
     expect(remainingTurns(movement, full.state)).toEqual(ratio(7));
     expect(windMainspring(movement, full.state, ratio(1))).toEqual({ state: full.state, wound: ratio(0) });
     for (const turns of [0, -1]) expect(() => windMainspring(movement, at(0), ratio(turns))).toThrow(RangeError);
+  });
+
+  it('半端な巻き上げを何度重ねても、値が壊れない', () => {
+    let state = initialState(movement);
+    for (let i = 0; i < 120; i += 1) {
+      state = windMainspring(movement, nextBeat(movement, state)!, ratio(1, 200_000 + i)).state;
+      expect(inspect(movement, state).springTorque).toBeCloseTo(0.008, 6);
+    }
+    // 巻いた量は端数のまま足す
+    const parts = windMainspring(movement, at(LAST), ratio(5, 3));
+    expect([parts.wound, remainingTurns(movement, parts.state)]).toEqual([ratio(5, 3), ratio(5, 3)]);
+  });
+
+  it('ビート数が、正しく数えられる範囲を超えるなら例外にする', () => {
+    const state = { beat: Number.MAX_SAFE_INTEGER, wound: ratio(2n ** 60n) };
+    expect(() => nextBeat(movement, state)).toThrow(RangeError);
+    expect(nextBeat(movement, { ...state, beat: state.beat - 1 })?.beat).toBe(Number.MAX_SAFE_INTEGER);
+    // ゼンマイが切れていれば、進むビートが無いので、例外でなく停止
+    const empty = (beat: number): State => ({ beat, wound: ratio(BigInt(beat), 172_800) });
+    expect(nextBeat(movement, empty(Number.MAX_SAFE_INTEGER))).toBeNull();
+    expect(stopReason(movement, empty(2 ** 53))).toBe('mainspring-empty');
   });
 });
 
@@ -87,6 +113,15 @@ describe('角度と時刻（ENG-04・ENG-05・MOV-10）', () => {
     expect(body('escape-wheel').turnsPerSecond).toBeCloseTo(-1 / 5, 15);
     expect(body('escape-wheel').angle).toBe(324);
     expect(body('barrel').torque).toBe(reading.springTorque);
+    expect(body('escape-wheel').torque! / (reading.springTorque / 4320)).toBeCloseTo(1, 14); // 香箱の 4,320 倍の速さで回る
     expect(body('hour-hand').torque).toBeNull();
+  });
+
+  it('経過時間と速さは、機構の振動数で決まる。効率はトルクに効く', () => {
+    const slow = compiled(machine([gear('a', 60), gear('b', 10)], [fixed('spring', 'a'), mesh('a', 'b', 0, 0.5), fixed('b', 'escape')])).movement;
+    const reading = inspect(slow, { beat: 10, wound: ratio(10) }); // 18,000 振動/時
+    expect(reading.elapsed).toEqual(ratio(2));
+    expect(reading.bodies[bodyWith(slow, 'escape').index]!.turnsPerSecond).toBeCloseTo(5 / 30, 15);
+    expect(reading.bodies[bodyWith(slow, 'escape').index]!.torque! / reading.springTorque).toBeCloseTo(0.5 / 6, 15);
   });
 });

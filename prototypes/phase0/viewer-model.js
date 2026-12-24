@@ -126,7 +126,7 @@ globalThis.WatchModel = (() => {
       }
     };
 
-    /** 1 ビート（折り返しから次の折り返しまで）。状態は { beat, wound, t, theta }。 */
+    /** 1 ビート（折り返しから次の折り返しまで）。状態は { beat, wound, t, theta, set }。set は、針だけを進めた秒数。 */
     const beatOf = (s) => {
       if (s.wound * barrelBeats - s.beat < 1) return { stop: 'ゼンマイ切れ' };
       const dir = s.theta > 0 ? -1 : 1;
@@ -151,7 +151,7 @@ globalThis.WatchModel = (() => {
       }
       push('drop', 0, Math.min(DROP_SECONDS, timeToTurn(cur, 0) / 2));
       push('hold', 0, timeToTurn(cur, 0));
-      return { dir, segments, seconds: t, next: { beat: s.beat + 1, wound: s.wound, t: s.t + t, theta: cur.theta } };
+      return { dir, segments, seconds: t, next: { beat: s.beat + 1, wound: s.wound, t: s.t + t, theta: cur.theta, set: s.set } };
     };
 
     /** ビートの中の 1 点の見え方。wheel は、ガンギ車が 1 ビートぶんのどこまで回ったか（0〜1）。 */
@@ -214,7 +214,7 @@ globalThis.WatchModel = (() => {
       oldest += over;
     };
     const reset = () => {
-      let state = { beat: 0, wound: movement.spring.turns, t: 0, theta: 283 * DEG };
+      let state = { beat: 0, wound: movement.spring.turns, t: 0, theta: 283 * DEG, set: 0 };
       for (let i = 0; i < 4000; i++) state = { ...state, theta: movement.beatOf(state).next.theta }; // 落ち着いた振り角から始める
       records = [Object.freeze({ cause: 'start', state: Object.freeze({ ...state, theta: Math.abs(state.theta) }) })];
       oldest = 0;
@@ -257,6 +257,11 @@ globalThis.WatchModel = (() => {
         add('wind', { ...s, wound });
         trim(CAPACITY);
         return true;
+      },
+      /** 針だけを動かして、合わせる。輪列と時間は進まない。 */
+      setHands(set) {
+        add('set', { ...at(position).state, set });
+        trim(CAPACITY);
       },
     };
   };
