@@ -1,4 +1,4 @@
-// 機構 JSON の型（docs/architecture.md 3.2）。長さは mm、トルクは N·m、角度は度。
+// 機構 JSON の型（docs/architecture.md 3.2・4.2）。長さは mm、トルクは N·m、慣性は kg·m²、角度は度。
 
 export interface Mainspring {
   readonly id: string;
@@ -22,6 +22,35 @@ export interface EscapeWheel {
   readonly teeth: number;
   /** 歯先の直径 */
   readonly diameter: number;
+  /** ガンギ車の軸で見た、輪列ぶんを含む慣性。落下の時間に使う */
+  readonly inertia: number;
+}
+
+export interface PalletFork {
+  readonly id: string;
+  readonly type: 'pallet_fork';
+  /** 振り石がアンクルに触れている間に、テンプが回る角度 */
+  readonly liftAngle: number;
+  /** liftAngle のうち、解放に使う角度 */
+  readonly unlockAngle: number;
+  /** 解放でテンプにかかる抵抗の、ガンギ車のトルクに対する比 */
+  readonly unlockRatio: number;
+  /** 落下でガンギ車が回る角度 */
+  readonly drop: number;
+  /** 衝撃でガンギ車のした仕事のうち、テンプに届く割合 */
+  readonly efficiency: number;
+  /** アンクルの振れる角度。図だけに使う */
+  readonly travel: number;
+}
+
+export interface Balance {
+  readonly id: string;
+  readonly type: 'balance';
+  readonly inertia: number;
+  /** 振動の減りにくさ（Q 値） */
+  readonly quality: number;
+  /** 動き始めの振り角 */
+  readonly amplitude: number;
 }
 
 export type HandKind = 'hour' | 'minute' | 'second';
@@ -32,7 +61,7 @@ export interface Hand {
   readonly kind: HandKind;
 }
 
-export type Part = Mainspring | Gear | EscapeWheel | Hand;
+export type Part = Mainspring | Gear | EscapeWheel | PalletFork | Balance | Hand;
 
 /** 同軸の固定。つながった部品は一緒に回る。 */
 export interface Fixed {
@@ -50,7 +79,14 @@ export interface Mesh {
   readonly efficiency: number;
 }
 
-export type Connection = Fixed | Mesh;
+/** ガンギ車・アンクル・テンプの組（この順）。angle は、ガンギ車から見て、ほかの 2 つを置く向き。 */
+export interface EscapementLink {
+  readonly type: 'escapement';
+  readonly parts: readonly [string, string, string];
+  readonly angle: number;
+}
+
+export type Connection = Fixed | Mesh | EscapementLink;
 
 /** 形の検査を通った機構。 */
 export interface MovementDefinition {
@@ -74,6 +110,7 @@ export type DiagnosticCode =
   | 'duplicate'
   | 'unknown-part'
   | 'not-a-gear'
+  | 'wrong-part'
   | 'module-mismatch'
   | 'wrong-count'
   // グラフの計算（compile）

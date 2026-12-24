@@ -4,6 +4,8 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 const ENGINE = fileURLToPath(new URL('../src/engine', import.meta.url));
+const MODEL = fileURLToPath(new URL('../src/ui/model', import.meta.url));
+const SAMPLES = fileURLToPath(new URL('../src/samples', import.meta.url));
 
 /** エンジンで使わない名前（ENG-01: ブラウザーの API、ENG-02: 実行のたびに変わる値）。 */
 const FORBIDDEN =
@@ -20,20 +22,24 @@ export function importedModules(source: string): string[] {
   return [...source.matchAll(pattern)].map((match) => match[2] ?? '');
 }
 
-/** ソース 1 つの違反。file は絶対パス。 */
-export function violations(file: string, source: string): string[] {
+/** ソース 1 つの違反。file は絶対パス。読み込んでよいのは、allowed の下のファイルだけ。 */
+export function violations(file: string, source: string, allowed: readonly string[] = [ENGINE]): string[] {
   const code = stripComments(source);
   const outside = importedModules(code).filter((name) => {
     if (!name.startsWith('.')) return true;
-    return relative(ENGINE, resolve(dirname(file), name)).split(sep)[0] === '..';
+    const target = resolve(dirname(file), name);
+    return allowed.every((root) => relative(root, target).split(sep)[0] === '..');
   });
   return [...outside.map((name) => `import ${name}`), ...(code.match(FORBIDDEN) ?? [])];
 }
 
-describe('エンジンの境界（ENG-01・ENG-02）', () => {
-  const files = readdirSync(ENGINE, { recursive: true, encoding: 'utf8' })
+const filesIn = (root: string): string[] =>
+  readdirSync(root, { recursive: true, encoding: 'utf8' })
     .filter((name) => /\.tsx?$/.test(name))
-    .map((name) => join(ENGINE, name));
+    .map((name) => join(root, name));
+
+describe('エンジンの境界（ENG-01・ENG-02）', () => {
+  const files = filesIn(ENGINE);
 
   it('エンジンのファイルを見つけている', () => {
     expect(files).toContain(join(ENGINE, 'index.ts'));
@@ -51,5 +57,23 @@ describe('エンジンの境界（ENG-01・ENG-02）', () => {
     expect(violations(file, `const t = Date.now() + Math.random();`)).toEqual(['Date', 'Math.random']);
     expect(violations(file, `const t = Math['random']() + globalThis.x;`)).toEqual(['Math[', 'globalThis']);
     expect(violations(file, `import { a } from '../ratio'; // window は使わない`)).toEqual([]);
+  });
+});
+
+describe('画面のモデルの境界（4.7）', () => {
+  const files = filesIn(MODEL);
+
+  it('画面のモデルのファイルを見つけている', () => {
+    expect(files).toContain(join(MODEL, 'player.ts'));
+  });
+
+  it.each(files)('%s は、エンジン・見本・同じフォルダーのほかを使わない', (file) => {
+    expect(violations(file, readFileSync(file, 'utf8'), [ENGINE, MODEL, SAMPLES])).toEqual([]);
+  });
+
+  it('違反を見つけられる', () => {
+    const file = join(MODEL, 'x.ts');
+    expect(violations(file, `import { useState } from 'react'; import '../panels/Panel';`, [ENGINE, MODEL])).toEqual(['import react', 'import ../panels/Panel']);
+    expect(violations(file, `import { ratio } from '../../engine'; import { polar } from './geometry';`, [ENGINE, MODEL])).toEqual([]);
   });
 });

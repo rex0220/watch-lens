@@ -1,4 +1,11 @@
-import type { Connection, Diagnostic, DiagnosticCode, HandKind, MovementDefinition, Part } from './types';
+import type {
+  Connection,
+  Diagnostic,
+  DiagnosticCode,
+  HandKind,
+  MovementDefinition,
+  Part,
+} from './types';
 
 export const FORMAT = 'watch-lens-movement';
 export const VERSION = 1;
@@ -25,18 +32,39 @@ const between = (min: number, max: number): Range => ({
   accepts: (value): value is number => typeof value === 'number' && value >= min && value <= max,
   expected: `${min} 以上 ${max} 以下の数`,
 });
+const positive = (max: number): Range => ({
+  accepts: (value): value is number => typeof value === 'number' && value > 0 && value <= max,
+  expected: `0 より大きく ${max} 以下の数`,
+});
 const TEETH = integer(1000);
 const TURNS = integer(1000);
 const BEATS_PER_HOUR = integer(1_000_000);
 const LENGTH = between(0.001, 1000); // mm
 const TORQUE = between(1e-12, 1000); // N·m
+const INERTIA = between(1e-18, 1); // kg·m²
+const LIFT = between(2, 180); // 度
+const UNLOCK = between(1, 179);
+/** 衝撃に使う角度（liftAngle − unlockAngle）の下限。狭すぎると、同じ仕事をするトルクがけた違いに強くなる */
+const MIN_IMPULSE = 1;
+const DROP = between(0.01, 180);
+const AMPLITUDE = positive(360);
 const MAX_PARTS = 200;
 const MAX_CONNECTIONS = 400;
 
 const isAngle = (value: unknown): value is number => typeof value === 'number' && value >= 0 && value < 360;
-const isEfficiency = (value: unknown): value is number => typeof value === 'number' && value > 0 && value <= 1;
-const isPartType = (value: unknown): value is Part['type'] =>
-  value === 'mainspring' || value === 'gear' || value === 'escapement_wheel' || value === 'hand';
+const EFFICIENCY = between(0.001, 1);
+/** 部品の型。値は、機構に 1 つだけ要るものの呼び名（ほかは null）。 */
+const PART_TYPES: Readonly<Record<Part['type'], string | null>> = {
+  mainspring: 'ゼンマイ',
+  gear: null,
+  escapement_wheel: 'ガンギ車',
+  pallet_fork: 'アンクル',
+  balance: 'テンプ',
+  hand: null,
+};
+const isPartType = (value: unknown): value is Part['type'] => typeof value === 'string' && Object.hasOwn(PART_TYPES, value);
+/** 接続 `escapement` の parts に書く順。 */
+const ESCAPEMENT_PARTS = ['escapement_wheel', 'pallet_fork', 'balance'] as const;
 const isHandKind = (value: unknown): value is HandKind =>
   value === 'hour' || value === 'minute' || value === 'second';
 const TIME = /^([01]\d|2[0-3]):([0-5]\d):([0-5]\d)$/;
@@ -128,12 +156,35 @@ export function parseMovement(input: unknown): ParseResult {
         return teeth === undefined || module === undefined ? undefined : { id, type: 'gear', teeth, module };
       }
       case 'escapement_wheel': {
-        checkFields(fields, where, ['id', 'type', 'teeth', 'diameter']);
+        checkFields(fields, where, ['id', 'type', 'teeth', 'diameter', 'inertia']);
         const teeth = readNumber(fields, where, 'teeth', TEETH);
         const diameter = readNumber(fields, where, 'diameter', LENGTH);
-        return teeth === undefined || diameter === undefined
-          ? undefined
-          : { id, type: 'escapement_wheel', teeth, diameter };
+        const inertia = readNumber(fields, where, 'inertia', INERTIA);
+        if (teeth === undefined || diameter === undefined || inertia === undefined) return undefined;
+        return { id, type: 'escapement_wheel', teeth, diameter, inertia };
+      }
+      case 'pallet_fork': {
+        checkFields(fields, where, ['id', 'type', 'liftAngle', 'unlockAngle', 'unlockRatio', 'drop', 'efficiency', 'travel']);
+        const liftAngle = readNumber(fields, where, 'liftAngle', LIFT);
+        const unlockAngle = readNumber(fields, where, 'unlockAngle', UNLOCK);
+        const unlockRatio = readNumber(fields, where, 'unlockRatio', between(0, 10));
+        const drop = readNumber(fields, where, 'drop', DROP);
+        const efficiency = readNumber(fields, where, 'efficiency', EFFICIENCY);
+        const travel = readNumber(fields, where, 'travel', positive(45));
+        if (liftAngle !== undefined && unlockAngle !== undefined && unlockAngle > liftAngle - MIN_IMPULSE) {
+          report('out-of-range', `${where}.unlockAngle`, `liftAngle（${liftAngle}）より ${MIN_IMPULSE} 以上小さくしてください。`);
+        }
+        if (liftAngle === undefined || unlockAngle === undefined || unlockRatio === undefined) return undefined;
+        if (drop === undefined || efficiency === undefined || travel === undefined) return undefined;
+        return { id, type: 'pallet_fork', liftAngle, unlockAngle, unlockRatio, drop, efficiency, travel };
+      }
+      case 'balance': {
+        checkFields(fields, where, ['id', 'type', 'inertia', 'quality', 'amplitude']);
+        const inertia = readNumber(fields, where, 'inertia', INERTIA);
+        const quality = readNumber(fields, where, 'quality', between(1, 1_000_000));
+        const amplitude = readNumber(fields, where, 'amplitude', AMPLITUDE);
+        if (inertia === undefined || quality === undefined || amplitude === undefined) return undefined;
+        return { id, type: 'balance', inertia, quality, amplitude };
       }
       case 'hand': {
         checkFields(fields, where, ['id', 'type', 'kind']);
@@ -153,8 +204,9 @@ export function parseMovement(input: unknown): ParseResult {
   /** 歯車のモジュール。歯数など、ほかの値に誤りがあっても入れる。 */
   const modules = new Map<string, number>();
   const hands = new Set<unknown>();
-  const counts = { mainspring: 0, escapement_wheel: 0 };
-  /** 型の分からない部品があるか。足りないゼンマイやガンギ車かもしれないので、数の不足を知らせない */
+  /** 型ごとの、書かれた部品と場所 */
+  const listed = new Map<Part['type'], (readonly [fields: Fields, where: string])[]>();
+  /** 型の分からない部品があるか。足りないゼンマイなどかもしれないので、数の不足を知らせない */
   let untyped = partList === undefined;
   for (const [index, value] of (partList ?? []).entries()) {
     const where = `parts[${index}]`;
@@ -163,7 +215,8 @@ export function parseMovement(input: unknown): ParseResult {
       untyped = true;
       continue;
     }
-    if (!isPartType(value.type)) untyped = true;
+    if (isPartType(value.type)) listed.set(value.type, [...(listed.get(value.type) ?? []), [value, where]]);
+    else untyped = true;
     if (!Object.hasOwn(value, 'id')) report('missing-field', `${where}.id`, '項目がありません。');
     const id = read(value, where, 'id', isText, '空でない文字列');
     if (id !== undefined) {
@@ -175,7 +228,6 @@ export function parseMovement(input: unknown): ParseResult {
         if (LENGTH.accepts(value.module)) modules.set(id, value.module);
       }
     }
-    if (value.type === 'mainspring' || value.type === 'escapement_wheel') counts[value.type] += 1;
     if (value.type === 'hand' && isHandKind(value.kind)) {
       if (hands.has(value.kind)) report('duplicate', `${where}.kind`, '同じ種類の針は 1 本までです。');
       hands.add(value.kind);
@@ -184,10 +236,28 @@ export function parseMovement(input: unknown): ParseResult {
     const part = parsePart(Object.hasOwn(value, 'id') ? value : { ...value, id: '' }, where, id ?? '');
     if (part !== undefined && id !== undefined) parts.push(part);
   }
-  const isWrong = (count: number): boolean => count > 1 || (count === 0 && !untyped);
-  if (isWrong(counts.mainspring)) report('wrong-count', 'parts', 'ゼンマイ（mainspring）は 1 つにしてください。');
-  if (isWrong(counts.escapement_wheel)) {
-    report('wrong-count', 'parts', 'ガンギ車（escapement_wheel）は 1 つにしてください。');
+  // 2 つの部品にまたがる範囲。ほかの項目に誤りがあっても調べる。同じ型の部品が 2 つあれば、どれのことか決まらないので調べない
+  const valueOf = (type: Part['type'], key: string, range: Range): number | undefined => {
+    const [first, second] = listed.get(type) ?? [];
+    const value = second === undefined ? first?.[0][key] : undefined;
+    return range.accepts(value) ? value : undefined;
+  };
+  const whereOf = (type: Part['type']): string => listed.get(type)?.[0]?.[1] ?? '';
+  const teeth = valueOf('escapement_wheel', 'teeth', TEETH);
+  const drop = valueOf('pallet_fork', 'drop', DROP);
+  const liftAngle = valueOf('pallet_fork', 'liftAngle', LIFT);
+  const amplitude = valueOf('balance', 'amplitude', AMPLITUDE);
+  if (teeth !== undefined && drop !== undefined && drop >= 180 / teeth) {
+    report('out-of-range', `${whereOf('pallet_fork')}.drop`, `ガンギ車の歯の間隔の半分（${180 / teeth} 度）より小さくしてください。`);
+  }
+  if (liftAngle !== undefined && amplitude !== undefined && amplitude > 360 - liftAngle / 2) {
+    report('out-of-range', `${whereOf('balance')}.amplitude`, `360 − liftAngle / 2（${360 - liftAngle / 2} 度）以下にしてください。`);
+  }
+  for (const [type, label] of Object.entries(PART_TYPES)) {
+    const count = listed.get(type as Part['type'])?.length ?? 0;
+    if (label !== null && (count > 1 || (count === 0 && !untyped))) {
+      report('wrong-count', 'parts', `${label}（${type}）は 1 つにしてください。`);
+    }
   }
 
   // 接続
@@ -213,22 +283,32 @@ export function parseMovement(input: unknown): ParseResult {
 
   const connections: Connection[] = [];
   const meshed = new Set<string>();
+  let escapements = 0;
+  /** 型の分からない接続があるか。足りない escapement かもしれないので、数の不足を知らせない */
+  let unlinked = connectionList === undefined;
   for (const [index, value] of (connectionList ?? []).entries()) {
     const where = `connections[${index}]`;
     if (!isFields(value)) {
       report('wrong-type', where, '接続は、オブジェクトにしてください。');
+      unlinked = true;
       continue;
     }
     if (value.type === 'fixed') {
       checkFields(value, where, ['type', 'parts'], ['name']);
       const axis = read(value, where, 'name', isText, '空でない文字列');
-      const ends = parseEnds(value, where, (count) => count >= 2, '2 つ以上').filter((id) => id !== undefined);
+      const found = parseEnds(value, where, (count) => count >= 2, '2 つ以上');
+      for (const [end, id] of found.entries()) {
+        const type = id === undefined ? undefined : written.get(id);
+        if (type !== 'pallet_fork' && type !== 'balance') continue;
+        report('wrong-part', `${where}.parts[${end}]`, `"${id}" は、軸に留めて一緒に回す部品ではありません。`);
+      }
+      const ends = found.filter((id) => id !== undefined);
       connections.push({ type: 'fixed', ...(axis === undefined ? {} : { name: axis }), parts: ends });
     } else if (value.type === 'mesh') {
       checkFields(value, where, ['type', 'parts', 'angle'], ['efficiency']);
       const angle = read(value, where, 'angle', isAngle, '0 以上 360 未満の数');
       const efficiency = Object.hasOwn(value, 'efficiency')
-        ? read(value, where, 'efficiency', isEfficiency, '0 より大きく 1 以下の数')
+        ? readNumber(value, where, 'efficiency', EFFICIENCY)
         : 1;
       const ends = parseEnds(value, where, (count) => count === 2, '2 つ');
       for (const [end, id] of ends.entries()) {
@@ -250,11 +330,28 @@ export function parseMovement(input: unknown): ParseResult {
       if (angle !== undefined && efficiency !== undefined) {
         connections.push({ type: 'mesh', parts: [a, b], angle, efficiency });
       }
-    } else if (Object.hasOwn(value, 'type')) {
-      report('unknown-type', `${where}.type`, '知らない接続の型です。');
+    } else if (value.type === 'escapement') {
+      escapements += 1;
+      checkFields(value, where, ['type', 'parts', 'angle']);
+      const angle = read(value, where, 'angle', isAngle, '0 以上 360 未満の数');
+      const ends = parseEnds(value, where, (count) => count === 3, '3 つ');
+      for (const [end, expected] of ESCAPEMENT_PARTS.entries()) {
+        const id = ends[end];
+        const type = id === undefined ? undefined : written.get(id);
+        if (type === undefined || type === null || type === expected) continue;
+        report('wrong-part', `${where}.parts[${end}]`, `${end + 1} つ目は、${PART_TYPES[expected]}（${expected}）にしてください。`);
+      }
+      const [first, second, third] = ends;
+      if (first === undefined || second === undefined || third === undefined || angle === undefined) continue;
+      connections.push({ type: 'escapement', parts: [first, second, third], angle });
     } else {
-      report('missing-field', `${where}.type`, '項目がありません。');
+      unlinked = true;
+      if (Object.hasOwn(value, 'type')) report('unknown-type', `${where}.type`, '知らない接続の型です。');
+      else report('missing-field', `${where}.type`, '項目がありません。');
     }
+  }
+  if (escapements > 1 || (escapements === 0 && !unlinked)) {
+    report('wrong-count', 'connections', 'ガンギ車・アンクル・テンプの組（escapement）は 1 つにしてください。');
   }
 
   if (diagnostics.length > 0 || name === undefined || beatsPerHour === undefined || start === undefined) {

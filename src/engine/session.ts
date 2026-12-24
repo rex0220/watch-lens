@@ -1,6 +1,7 @@
+import { beatFrom, type StopReason } from './beat';
 import type { Movement } from './movement/compile';
 import { compare, type Ratio, ZERO } from './ratio';
-import { initialState, nextBeat, type State, type StopReason, stopReason, windMainspring } from './state';
+import { initialState, type State, windMainspring } from './state';
 
 /** その記録ができた理由。wind の turns は、実際に巻けた量。 */
 export type Cause =
@@ -91,10 +92,9 @@ export function createSession(movement: Movement, options: { readonly limit?: nu
         position += 1;
         return null;
       }
-      const { state } = record(position);
-      const next = nextBeat(movement, state);
-      if (next === null) return stopReason(movement, state);
-      append(BEAT, next);
+      const beat = beatFrom(movement, record(position).state);
+      if (typeof beat === 'string') return beat;
+      append(BEAT, beat.next);
       return null;
     },
     stepBack() {

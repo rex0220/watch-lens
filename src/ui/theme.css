@@ -1,14 +1,59 @@
+/* Watch Lens の配色。地と文字と強調の色は Z80 Lens（Dracula 系のダークテーマ）にそろえる（UI-06）。 */
 @import 'tailwindcss';
 
-@theme {
-  --color-base: #282a36;
-  --color-panel: #21222c;
-  --color-text: #f8f8f2;
-  --color-muted: #a9b0cc;
-  --color-accent: #bd93f9;
+@theme static {
+  /* 地の色 */
+  --color-canvas: #21222c; /* ページの背景 */
+  --color-panel: #282a36; /* パネルの背景 */
+  --color-raised: #343746; /* ボタン・入力欄 */
+  --color-line: #44475a; /* 罫線 */
+
+  /* 文字の色 */
+  --color-ink: #f8f8f2;
+  --color-muted: #a4afd6; /* 補足・ラベル */
+  --color-faint: #8b96c6; /* 無効な操作 */
+
+  /* 役割で固定する強調の色 */
+  --color-ok: #50fa7b; /* 実行 */
+  --color-changed: #ffb86c; /* 過去の表示・止まった知らせ */
+  --color-here: #f1fa8c; /* いまの段階・力の通り道 */
+  --color-accent: #bd93f9; /* 操作できるもの・フォーカス */
+  --color-error: #ff5555;
+
+  /* 部品の色。輪列は、力の通る順に使う */
+  --color-barrel: #bd93f9;
+  --color-extra: #ff9e80;
+  --color-center: #8be9fd;
+  --color-third: #50fa7b;
+  --color-fourth: #ffb86c;
+  --color-escape: #ff79c6;
+  --color-fork: #f1fa8c;
+  --color-balance: #f8f8f2;
+  --color-motion: #97a0c8; /* 日の裏など、力の通り道の外 */
+  --color-jewel: #ff5555; /* ツメと振り石 */
+
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
+}
+
+html {
+  color-scheme: dark;
+  background-color: var(--color-canvas);
+  color: var(--color-ink);
 }
 
 body {
-  background: var(--color-base);
-  color: var(--color-text);
+  margin: 0;
+  min-height: 100vh;
+  font-family:
+    system-ui,
+    -apple-system,
+    'Hiragino Sans',
+    'Noto Sans JP',
+    sans-serif;
+}
+
+/* キーボードで操作するときの、フォーカスの縁取り。 */
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
 }

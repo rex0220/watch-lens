@@ -193,6 +193,13 @@ describe('軸の位置（MOV-06・MOV-11）と名前（MOV-10）', () => {
     }
   });
 
+  it('アンクルとテンプは軸に数えず、置く向きを持つ', () => {
+    const { movement } = compiled(sample('sweep-second'));
+    expect(movement.escapement).toMatchObject({ direction: 330, wheel: { id: 'escape-wheel' }, fork: { id: 'pallet-fork' }, balance: { id: 'balance' } });
+    expect(movement.bodies.flatMap(({ parts }) => parts.map(({ type }) => type))).not.toContain('balance');
+    expect(movement.bodies).toHaveLength(7);
+  });
+
   it('向きの閉じない輪は、位置が合わないエラーにする', () => {
     const parts = [gear('c', 10), gear('d', 10), gear('e', 10)];
     const loop = (last: number) => simple(parts, [mesh('b', 'c', 0), mesh('c', 'd', 90), mesh('d', 'e', 180), mesh('e', 'b', last)]);
@@ -245,13 +252,13 @@ describe('軸の位置（MOV-06・MOV-11）と名前（MOV-10）', () => {
 
   it('上限いっぱいの輪列でも、値が有限に収まる', () => {
     // 1,000 歯と 1 歯を交互につなぎ、部品を 200 個にする
-    const stages = Array.from({ length: 99 }, (_, i) => i);
+    const stages = Array.from({ length: 98 }, (_, i) => i);
     for (const [first, second] of [[1000, 1], [1, 1000]] as const) {
       const json = machine(
         stages.flatMap((i) => [gear(`p${i}`, second, 1000), gear(`w${i}`, first, 1000)]),
         stages.flatMap((i) => [fixed(`p${i}`, `w${i}`), i === 0 ? fixed('spring', 'p0') : mesh(`w${i - 1}`, `p${i}`)]),
       );
-      json.connections.push(fixed('w98', 'escape'));
+      json.connections.push(fixed('w97', 'escape'));
       const { movement } = compiled(json);
       const reading = inspect(movement, initialState(movement));
       const values = [

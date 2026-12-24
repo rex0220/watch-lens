@@ -1,7 +1,9 @@
+import { degrees } from './angle';
+import { beatFrom, type StopReason } from './beat';
 import type { Movement } from './movement/compile';
 import type { HandKind } from './movement/types';
 import { add, fractionOfTurn, multiply, type Ratio, ratio, toNumber } from './ratio';
-import { remainingTurns, type State, type StopReason, stopReason } from './state';
+import { remainingTurns, springTorque as torqueOfSpring, type State } from './state';
 
 /** 軸の、いまの値。順番は `movement.bodies` と同じ。 */
 export interface BodyReading {
@@ -11,7 +13,7 @@ export interface BodyReading {
   readonly angle: number;
   /** 平均の速さ（回転/秒）。止まっていれば 0 */
   readonly turnsPerSecond: number;
-  /** トルク（N·m）。止まっていれば 0、力の道の外では null */
+  /** トルク（N·m）。ゼンマイが切れていれば 0、力の道の外では null */
   readonly torque: number | null;
 }
 
@@ -24,8 +26,14 @@ export interface HandReading {
 
 export interface Reading {
   readonly beat: number;
-  /** 動き始めからの時間（秒）。ビート数から誤差なく求める（ENG-05） */
-  readonly elapsed: Ratio;
+  /** 針の進んだ時間（秒）。ビート数から誤差なく求める */
+  readonly shown: Ratio;
+  /** 実際に経過した時間（秒） */
+  readonly elapsed: number;
+  /** テンプの振り角（度） */
+  readonly amplitude: number;
+  /** 次の 1 ビートの長さから求めた日差（秒/日）。進みが正。止まっていれば null（ESC-03） */
+  readonly dailyRate: number | null;
   readonly stopped: StopReason | null;
   /** ゼンマイの残りの巻き数 */
   readonly remaining: Ratio;
@@ -39,12 +47,10 @@ const DIAL_SECONDS: Record<HandKind, number> = { hour: 43_200, minute: 3_600, se
 
 /** 状態から、画面と解説に出す値を求める。 */
 export function inspect(movement: Movement, state: State): Reading {
-  const { spring } = movement;
   const beats = ratio(state.beat);
-  const stopped = stopReason(movement, state);
-  const remaining = remainingTurns(movement, state);
-  const full = toNumber(remaining) / spring.turns;
-  const springTorque = stopped === null ? spring.torqueEmpty * (1 - full) + spring.torqueFull * full : 0;
+  const next = beatFrom(movement, state);
+  const stopped = typeof next === 'string' ? next : null;
+  const springTorque = torqueOfSpring(movement, state);
 
   const bodies = movement.bodies.map((body): BodyReading => {
     const turns = multiply(body.rate, beats);
@@ -65,9 +71,12 @@ export function inspect(movement: Movement, state: State): Reading {
   );
   return {
     beat: state.beat,
-    elapsed: multiply(beats, ratio(3600, movement.beatsPerHour)),
+    shown: multiply(beats, ratio(3600, movement.beatsPerHour)),
+    elapsed: state.elapsed,
+    amplitude: degrees(Math.abs(state.swing)),
+    dailyRate: typeof next === 'string' ? null : (3600 / movement.beatsPerHour / next.seconds - 1) * 86_400,
     stopped,
-    remaining,
+    remaining: remainingTurns(movement, state),
     springTorque,
     bodies,
     hands,

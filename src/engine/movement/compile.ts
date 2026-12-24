@@ -1,7 +1,10 @@
+import { radians } from '../angle';
 import { absolute, equals, multiply, negate, type Ratio, ratio, ZERO } from '../ratio';
 import type {
+  Balance,
   Diagnostic,
   DiagnosticCode,
+  EscapementLink,
   EscapeWheel,
   Fixed,
   Gear,
@@ -9,6 +12,7 @@ import type {
   Mainspring,
   Mesh,
   MovementDefinition,
+  PalletFork,
   Part,
 } from './types';
 
@@ -41,6 +45,26 @@ export interface MeshLink {
   readonly distance: number;
 }
 
+/** 脱進機とテンプ。角度はラジアン（docs/architecture.md 4.4）。 */
+export interface Escapement {
+  readonly wheel: EscapeWheel;
+  readonly fork: PalletFork;
+  readonly balance: Balance;
+  /** ガンギ車から見て、アンクルとテンプを置く向き（度。12 時が 0°、時計回り） */
+  readonly direction: number;
+  /** 衝撃で、テンプにかかるトルク ÷ ガンギ車のトルク */
+  readonly impulseRatio: number;
+  /** 計算できる振り角の上限。超えると、振り石がアンクルの外側に当たる */
+  readonly maxSwing: number;
+  /** ヒゲゼンマイの強さ k（N·m/rad）と、摩擦の係数 c（N·m·s/rad） */
+  readonly stiffness: number;
+  readonly damping: number;
+  /** 摩擦が無いときの角速度 ω0、減り方 γ、摩擦のあるときの角速度 ωd（1/秒） */
+  readonly omega0: number;
+  readonly gamma: number;
+  readonly omegaD: number;
+}
+
 /** 計算の済んだ機構。中の値まで凍結してある。 */
 export interface Movement {
   readonly name: string;
@@ -52,7 +76,7 @@ export interface Movement {
   readonly path: readonly number[];
   readonly spring: Mainspring;
   readonly springBody: number;
-  readonly escapeWheel: EscapeWheel;
+  readonly escapement: Escapement;
   readonly escapeBody: number;
   /** ゼンマイが 1 ビートにほどける量（回転） */
   readonly unwindPerBeat: Ratio;
@@ -80,6 +104,27 @@ export const centerDistance = (a: Gear, b: Gear): number => (a.module * (a.teeth
 const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const pairKey = (mesh: Mesh): string => JSON.stringify([...mesh.parts].sort(byText));
 
+/** 脱進機の定義から、1 ビートの計算に使う値を求める。 */
+function solveEscapement(wheel: EscapeWheel, fork: PalletFork, balance: Balance, direction: number, beatsPerHour: number): Escapement {
+  // 摩擦の無いテンプが、1 ビートにちょうど半周期ぶん振れるように、ヒゲゼンマイの強さを決める
+  const omega0 = (Math.PI * beatsPerHour) / 3600;
+  const damping = (balance.inertia * omega0) / balance.quality;
+  const gamma = omega0 / (2 * balance.quality);
+  return {
+    wheel,
+    fork,
+    balance,
+    direction,
+    impulseRatio: ((180 / wheel.teeth - fork.drop) / (fork.liftAngle - fork.unlockAngle)) * fork.efficiency,
+    maxSwing: radians(360 - fork.liftAngle / 2),
+    stiffness: balance.inertia * omega0 ** 2,
+    damping,
+    omega0,
+    gamma,
+    omegaD: Math.sqrt(omega0 ** 2 - gamma ** 2),
+  };
+}
+
 /** 機構の定義から、軸ごとの回転・トルク・位置を求める（docs/architecture.md 3.3）。定義は parseMovement を通したもの。 */
 export function compileMovement(definition: MovementDefinition): CompileResult {
   const diagnostics: Diagnostic[] = [];
@@ -88,7 +133,9 @@ export function compileMovement(definition: MovementDefinition): CompileResult {
   };
 
   // 書いた順で結果が変わらないように、並べ替えてから計算する（AD-11）
-  const parts = [...definition.parts].sort((a, b) => byText(a.id, b.id));
+  const all = [...definition.parts].sort((a, b) => byText(a.id, b.id));
+  // アンクルとテンプは、回り続ける軸ではないので、グラフに入れない
+  const parts = all.filter(({ type }) => type !== 'pallet_fork' && type !== 'balance');
   const partById = new Map(parts.map((part) => [part.id, part]));
   const fixed = definition.connections.filter((c): c is Fixed => c.type === 'fixed');
   const meshes = definition.connections
@@ -168,8 +215,11 @@ export function compileMovement(definition: MovementDefinition): CompileResult {
 
   const spring = parts.find((part): part is Mainspring => part.type === 'mainspring');
   const escapeWheel = parts.find((part): part is EscapeWheel => part.type === 'escapement_wheel');
-  if (spring === undefined || escapeWheel === undefined) {
-    throw new Error('ゼンマイとガンギ車が要ります（parseMovement が確かめる）');
+  const fork = all.find((part): part is PalletFork => part.type === 'pallet_fork');
+  const balance = all.find((part): part is Balance => part.type === 'balance');
+  const link = definition.connections.find((c): c is EscapementLink => c.type === 'escapement');
+  if (!spring || !escapeWheel || !fork || !balance || !link) {
+    throw new Error('ゼンマイと脱進機が要ります（parseMovement が確かめる）');
   }
   const springBody = bodyOf.get(spring.id) ?? -1;
   const escapeBody = bodyOf.get(escapeWheel.id) ?? -1;
@@ -223,7 +273,7 @@ export function compileMovement(definition: MovementDefinition): CompileResult {
   const positions = new Map<number, Position>();
   const placed = (link: MeshLink, side: 0 | 1, from: number): Position => {
     const base = positions.get(from) ?? { x: 0, y: 0 };
-    const angle = (link.angle * Math.PI) / 180;
+    const angle = radians(link.angle);
     const distance = side === 0 ? link.distance : -link.distance;
     return { x: base.x + distance * Math.sin(angle), y: base.y - distance * Math.cos(angle) };
   };
@@ -298,7 +348,7 @@ export function compileMovement(definition: MovementDefinition): CompileResult {
       path: [springBody, ...steps.map((step) => step.to)],
       spring,
       springBody,
-      escapeWheel,
+      escapement: solveEscapement(escapeWheel, fork, balance, link.angle, definition.beatsPerHour),
       escapeBody,
       unwindPerBeat: absolute(rates.get(springBody) ?? ZERO),
     }),

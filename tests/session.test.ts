@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createSession, DEFAULT_HISTORY_LIMIT, type HistoryRecord, initialState, type Ratio, ratio, type Session } from '../src/engine';
+import { beatFrom, createSession, DEFAULT_HISTORY_LIMIT, type HistoryRecord, initialState, type Ratio, ratio, type Session } from '../src/engine';
 import { compiled, fixed, gear, machine, mesh, randomNumbers, sample } from './helpers';
 
 const { movement } = compiled(sample('small-second'));
@@ -187,6 +187,8 @@ describe('でたらめな操作を、別に書いた単純な実装と比べる�
     const session = createSession(short, { limit });
     const model = simulate(limit);
     const seen = { 分岐: 0, 停止: 0, 上限: 0, 端数: 0 };
+    /** 記録を初めて見たときの写し。振り角と経過時間は、この写しと比べる（ビットまで同じか） */
+    const copies = new WeakMap<Simple, HistoryRecord>();
     for (let i = 0; i < 6000; i += 1) {
       const kind = random();
       if (kind < 0.8) {
@@ -214,6 +216,19 @@ describe('でたらめな操作を、別に書いた単純な実装と比べる�
       const records = model.records();
       expect([session.oldest, session.latest]).toEqual([records[0]!.position, records.at(-1)!.position]);
       expect(simplify(session.current)).toEqual(model.current());
+      const copy = copies.get(model.current());
+      if (copy === undefined) {
+        copies.set(model.current(), structuredClone(session.current));
+        const { position, cause, state } = session.current;
+        if (position > session.oldest) {
+          // 新しい記録は、1 つ前の記録から決まる。巻き上げは、振り角と経過時間を変えない
+          const before = session.record(position - 1).state;
+          const beat = beatFrom(short, before);
+          expect(state).toEqual(cause.type === 'wind' ? { ...before, wound: state.wound } : typeof beat === 'string' ? beat : beat.next);
+          if (cause.type === 'beat') expect(state.elapsed).toBeGreaterThan(before.elapsed);
+        }
+      }
+      if (copy !== undefined) expect(session.current).toEqual(copy);
       if (i % 20 === 0) expect(records.map(({ position }) => simplify(session.record(position)))).toEqual(records);
     }
     for (const [name, count] of Object.entries(seen)) if (name !== '分岐' || limit > 1) expect([name, count > 0]).toEqual([name, true]);

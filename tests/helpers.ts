@@ -18,8 +18,11 @@ export const mesh = (a: string, b: string, angle = 90, efficiency?: number): Jso
 });
 export const fixed = (...parts: string[]): Json => ({ type: 'fixed', parts });
 
-/** ゼンマイ（10 巻き、2 → 1 N·m）とガンギ車（15 歯）に、部品と接続を足した機構。 */
-export const machine = (parts: Json[], connections: Json[]): Json => ({
+/**
+ * ゼンマイ（10 巻き、2 → 1 N·m）、ガンギ車（15 歯）、アンクル、テンプに、部品と接続を足した機構。
+ * トルクがけた違いに大きいので、動かすテストでは、振り角が範囲に収まるようにテンプの慣性を選ぶ。
+ */
+export const machine = (parts: Json[], connections: Json[], balance: Json = {}): Json => ({
   format: 'watch-lens-movement',
   version: 1,
   name: 'テスト',
@@ -27,10 +30,12 @@ export const machine = (parts: Json[], connections: Json[]): Json => ({
   start: '00:00:00',
   parts: [
     { id: 'spring', type: 'mainspring', turns: 10, torqueFull: 2, torqueEmpty: 1 },
-    { id: 'escape', type: 'escapement_wheel', teeth: 15, diameter: 4 },
+    { id: 'escape', type: 'escapement_wheel', teeth: 15, diameter: 4, inertia: 1e-6 },
     ...parts,
+    { id: 'fork', type: 'pallet_fork', liftAngle: 52, unlockAngle: 6, unlockRatio: 0.08, drop: 2, efficiency: 0.5, travel: 10 },
+    { id: 'balance', type: 'balance', inertia: 0.04, quality: 250, amplitude: 200, ...balance },
   ],
-  connections,
+  connections: [...connections, { type: 'escapement', parts: ['escape', 'fork', 'balance'], angle: 0 }],
 });
 
 export function compiled(json: Json): { movement: Movement; warnings: readonly Diagnostic[] } {

@@ -1,0 +1,211 @@
+import type { Body, Escapement, Gear, Movement } from '../../engine';
+
+// 図の線を作る（docs/architecture.md 4.7）。DOM を使わない。角度は度で、12 時が 0°、時計回り。
+
+/** 図の 10 が 1 mm。1 mm を 1 とすると、文字の大きさが、ブラウザーの扱える下限に近くなる。 */
+export const SCALE = 10;
+const DEG = Math.PI / 180;
+
+export type Point = readonly [x: number, y: number];
+
+export const polar = (radius: number, degrees: number): Point => [radius * Math.sin(degrees * DEG), -radius * Math.cos(degrees * DEG)];
+const add = ([a, b]: Point, [c, d]: Point): Point => [a + c, b + d];
+const text = ([x, y]: Point): string => `${x.toFixed(2)} ${y.toFixed(2)}`;
+const line = (points: readonly Point[]): string => `M${points.map(text).join('L')}`;
+const outline = (points: readonly Point[]): string => `${line(points)}Z`;
+
+/** 歯車の輪郭（歯形は、台形に見立てたもの）。spokes なら、5 本の腕を残して抜く。 */
+export function gearPath({ teeth, module }: Gear, spokes: boolean): string {
+  const size = module * SCALE;
+  const root = (teeth * size) / 2 - 1.2 * size;
+  const tip = (teeth * size) / 2 + size;
+  const points: Point[] = [];
+  for (let i = 0; i < teeth; i += 1) {
+    for (const [radius, at] of [[root, -0.32], [tip, -0.12], [tip, 0.12], [root, 0.32]] as const) {
+      points.push(polar(radius, (360 / teeth) * (i + at)));
+    }
+  }
+  let path = outline(points);
+  if (!spokes) return path;
+  const [outer, inner] = [root * 0.84, root * 0.24];
+  for (let i = 0; i < 5; i += 1) {
+    const [from, to] = [72 * i + 7, 72 * (i + 1) - 7];
+    path += `M${text(polar(outer, from))}A${outer} ${outer} 0 0 1 ${text(polar(outer, to))}`;
+    path += `L${text(polar(inner, to - 15))}A${inner} ${inner} 0 0 0 ${text(polar(inner, from + 15))}Z`;
+  }
+  return path;
+}
+
+/** 香箱の中の、ゼンマイの渦。 */
+export function mainspringPath({ teeth, module }: Gear): string {
+  const reach = (teeth * module * SCALE) / 2;
+  return line(Array.from({ length: 181 }, (_, i) => polar(reach * (0.17 + 0.0041 * i), i * 12)));
+}
+
+/**
+ * 歯車ごとの、図での初めの向き（歯車の ID → 度）。
+ * 噛み合うところで、片方の歯ともう片方の谷がそろうように決める。回しても、そろったままになる。
+ */
+export function toothPhases({ meshes }: Movement): ReadonlyMap<string, number> {
+  const phases = new Map<string, number>();
+  const settle = (gear: Gear): void => {
+    const phase = phases.get(gear.id) ?? 0;
+    phases.set(gear.id, phase);
+    for (const { gears, angle } of meshes) {
+      const side = gears.findIndex(({ id }) => id === gear.id);
+      const other = gears[1 - side];
+      if (side < 0 || other === undefined || phases.has(other.id)) continue;
+      const toward = side === 0 ? angle : angle + 180;
+      phases.set(other.id, toward + 180 + (gear.teeth * (toward - phase) - 180) / other.teeth);
+      settle(other);
+    }
+  };
+  for (const { gears } of meshes) for (const gear of gears) if (!phases.has(gear.id)) settle(gear);
+  return phases;
+}
+
+/** 図の原点から、いちばん遠い歯先（かテンプの縁）までの距離。 */
+export function extentOf(movement: Movement): number {
+  const reaches = movement.bodies.flatMap(({ position, parts }) => {
+    if (position === null) return [];
+    const far = Math.hypot(position.x, position.y) * SCALE;
+    return parts.map((part) => {
+      if (part.type === 'gear') return far + (part.module * (part.teeth + 2) * SCALE) / 2;
+      return part.type === 'escapement_wheel' ? far + (part.diameter * SCALE) / 2 : far;
+    });
+  });
+  const balance = balanceCenter(movement);
+  if (balance !== null) reaches.push(Math.hypot(...balance) + BALANCE_RADIUS * escapementScale(movement.escapement));
+  return Math.max(...reaches);
+}
+
+/** 軸の部品のうち、いちばん大きいものの半径（図の長さ）。 */
+export const radiusOf = ({ parts }: Body): number =>
+  Math.max(0, ...parts.map((part) => (part.type === 'gear' ? part.teeth * part.module : part.type === 'escapement_wheel' ? part.diameter : 0))) * (SCALE / 2);
+
+/** 図でのテンプの中心。ガンギ車の位置が決まらなければ null。 */
+export function balanceCenter({ bodies, escapeBody, escapement }: Movement): Point | null {
+  const position = bodies[escapeBody]?.position;
+  if (position === undefined || position === null) return null;
+  const reach = -escapementShape(escapement).balanceY * escapementScale(escapement);
+  return add([position.x * SCALE, position.y * SCALE], polar(reach, escapement.direction));
+}
+
+/** 名前の文字の大きさ */
+export const LABEL_SIZE = 5;
+
+/**
+ * 力の道の軸の名前を置く位置（文字の中心）。機構 JSON には書かず、ここで決める（AD-10）。
+ * 自分の歯車の上で、ほかの軸・歯車・名前からいちばん離れたところを選ぶ。
+ */
+export function labelPlaces(movement: Movement, names: readonly string[]): readonly (Point | null)[] {
+  const path = movement.path.map((index) => movement.bodies[index]);
+  const centers = path.map((body): Point | null => (body?.position ? [body.position.x * SCALE, body.position.y * SCALE] : null));
+  const balance = balanceCenter(movement);
+  const placed: { at: Point; width: number }[] = balance === null ? [] : [{ at: balance, width: 4 * LABEL_SIZE }];
+  // ツメと歯の触れるところも空けておく
+  const escape = centers[path.length - 1];
+  if (escape) placed.push({ at: add(escape, polar(100 * escapementScale(movement.escapement), movement.escapement.direction)), width: 8 * LABEL_SIZE });
+  const places: (Point | null)[] = path.map(() => null);
+  // 小さい歯車ほど置ける場所が少ないので、先に決める
+  const order = [...path.keys()].sort((a, b) => (path[a] ? radiusOf(path[a]) : 0) - (path[b] ? radiusOf(path[b]) : 0));
+  for (const index of order) {
+    const [body, center] = [path[index], centers[index]];
+    if (body === undefined || center === undefined || center === null) continue;
+    const width = (names[index] ?? '').length * LABEL_SIZE;
+    let best = -Infinity;
+    for (let degrees = 0; degrees < 360; degrees += 10) {
+      for (const share of [0.45, 0.6, 0.75]) {
+        const at = add(center, polar(radiusOf(body) * share, degrees));
+        const gap = ([x, y]: Point, across: number, down: number): number => Math.max(Math.abs(at[0] - x) - across, Math.abs(at[1] - y) - down);
+        const toAxles = centers.map((other) => (other === null ? Infinity : gap(other, width / 2 + 6, LABEL_SIZE / 2 + 6)));
+        const toLabels = placed.map((other) => gap(other.at, (width + other.width) / 2, LABEL_SIZE));
+        const covered = path.filter((other, i) => other !== undefined && i !== index && Math.hypot(at[0] - (centers[i]?.[0] ?? 0), at[1] - (centers[i]?.[1] ?? 0)) < radiusOf(other)).length;
+        const score = Math.min(6, ...toAxles, ...toLabels) - 2.5 * covered;
+        if (score <= best) continue;
+        best = score;
+        places[index] = at;
+      }
+    }
+    const at = places[index];
+    if (at) placed.push({ at, width });
+  }
+  return places;
+}
+
+// 脱進機の模式図。ガンギ車の歯先の半径を 100 とし、ガンギ車が時計回りのときの向きで描く。
+// アンクルとテンプは 12 時の側に置く。反時計回りの機構では、左右を反転して使う。
+
+export const BALANCE_RADIUS = 82;
+/** アンクルの軸からテンプの軸までと、テンプの軸から振り石まで */
+const FORK_TO_BALANCE = 71;
+export const ROLLER_JEWEL = 12;
+
+export interface EscapementShape {
+  /** ビート数が 0 のときの、ガンギ車の向き（度）。歯の 1 つが、入りヅメに止められている */
+  readonly wheelStart: number;
+  /** アンクルとテンプの軸の高さ（ガンギ車の中心が 0 で、上が負） */
+  readonly forkY: number;
+  readonly balanceY: number;
+  /** 2 つのツメの輪郭と、腕の付くところ。原点はアンクルの軸 */
+  readonly pallets: readonly [entry: Pallet, exit: Pallet];
+}
+export interface Pallet {
+  readonly path: string;
+  readonly hold: Point;
+}
+
+/** 脱進機の模式図を、輪列の図に重ねるときの縮尺。 */
+export const escapementScale = ({ wheel }: Escapement): number => (wheel.diameter * SCALE) / 200;
+
+export function escapementShape({ wheel, fork }: Escapement): EscapementShape {
+  const half = 180 / wheel.teeth;
+  const impulse = half - fork.drop; // 歯がツメの斜面を押す間に、ガンギ車の回る角度
+  // アンクルがまたぐ角度の半分。n + 1/2 歯ぶんにすると、片方のツメが外れたとき、もう片方が次の歯を受ける
+  const span = Math.min((Math.round((63 * wheel.teeth) / 360 - 0.5) + 0.5) * half, 75); // 歯が 1〜2 枚だと、軸が無限に遠くなる
+  const forkY = -100 / Math.cos(span * DEG);
+  const reach = 100 * Math.tan(span * DEG); // アンクルの軸からツメまで
+
+  // アンクルが中央から release 度のところで、ツメの角が歯先の円を離れる（解放の終わり）
+  const swing = fork.travel / 2;
+  const touch = fork.liftAngle / 2;
+  const release = (swing * (touch - fork.unlockAngle)) / touch;
+  const lift = reach * release * DEG;
+  const depth = reach * (swing + release) * DEG - 0.55;
+  const width = 100 * impulse * DEG * 0.965;
+  const pallet = (from: number): Pallet => {
+    const [x, y] = polar(100, from);
+    const [sin, cos] = [Math.sin((from + impulse / 2) * DEG), Math.cos((from + impulse / 2) * DEG)];
+    // along は歯の進む向き、out は外向き
+    const at = (along: number, out: number): Point => [
+      x + cos * along + sin * (out + lift),
+      y + sin * along - cos * (out + lift) - forkY,
+    ];
+    return { path: outline([at(0, 0), at(width, -depth), at(width, 24), at(0, 24)]), hold: at(width / 2, 19) };
+  };
+  const wheelStart = -span - impulse / 2;
+  return { wheelStart, forkY, balanceY: forkY - FORK_TO_BALANCE, pallets: [pallet(wheelStart), pallet(span - impulse / 2)] };
+}
+
+/** ガンギ車の輪郭（内側を抜く）。歯の 1 つが 12 時を向く。 */
+export function escapeWheelPath(teeth: number): string {
+  const pitch = 360 / teeth;
+  const points = Array.from({ length: teeth }, (_, i) => i * pitch).flatMap((at) => [
+    polar(74, at - 0.744 * pitch),
+    polar(74, at - 0.5 * pitch),
+    polar(97, at - 0.167 * pitch),
+    polar(100, at),
+    polar(74, at - 0.256 * pitch),
+  ]);
+  return `${outline(points)}M0 -62A62 62 0 1 0 0 62A62 62 0 1 0 0 -62Z`;
+}
+
+/** ヒゲゼンマイ。外の端は止まっていて、内の端はテンプと一緒に回る。 */
+export function hairspringPath(balance: number, balanceY: number): string {
+  return line(
+    Array.from({ length: 151 }, (_, i) => {
+      const along = i / 150;
+      return add(polar(19 + 40 * along, 360 * 5 * along + balance * (1 - along)), [0, balanceY]);
+    }),
+  );
+}

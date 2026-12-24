@@ -1,0 +1,67 @@
+import type { Reading } from '../../engine';
+import { outsideBodies, type PartRow, type PartState, partRows } from '../model/part-rows';
+import type { Player } from '../model/player';
+import type { Text } from '../model/text';
+import { Panel } from './Panel';
+
+const STATE_CLASS: Readonly<Record<PartState, string>> = {
+  turning: 'bg-here/20 text-here',
+  pushing: 'text-ink',
+  still: 'text-muted',
+};
+
+/** 力の通り道の表: 部品ごとの、いまの様子・トルク・角度・速さ（UI-05）。 */
+export function PartsPanel({ player, reading, text }: { readonly player: Player; readonly reading: Reading; readonly text: Text }) {
+  const t = text.parts;
+  const cell = 'py-1 pr-4 text-right font-mono whitespace-nowrap tabular-nums';
+  const rows = partRows(player, reading, text);
+  const { branch } = outsideBodies(player.movement);
+  const row = ({ key, name, state, torque, angle, speed }: PartRow) => (
+    <tr key={key} className="border-t border-line">
+      <th scope="row" className="py-1 pr-4 text-left font-semibold whitespace-nowrap">
+        {name}
+      </th>
+      <td className="py-1 pr-4 whitespace-nowrap">
+        <span className={`rounded px-1.5 py-0.5 ${STATE_CLASS[state]}`}>{t.states[state]}</span>
+      </td>
+      <td className={cell}>{torque}</td>
+      <td className={cell}>{angle}</td>
+      <td className={cell}>{speed}</td>
+    </tr>
+  );
+  return (
+    <Panel title={t.title} aside={<span className="text-xs text-muted">{t.note}</span>}>
+      <div className="overflow-x-auto">
+        <table className="w-full border-collapse text-sm">
+          <thead className="text-xs text-muted">
+            <tr>
+              <th scope="col" className="py-1 pr-4 text-left font-normal">
+                {t.columns.name}
+              </th>
+              <th scope="col" className="py-1 pr-4 text-left font-normal">
+                {t.columns.state}
+              </th>
+              {[t.columns.torque, t.columns.angle, t.columns.speed].map((label) => (
+                <th key={label} scope="col" className="py-1 pr-4 text-right font-normal">
+                  {label}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>{rows.filter(({ outside }) => !outside).map(row)}</tbody>
+          {branch === null ? null : (
+            <tbody>
+              <tr className="border-t border-line">
+                <th scope="rowgroup" colSpan={5} className="pt-2.5 pb-1 text-left text-xs font-normal text-muted">
+                  {t.outside(player.movement.bodies[branch]?.name ?? '')}
+                </th>
+              </tr>
+              {rows.filter(({ outside }) => outside).map(row)}
+            </tbody>
+          )}
+        </table>
+      </div>
+      <p className="mt-2 text-xs text-muted">{t.speedNote}</p>
+    </Panel>
+  );
+}
