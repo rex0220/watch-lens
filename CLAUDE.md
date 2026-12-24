@@ -2,14 +2,14 @@
 
 Watch Lens は、機械式時計を部品から組み立て、1 ビートずつ進めて・戻して、力の伝わり方をのぞくブラウザー教材（MIT ライセンス）。隣の `../z80-lens` の姉妹作で、道具と画面の流儀をならう。
 
-- **今の段階: Phase 0（コア検証）。`src/engine/` の実装と、Codex の実装レビューへの対応まで済んだ。次は Phase 1（脱進機と画面）の設計。** 製品の画面はまだ無く、`prototypes/phase0/viewer.html` は使い捨ての試作。段階が進んだら、この行を直す（短く保つ）。
+- **今の段階: Phase 1（脱進機と画面）。設計（`docs/architecture.md` 4 章）は合意済みで、4.9 の順に実装している。** 製品の画面はまだ無く、`prototypes/phase0/viewer.html` は使い捨ての試作。段階が進んだら、この行を直す（短く保つ）。
 
 ## 文書
 
 | 文書 | 決めること |
 |---|---|
 | `docs/requirements.md` | **要件の正本**（ID: `MOV-04` など）。スコープは 2 章 |
-| `docs/architecture.md` | 設計と判断（`AD-`）、試作の記録（付録 A）、レビューの記録（付録 B） |
+| `docs/architecture.md` | 設計と判断（`AD-`）、試作の記録（付録 A・C）、レビューの記録（付録 B） |
 | `docs/codex-review-prompt.md` | Codex へのレビューの依頼文 |
 | `docs/watch-lens-plan.md` | 企画書（ベースライン。書き換えない） |
 

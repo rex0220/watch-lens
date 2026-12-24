@@ -7,36 +7,56 @@
 <meta name="color-scheme" content="dark" />
 <title>Watch Lens 試作</title>
 <style>
+  /* 色とボタンの形は、Z80 Lens（src/ui/theme.css、ControlPanel、LangToggle、Panel）にそろえる */
   :root {
-    --base: #282a36; --panel: #21222c; --line: #44475a; --text: #f8f8f2; --muted: #a9b0cc;
+    --canvas: #21222c; --panel: #282a36; --raised: #343746; --line: #44475a;
+    --text: #f8f8f2; --muted: #a4afd6; --faint: #8b96c6; --ok: #50fa7b; --accent: #bd93f9; --here: #f1fa8c; --changed: #ffb86c;
     --barrel: #bd93f9; --extra: #ff9e80; --center: #8be9fd; --third: #50fa7b; --fourth: #ffb86c; --escape: #ff79c6;
     --fork: #f1fa8c; --balance: #f8f8f2; --motion: #97a0c8;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--base); color: var(--text); font: 15px/1.7 system-ui, "Hiragino Sans", sans-serif; }
-  .page { max-width: 1240px; margin: 0 auto; padding: 16px; display: grid; gap: 12px; }
-  header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
-  h1 { margin: 0; font-size: 22px; color: var(--barrel); }
-  .bars { display: grid; gap: 12px; }
-  h2 { margin: 0; font-size: 14px; color: var(--muted); font-weight: 600; }
+  body { margin: 0; background: var(--canvas); color: var(--text); font: 15px/1.6 system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif; }
+  .page { max-width: 1400px; margin: 0 auto; padding: 12px; display: grid; gap: 12px; }
+  h1 { margin: 0; font-size: 20px; line-height: 1.4; }
+  h2 { margin: 0; font-size: 14px; line-height: 1.43; color: var(--muted); font-weight: 600; }
   p { margin: 0; }
   .note { color: var(--muted); font-size: 13px; font-weight: 400; }
-  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; min-width: 0; }
-  .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-  .bar + .note, .bar + svg { margin-top: 8px; }
-  button, select { font: inherit; color: var(--text); background: var(--base); border: 1px solid var(--line); border-radius: 6px; padding: 5px 12px; cursor: pointer; }
-  button:hover, select:hover { border-color: var(--muted); }
-  button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--center); outline-offset: 2px; }
-  button.main { border-color: var(--barrel); font-weight: 600; }
-  button:disabled { opacity: .45; cursor: default; }
-  button[aria-pressed=true] { background: #3a3358; border-color: var(--barrel); font-weight: 600; }
-  .sep { width: 1px; align-self: stretch; background: var(--line); }
-  .slider { display: grid; grid-template-columns: 7.5em 1fr 21em; gap: 10px; align-items: center; margin-top: 10px; font-size: 13px; }
-  .slider output { color: var(--muted); font-variant-numeric: tabular-nums; }
-  input[type=range] { width: 100%; accent-color: var(--barrel); }
-  .phases { margin-bottom: 8px; gap: 6px; }
-  .phases button { padding: 2px 12px; font-size: 13px; color: var(--muted); }
-  .phases button[aria-current=true] { color: var(--panel); background: var(--fork); border-color: var(--fork); font-weight: 700; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; min-width: 0; }
+  .panel > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+  .panel > .body { padding: 12px; }
+  /* 上の枠: 題の行、実行の行、履歴の行、見え方の行 */
+  .top > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 16px; }
+  .top > .title { justify-content: space-between; gap: 8px 24px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+  .top > .title > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+  .top > .title > .name { align-items: baseline; gap: 4px 12px; }
+  .top > .rest { border-top: 1px solid var(--line); gap: 8px 16px; }
+  .top > .sliders { display: grid; grid-template-columns: auto minmax(120px, 1fr) auto auto; padding: 0 16px 8px; gap: 6px 12px; }
+  .top > .sliders input { width: 100%; }
+  .top > .sliders label { font-size: 14px; color: var(--muted); }
+  .top > .sliders output { min-width: 13em; font: 14px/1.43 var(--mono); }
+  .field { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); }
+  /* ボタン */
+  button, select { font-family: inherit; font-size: 14px; font-weight: 600; line-height: 20px; color: var(--text); border: 1px solid var(--line); border-radius: 4px; cursor: pointer; }
+  button { background: none; padding: 6px 12px; }
+  button:enabled:hover { background: var(--raised); }
+  button:disabled { cursor: not-allowed; border-color: var(--line) !important; color: var(--faint) !important; }
+  .control { min-width: 72px; }
+  .small { padding: 4px 12px; }
+  .run, button.on { border-color: var(--ok); color: var(--ok); }
+  .run:enabled:hover, button.on:enabled:hover { background: color-mix(in srgb, var(--ok) 15%, transparent); }
+  select { background: var(--raised); padding: 6px 8px; font: 14px/20px var(--mono); }
+  select.names { font-family: inherit; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  input[type=range], input[type=checkbox] { accent-color: var(--accent); }
+  /* どれか 1 つを選ぶもの: 区切り線でつないだ 1 つの枠 */
+  .seg { display: flex; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
+  .seg button { border: 0; border-radius: 0; padding: 4px 10px; color: var(--muted); }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button:enabled:hover { background: color-mix(in srgb, var(--raised) 60%, transparent); }
+  .seg button[aria-pressed=true] { background: var(--raised); color: var(--text); }
+  .seg button:focus-visible { outline-offset: -2px; }
+  #phases button[aria-current=true] { background: color-mix(in srgb, var(--here) 20%, transparent); color: var(--here); }
   #explain { min-height: 3.4em; }
   .views { display: grid; grid-template-columns: 1.25fr 1fr; gap: 12px; align-items: start; }
   .side { display: grid; gap: 12px; min-width: 0; }
@@ -51,13 +71,13 @@
   #watch.skeleton .brand { display: none; }
   body:not(.look) .selected > path:first-child { stroke: #fff; stroke-width: 1; }
   body:not(.look) #watch.dial .selected > path:first-child { stroke: #ff9e80; stroke-width: 1.4; }
-  .path { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; margin-top: 6px; }
-  .path button { padding: 2px 9px; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+  .path { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; }
+  .path button { padding: 3px 9px; color: var(--muted); font-size: 13px; font-weight: 400; font-variant-numeric: tabular-nums; }
   .path b { font-weight: 600; color: var(--text); }
-  .path button.push { border-color: var(--fork); }
-  .path button.move { background: #4d4a2c; border-color: var(--fork); color: var(--text); }
+  .path button.push { border-color: var(--here); }
+  .path button.move { background: color-mix(in srgb, var(--here) 20%, transparent); border-color: var(--here); color: var(--text); }
   .path i { color: var(--muted); font-style: normal; }
-  #part { display: grid; gap: 8px; margin-top: 8px; font-size: 14px; }
+  #part { display: grid; gap: 8px; font-size: 14px; }
   #part table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
   #part th { text-align: right; color: var(--muted); font-weight: 400; font-size: 12px; }
   #part td { text-align: right; border-top: 1px solid var(--line); padding: 2px 0; }
@@ -66,116 +86,107 @@
   #part dt { color: var(--muted); font-size: 13px; }
   #part dd { margin: 0; font-variant-numeric: tabular-nums; }
   .swatch { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px 18px; margin: 6px 0 0; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px 18px; margin: 0; }
   .grid div { border-left: 3px solid var(--line); padding-left: 10px; }
   .grid dt { color: var(--muted); font-size: 12px; }
   .grid dd { margin: 0; font-size: 18px; font-variant-numeric: tabular-nums; }
   .grid small { font-size: 12px; color: var(--muted); display: block; min-height: 1.7em; }
   label.check { font-size: 13px; color: var(--muted); display: inline-flex; gap: 5px; align-items: center; }
-  .spacer { flex: 1; }
-  .sync.on { border-color: var(--third); color: var(--third); }
   /* 眺める: 説明と数値を隠し、時計を大きくする */
   body.look .learn, body:not(.look) .enjoy { display: none !important; }
   body.look .page { max-width: none; height: 100vh; min-height: 480px; display: flex; flex-direction: column; }
-  body.look .bars { display: flex; flex-wrap: wrap; gap: 8px; }
-  body.look .bars .panel { padding: 6px 10px; }
   body.look .views { flex: 1; min-height: 0; grid-template: minmax(0, 1fr) / minmax(0, 1fr); align-items: stretch; }
   body.look .side { min-height: 0; grid-template-rows: minmax(0, 1fr); }
-  body.look .views .panel { background: none; border: 0; padding: 0; min-height: 0; }
+  body.look .views .panel, body.look .views .body { background: none; border: 0; padding: 0; height: 100%; min-height: 0; }
   body.look #watch, body.look #escapement { height: 100%; }
   body.look .caption { display: none; }
   body.look svg [data-key] { cursor: default; }
   body.look:not([data-view=escapement]):not([data-view=both]) .zoom, body.look[data-view=escapement] .watchPanel { display: none; }
   body.look[data-view=both] .views { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   body.look.full .page > :not(.views) { display: none; }
-  @media (max-width: 860px) { .views { grid-template-columns: 1fr; } .slider { grid-template-columns: 1fr; gap: 2px; } }
+  @media (max-width: 860px) { .views { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
 <div class="page">
-  <header>
-    <h1>Watch Lens</h1><span>See inside every tick.</span>
-    <span class="note learn" data-tr="draft"></span>
-    <span class="spacer"></span>
-    <span class="bar" id="styles" data-label="styles" role="group"></span>
-    <span class="bar" id="langs" data-label="langs" role="group"></span>
-  </header>
-
-  <div class="bars">
-  <section class="panel" data-label="structure">
-    <div class="bar"><h2 data-tr="structure"></h2><span class="bar" id="presets"></span></div>
-    <p class="note learn" id="presetNote"></p>
-  </section>
-
-  <section class="panel" data-label="controls">
-    <div class="bar">
-      <button id="back" class="learn">◀ Step Back</button>
-      <button id="step" class="main learn">Step ▶</button>
-      <button id="run">Run</button>
-      <button id="reset" class="learn">Reset</button>
-      <select id="speed" data-label="speed">
+  <header class="panel top">
+    <div class="title">
+      <div class="name"><h1>Watch Lens</h1><span class="note">See inside every tick.</span></div>
+      <div>
+        <span class="field"><span data-tr="structure"></span><span class="seg" id="presets" role="group" data-label="structure"></span></span>
+        <span class="seg" id="styles" role="group" data-label="styles"></span>
+        <span class="seg" id="langs" role="group" data-label="langs"></span>
+      </div>
+    </div>
+    <div>
+      <button id="run" class="control run">▶ Run</button>
+      <button id="pause" class="control">⏸ Pause</button>
+      <button id="back" class="control learn">Step Back</button>
+      <button id="step" class="control learn">Step</button>
+      <button id="reset" class="control learn">Reset</button>
+      <label class="field"><span data-tr="speed"></span><select id="speed">
         <option value="1" data-tr="speed1"></option>
         <option value="0.1" data-tr="speed10" selected></option>
         <option value="0.02" data-tr="speed50"></option>
-      </select>
-      <button id="sync" class="sync" data-tr="sync"></button>
-      <span class="sep learn"></span>
-      <button class="learn" data-skip="60" data-tr="skip1m"></button>
-      <button class="learn" data-skip="3600" data-tr="skip1h"></button>
-      <button class="learn" data-skip="21600" data-tr="skip6h"></button>
-      <button class="learn" data-skip="86400" data-tr="skip1d"></button>
+      </select></label>
+      <button id="sync" data-tr="sync"></button>
+      <span class="field learn"><span data-tr="skip"></span><span class="seg" role="group" data-label="skip">
+        <button data-skip="60" data-tr="skip1m"></button><button data-skip="3600" data-tr="skip1h"></button><button data-skip="21600" data-tr="skip6h"></button><button data-skip="86400" data-tr="skip1d"></button>
+      </span></span>
       <button id="wind" data-tr="wind"></button>
+      <button id="sound" class="enjoy" aria-pressed="false" data-tr="sound"></button>
       <button id="full" class="enjoy" data-tr="full"></button>
       <span class="note enjoy" id="lookNote" role="status"></span>
     </div>
-    <div class="slider learn">
+    <div class="sliders learn">
       <label for="history" data-tr="history"></label><input id="history" type="range" min="0" max="0" value="0" /><output id="historyText"></output>
-    </div>
-    <div class="slider learn">
+      <button id="latest" class="small" data-tr="latest"></button>
       <label for="within" data-tr="within"></label><input id="within" type="range" min="0" max="1000" value="0" /><output id="withinText"></output>
     </div>
-  </section>
+    <div class="rest">
+      <span class="field"><span data-tr="views"></span><span class="seg" id="modes" role="group" data-label="views"></span></span>
+      <span class="field learn" id="layers"></span>
+    </div>
+  </header>
 
   <section class="panel learn" data-label="now">
-    <div class="bar phases" id="phases"></div>
-    <p id="explain" aria-live="polite"></p>
+    <header><h2 data-tr="now"></h2><span class="seg" id="phases" role="group" data-label="phaseGroup"></span></header>
+    <div class="body"><p id="explain" aria-live="polite"></p></div>
   </section>
-
-  <section class="panel bar" data-label="views">
-    <h2 data-tr="views"></h2><span class="bar" id="modes"></span><span class="sep learn"></span><span class="bar learn" id="layers"></span>
-  </section>
-  </div>
 
   <div class="views">
     <div class="side watchPanel">
       <section class="panel" data-label="watch">
-        <svg id="watch" viewBox="-93 -93 186 186" role="img" data-label="watch"></svg>
+        <header class="learn"><h2 id="presetName"></h2></header>
+        <div class="body"><svg id="watch" viewBox="-93 -93 186 186" role="img" data-label="watch"></svg><p class="note learn" id="presetNote"></p></div>
       </section>
-      <section class="panel learn">
-        <h2 data-tr="meters"></h2>
-        <dl class="grid" id="meters"></dl>
+      <section class="panel learn" data-label="meters">
+        <header><h2 data-tr="meters"></h2></header>
+        <div class="body"><dl class="grid" id="meters"></dl></div>
       </section>
     </div>
     <div class="side zoom">
       <section class="panel learn" data-label="part">
-        <div class="bar"><h2 data-tr="part"></h2><select id="pick" data-label="pick"></select><span class="note" data-tr="pickNote"></span></div>
-        <div id="part"></div>
+        <header><h2 data-tr="part"></h2><span class="field"><span class="note" data-tr="pickNote"></span><select id="pick" class="names" data-label="pick"></select></span></header>
+        <div class="body" id="part"></div>
       </section>
-      <section class="panel">
-        <h2 class="learn" data-tr="escapement"></h2>
-        <svg id="escapement" viewBox="-125 -288 250 262" role="img" data-label="escapement"></svg>
+      <section class="panel" data-label="escapement">
+        <header class="learn"><h2 data-tr="escapement"></h2></header>
+        <div class="body"><svg id="escapement" viewBox="-125 -288 250 262" role="img" data-label="escapement"></svg></div>
       </section>
     </div>
   </div>
 
-  <section class="panel learn">
-    <h2><span data-tr="path"></span> <span class="note" data-tr="pathNote"></span></h2>
-    <div class="path" id="path"></div>
+  <section class="panel learn" data-label="path">
+    <header><h2 data-tr="path"></h2><span class="note" data-tr="pathNote"></span></header>
+    <div class="body path" id="path"></div>
   </section>
+  <p class="note learn" data-tr="draft"></p>
 </div>
 <script src="viewer-presets.js"></script>
 <script src="viewer-model.js"></script>
 <script src="viewer-text.js"></script>
+<script src="viewer-sound.js"></script>
 <script>
 'use strict';
 const { DEG, LIFT, createMovement, createSession } = globalThis.WatchModel;
@@ -195,7 +206,7 @@ const plus = ([a, b], [c, d]) => [a + c, b + d];
 const points = (list) => 'M' + list.map(([x, y]) => `${x.toFixed(2)} ${y.toFixed(2)}`).join('L') + 'Z';
 
 // ---- 言葉（viewer-text.js） ----
-const LANGS = [['ja', '日本語'], ['en', 'English']];
+const LANGS = [['ja', 'JA', '日本語'], ['en', 'EN', 'English']];
 const remember = (key, value) => { try { localStorage.setItem(`watch-lens-${key}`, value); } catch { /* 覚えられなくても動く */ } };
 const recall = (key) => { try { return localStorage.getItem(`watch-lens-${key}`); } catch { return null; } };
 let lang = recall('lang') ?? (navigator.language.startsWith('ja') ? 'ja' : 'en');
@@ -446,11 +457,13 @@ const setLook = (next) => {
   document.body.classList.toggle('look', look);
   press('styles', look ? 'look' : 'learn');
   if (!look && (mode === 'escapement' || mode === 'both')) setMode('skeleton');
+  if (!look) sound.cancel();
   if (!look && document.fullscreenElement) document.exitFullscreen();
   if (watch) applyLayers();
 };
 const buildSwitches = () => {
   choices('langs', LANGS.map(([key]) => key), (key) => LANGS.find(([k]) => k === key)[1], (key) => { lang = key; remember('lang', lang); rebuild(); });
+  LANGS.forEach(([, , title], i) => { $('langs').children[i].title = title; });
   press('langs', lang);
   choices('styles', ['learn', 'look'], tr, (key) => { setLook(key === 'look'); if (look) doSync(); else draw(); });
   press('styles', look ? 'look' : 'learn');
@@ -599,8 +612,10 @@ const draw = () => {
   const pose = beat.stop ? { phase: 'rest', theta: state.theta / DEG, wheel: 0 } : m.poseAt(beat, index, ratio);
   watch.pose(state.beat, pose, state.set);
   const synced = motion?.sync === true;
+  const running = motion?.kind === 'run';
   $('sync').classList.toggle('on', synced);
-  $('run').textContent = motion?.kind === 'run' ? 'Pause' : 'Run';
+  $('run').disabled = running || beat.stop !== undefined;
+  $('pause').disabled = !running;
   if (look) {
     const note = beat.stop ? tr('stopped', beat.stop) : synced ? tr('syncNote', clock(watchSeconds(state))) : '';
     if ($('lookNote').textContent !== note) $('lookNote').textContent = note;
@@ -641,7 +656,9 @@ const draw = () => {
   $('historyText').textContent = tr('records', ...[session.position, session.oldest, session.latest].map((v) => v.toLocaleString('en-US')));
   $('within').value = Math.round(u * 1000);
   $('withinText').textContent = `${(secondsInBeat(beat) * 1000).toFixed(1)} ms${beat.stop ? '' : ` / ${(beat.seconds * 1000).toFixed(1)} ms`}`;
-  $('back').disabled = session.position === session.oldest && u === 0;
+  $('back').disabled = running || (session.position === session.oldest && u === 0);
+  $('step').disabled = running;
+  $('latest').disabled = session.position === session.latest;
 };
 
 // ---- 構造を選ぶ ----
@@ -652,7 +669,7 @@ const rebuild = () => {
   watch = buildWatch(movement);
   applyLayers();
   press('presets', movement.id);
-  $('presetNote').textContent = tr('presets')[movement.id][1];
+  [$('presetName').textContent, $('presetNote').textContent] = tr('presets')[movement.id];
   const names = [...movement.path, ...movement.bodies.filter((b) => !movement.path.includes(b))].map((b) => b.name);
   names.splice(movement.path.length, 0, 'アンクル', 'テンプ');
   $('pick').replaceChildren(...names.map((name) => Object.assign(document.createElement('option'), { value: name, textContent: nameOf(name) })));
@@ -670,7 +687,7 @@ const choose = (preset) => {
 
 // ---- 動き ----
 const nextIsOperation = () => session.position < session.latest && session.at(session.position + 1).cause !== 'beat';
-const halt = () => { motion = null; message = ''; };
+const halt = () => { motion = null; message = ''; sound.cancel(); };
 const advance = () => { const stop = session.step(); u = 0; if (stop) motion = null; return stop; };
 const tick = (now) => {
   if (motion) {
@@ -702,11 +719,24 @@ const tick = (now) => {
         motion.seconds -= beat.seconds;
         if (advance()) break;
       }
+      if (look && soundOn && motion) sound.ahead(movement, session.record.state, motion.seconds, Number($('speed').value));
     }
     draw();
   }
   requestAnimationFrame(tick);
 };
+// ---- 音（「眺める」だけ。viewer-sound.js） ----
+const sound = globalThis.WatchSound.create();
+let soundOn = recall('sound') === 'on';
+const showSound = () => { $('sound').setAttribute('aria-pressed', String(soundOn)); $('sound').classList.toggle('on', soundOn); };
+$('sound').addEventListener('click', () => {
+  soundOn = !soundOn;
+  remember('sound', soundOn ? 'on' : 'off');
+  if (soundOn) sound.unlock(); else sound.cancel();
+  showSound();
+});
+showSound();
+for (const press of ['pointerdown', 'keydown']) document.addEventListener(press, () => { if (soundOn) sound.unlock(); }); // 前に音を出していても、押すまでは鳴らせない（ブラウザーの決まり）
 const start = (kind, extra) => { message = ''; motion = { kind, last: performance.now(), ...extra }; };
 const doStep = () => {
   if (motion?.kind === 'step') { advance(); motion = null; draw(); return; } // もう一度押したら、すぐ終わりまで
@@ -741,8 +771,10 @@ const doSync = () => {
 $('step').addEventListener('click', doStep);
 $('back').addEventListener('click', doBack);
 $('run').addEventListener('click', doRun);
+$('pause').addEventListener('click', doRun);
+$('latest').addEventListener('click', () => { halt(); u = 0; session.seek(session.latest); draw(); });
 $('sync').addEventListener('click', doSync);
-$('speed').addEventListener('change', () => { if (motion?.sync && $('speed').value !== '1') motion.sync = false; }); // 速さを変えたら、実時間から離れる
+$('speed').addEventListener('change', () => { sound.cancel(); if (motion?.sync && $('speed').value !== '1') motion.sync = false; }); // 速さを変えたら、実時間から離れる
 $('full').addEventListener('click', () => document.documentElement.requestFullscreen?.());
 document.addEventListener('fullscreenchange', () => document.body.classList.toggle('full', document.fullscreenElement !== null));
 $('reset').addEventListener('click', () => { halt(); u = 0; session.reset(); draw(); });
