@@ -25,11 +25,11 @@ interface HeaderProps {
 export function Header({ text, language, onLanguage, mode, onMode, sample, onSample, locked, children }: HeaderProps) {
   return (
     <header className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-t-lg border border-line bg-panel px-4 py-3">
-      <h1 className="m-0 text-xl font-bold">Watch Lens</h1>
-      <p className="m-0 mr-auto text-sm text-muted">{text.tagline}</p>
+      <h1 className="m-0 text-xl font-bold max-lg:mr-auto">Watch Lens</h1>
+      <p className="m-0 mr-auto text-sm text-muted max-lg:hidden">{text.tagline}</p>
       {children}
       <label className="flex items-center gap-2 text-sm text-muted">
-        {text.sample}
+        <span className="max-sm:sr-only">{text.sample}</span>
         <select
           value={sample}
           disabled={locked}

@@ -1,40 +1,30 @@
 import type { Player } from '../model/player';
-import { createSchedule, type StrikeKind, STRIKES } from './schedule';
+import { createSchedule, STRIKES } from './schedule';
+import { type Voice, wave } from './voices';
 
-// チクタクの音を作って鳴らす（docs/architecture.md 5.8）。
-// 音色と大きさは、それらしく合成した仮のもので、録音でも計算の結果でもない。
+// チクタクの音を鳴らす（docs/architecture.md 5.8・5.14）。
 
-/** 音の大きさと、重ねる正弦波（周波数 Hz、減る速さ 秒） */
-const VOICES: Readonly<Record<StrikeKind, { readonly level: number; readonly tones: readonly (readonly [hertz: number, decay: number])[] }>> = {
-  unlock: { level: 0.45, tones: [[4300, 0.0016], [6900, 0.001], [1900, 0.004]] },
-  impulse: { level: 0.25, tones: [[5200, 0.0012], [8100, 0.0008]] },
-  hold: { level: 0.9, tones: [[3100, 0.0028], [5600, 0.0016], [1250, 0.009]] },
-};
-/** 入りヅメの側と、出ヅメの側の、音の高さ */
-const PITCHES = [1, 0.93] as const;
 /** スピーカーまでの遅れがこれより変わったら（出力先を替えたときなど）、予約し直す（秒）。小さなゆれは、予約の側で少しずつ直る */
 const SHIFT = 0.03;
 
-/** 減っていく正弦波に、ごく短い雑音を重ねた、小さな部品の当たる音。 */
-function voice(context: AudioContext, kind: StrikeKind, pitch: number): AudioBuffer {
-  const { level, tones } = VOICES[kind];
-  const rate = context.sampleRate;
-  const buffer = context.createBuffer(1, Math.ceil(rate * 0.06), rate);
-  const data = buffer.getChannelData(0);
-  let seed = 1;
-  for (let i = 0; i < data.length; i += 1) {
-    const at = i / rate;
-    seed = (seed * 16807) % 2147483647;
-    let value = ((seed / 2147483647) * 2 - 1) * 0.5 * Math.exp(-at / 0.0006);
-    for (const [hertz, decay] of tones) value += (Math.sin(2 * Math.PI * hertz * pitch * at) * Math.exp(-at / decay)) / tones.length;
-    data[i] = value * level * Math.min(1, at / 0.0001);
-  }
-  return buffer;
-}
+/** 種類 1 つぶんの、鳴らせる音。鍵は、入りヅメの側（0）か出ヅメの側（1）かと、3 つの音のどれか */
+const buffersOf = (context: AudioContext, voice: Voice): ReadonlyMap<string, AudioBuffer> =>
+  new Map(
+    ([0, 1] as const).flatMap((side) =>
+      STRIKES.map((kind) => {
+        const data = wave(voice, kind, side, context.sampleRate);
+        const buffer = context.createBuffer(1, data.length, context.sampleRate);
+        buffer.getChannelData(0).set(data);
+        return [`${side}/${kind}`, buffer] as const;
+      }),
+    ),
+  );
 
 export interface Ticker {
   /** 音を出せるようにする。ブラウザーは、利用者が何か押すまで音を出させないので、押したときに呼ぶ */
   unlock(): void;
+  /** 音の種類を替える。予約してある、まだ鳴っていない音は、同じ時刻の新しい音に差し替える */
+  choose(voice: Voice): void;
   /** 描画のたびに呼ぶ。動いていれば、少し先までの音を予約する。operated なら、予約を取り消してからにする */
   follow(player: Player, operated: boolean): void;
   /** まだ鳴っていない音を取り消す */
@@ -46,9 +36,10 @@ export interface Ticker {
 export function createTicker(open: () => AudioContext = () => new AudioContext()): Ticker {
   const schedule = createSchedule();
   let context: AudioContext | null = null;
-  let voices: ReadonlyMap<string, AudioBuffer> = new Map();
-  /** 予約した音の、鳴らし始める時刻と通し番号 */
-  const waiting = new Map<AudioBufferSourceNode, { readonly at: number; readonly order: number }>();
+  let voice: Voice = 'wrist';
+  let buffers: ReadonlyMap<string, AudioBuffer> = new Map();
+  /** 予約した音の、鳴らし始める時刻と通し番号と、buffers の鍵 */
+  const waiting = new Map<AudioBufferSourceNode, { readonly at: number; readonly order: number; readonly key: string }>();
   /** 鳴らし始めた、最後の音の通し番号。遅れの大きい出力先では、図より先に鳴らし始めるので、予約し直すときに二度鳴らさない */
   let started = -1;
   let followed: Player | null = null;
@@ -63,6 +54,17 @@ export function createTicker(open: () => AudioContext = () => new AudioContext()
     waiting.clear();
     schedule.reset();
   };
+  const book = (audio: AudioContext, at: number, order: number, key: string): void => {
+    const node = audio.createBufferSource();
+    node.buffer = buffers.get(key) ?? null;
+    node.connect(audio.destination);
+    node.onended = () => {
+      // 取り消した音と、差し替えた音は、もう waiting に無い
+      if (waiting.delete(node)) started = Math.max(started, order);
+    };
+    waiting.set(node, { at, order, key });
+    node.start(at);
+  };
   return {
     unlock() {
       if (context === null) {
@@ -72,10 +74,23 @@ export function createTicker(open: () => AudioContext = () => new AudioContext()
         made.onstatechange = () => {
           if (made === context && made.state !== 'running') cancel();
         };
-        voices = new Map(PITCHES.flatMap((pitch, side) => (Object.keys(VOICES) as StrikeKind[]).map((kind) => [`${side}/${kind}`, voice(made, kind, pitch)] as const)));
+        buffers = buffersOf(made, voice);
       }
       // 端末の側で止められていることもある（電話など）。動かせなければ、次に押したときにまた試す
       if (context.state !== 'running') context.resume().catch(() => {});
+    },
+    choose(next) {
+      if (next === voice) return;
+      voice = next;
+      if (context === null) return;
+      buffers = buffersOf(context, voice);
+      // 次の描画を待って予約し直すと、その間の音が抜ける
+      for (const [node, { at, order, key }] of new Map(waiting)) {
+        if (at <= context.currentTime) continue;
+        node.stop();
+        waiting.delete(node);
+        book(context, at, order, key);
+      }
     },
     cancel,
     follow(player, operated) {
@@ -98,15 +113,7 @@ export function createTicker(open: () => AudioContext = () => new AudioContext()
       for (const { beat: count, kind, at } of strikes) {
         const order = count * STRIKES.length + STRIKES.indexOf(kind);
         if (order <= started) continue;
-        const node = audio.createBufferSource();
-        node.buffer = voices.get(`${count % 2}/${kind}`) ?? null;
-        node.connect(audio.destination);
-        node.onended = () => {
-          // 取り消した音は、もう waiting に無い
-          if (waiting.delete(node)) started = Math.max(started, order);
-        };
-        waiting.set(node, { at, order });
-        node.start(at);
+        book(audio, at, order, `${count % 2}/${kind}`);
       }
     },
     close() {

@@ -6,23 +6,20 @@ import { TEXTS } from '../text';
 import { useLanguage } from './hooks/use-language';
 import { PoseContext, usePlayer } from './hooks/use-player';
 import { clearAddress, readAddress, useAddressChange } from './hooks/use-shared';
-import { type EnjoyView, INITIAL_LAYERS, revealing, type View } from './model/look';
+import { useLayout } from './hooks/use-layout';
+import { type EnjoyView, type Figure, INITIAL_LAYERS, LAYOUTS, revealing, type Values, type View } from './model/look';
 import type { PartKey } from './model/parts';
+import { AllScreen } from './panels/AllScreen';
+import { Segments } from './panels/Button';
 import { ControlPanel } from './panels/ControlPanel';
 import { EnjoyScreen } from './panels/EnjoyScreen';
-import { EscapementFigure } from './panels/EscapementFigure';
+import { FitScreen } from './panels/FitScreen';
 import { Header, type Mode } from './panels/Header';
-import { EnergyPanel, MetersPanel } from './panels/MetersPanel';
-import { Panel } from './panels/Panel';
-import { PartPanel } from './panels/PartPanel';
-import { PartsPanel } from './panels/PartsPanel';
 import { ShareButton } from './panels/ShareButton';
-import { StagePanel } from './panels/StagePanel';
-import { WatchPanel } from './panels/WatchPanel';
 
 const FIRST: SampleId = 'small-second-1';
 
-/** 画面の全体（docs/architecture.md 5.10）。「学ぶ」は、上から、操作、解説、図と部品の値、計測と収支、力の通り道。 */
+/** 画面の全体（docs/architecture.md 5.10・5.14）。「学ぶ」には、「1 画面」と「全部並べる」の 2 つの配置がある。 */
 export function App() {
   const [language, setLanguage] = useLanguage();
   const text = TEXTS[language];
@@ -35,6 +32,9 @@ export function App() {
   const [enjoyView, setEnjoyView] = useState<EnjoyView>('skeleton');
   const [layers, setLayers] = useState(INITIAL_LAYERS);
   const [selected, setSelected] = useState<PartKey | null>(null);
+  const [layout, setLayout] = useLayout();
+  const [figure, setFigure] = useState<Figure>(() => (matchMedia('(min-width: 48rem)').matches ? 'both' : 'watch')); // 狭い窓では、並べると小さすぎる
+  const [values, setValues] = useState<Values>('part');
   const { player, watch, open, sync } = handle;
   const { movement } = player;
 
@@ -42,6 +42,7 @@ export function App() {
   const select = useCallback(
     (key: PartKey): void => {
       setSelected((before) => (before === key ? null : key));
+      setValues('part');
       setLayers((before) => revealing(movement, before, key));
     },
     [movement],
@@ -74,7 +75,12 @@ export function App() {
   const header = (
     <>
       <Header text={text} language={language} onLanguage={setLanguage} mode={mode} onMode={changeMode} sample={sample} onSample={choose} locked={player.behind}>
-        {mode === 'learn' ? <ShareButton player={player} sample={sample} text={text} /> : null}
+        {mode === 'learn' ? (
+          <>
+            <ShareButton player={player} sample={sample} text={text} />
+            <Segments toggle label={text.layout} current={layout} choices={LAYOUTS.map((key) => ({ key, label: text.layouts[key] }))} onChoose={setLayout} />
+          </>
+        ) : null}
       </Header>
       {problem === null ? null : (
         <p role="alert" className="flex flex-wrap items-center gap-3 border border-t-0 border-changed bg-panel px-4 py-2 text-sm text-changed">
@@ -99,34 +105,16 @@ export function App() {
 
   const reading = inspect(movement, player.record.state);
   const energy = player.beat === null ? null : energyOf(movement, player.beat);
+  const learn = { handle, reading, energy, look: { view, onView: setView, layers, onLayers: setLayers }, text, selected, onSelect: select };
+  const fit = layout === 'fit';
   return (
     <PoseContext value={watch}>
-      <div className="mx-auto max-w-[87.5rem] p-3">
+      {/* 「1 画面」は窓の高さに合わせる。欄の最小の高さ（FitScreen）に足りないときだけ、ページが伸びる。スマートフォンの幅では、中身の高さのまま並べる */}
+      <div className={fit ? 'flex flex-col px-3 pt-3 md:min-h-dvh' : 'mx-auto max-w-[87.5rem] p-3'}>
         {header}
-        <ControlPanel {...handle} text={text} />
-        <main className="mt-3 grid gap-3">
-          <StagePanel {...handle} text={text} />
-          {/* 広い画面では 2 列。狭い画面では、列をほどいて、図、部品の値、脱進機、計測の順に並べる */}
-          <div className="grid items-start gap-3 lg:grid-cols-2 *:max-lg:contents">
-            <div className="grid gap-3">
-              <WatchPanel movement={movement} view={view} onView={setView} layers={layers} onLayers={setLayers} powered={reading.springTorque > 0} text={text} selected={selected} onSelect={select} />
-              <div className="max-lg:order-1">
-                <MetersPanel player={player} reading={reading} text={text} />
-              </div>
-              <div className="max-lg:order-1">
-                <EnergyPanel energy={energy} text={text} />
-              </div>
-            </div>
-            <div className="grid gap-3">
-              <PartPanel player={player} reading={reading} text={text} selected={selected} onSelect={select} />
-              <Panel title={text.escapement.title}>
-                <EscapementFigure movement={movement} text={text} className="mx-auto block h-auto w-full max-w-xl" selected={selected} onSelect={select} />
-              </Panel>
-            </div>
-          </div>
-          <PartsPanel player={player} reading={reading} selected={selected} text={text} />
-        </main>
-        <footer className="mt-3 text-sm text-muted">{text.footer}</footer>
+        <ControlPanel {...handle} text={text} compact={fit} />
+        {fit ? <FitScreen {...learn} figure={figure} onFigure={setFigure} values={values} onValues={setValues} /> : <AllScreen {...learn} />}
+        <footer className={fit ? 'py-1.5 text-xs text-muted' : 'mt-3 text-sm text-muted'}>{text.footer}</footer>
       </div>
     </PoseContext>
   );

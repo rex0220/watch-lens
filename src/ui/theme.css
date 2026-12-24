@@ -1,6 +1,9 @@
 /* Watch Lens の配色。地と文字と強調の色は Z80 Lens（Dracula 系のダークテーマ）にそろえる（UI-06）。 */
 @import 'tailwindcss';
 
+/* 「学ぶ」の「1 画面」で、2 つのスライダーと、計測の値を、それぞれ 1 行に並べられる窓（5.14） */
+@custom-variant wide (@media (min-width: 75rem) and (orientation: landscape));
+
 @theme static {
   /* 地の色 */
   --color-canvas: #21222c; /* ページの背景 */
@@ -58,6 +61,37 @@ body {
     'Hiragino Sans',
     'Noto Sans JP',
     sans-serif;
+}
+
+/*
+ * 時計と脱進機の図を並べる欄（5.14）。横長なら左右に、縦長なら上下に並べる。
+ * 時計は、欄の短いほうの辺か、長いほうの辺の 5/8 まで大きくする。脱進機は、時計の 7 割までで、残りに収める。
+ */
+.figure-pair {
+  container-type: size;
+}
+.figure-pair > div {
+  display: grid;
+  width: 100%;
+  height: 100%;
+  gap: 0.5rem;
+  place-content: center;
+  grid-template: min(100cqw, 62.5%) min(70cqw, 37.5% - 0.5rem) / 100%;
+}
+@container (min-aspect-ratio: 1/1) {
+  .figure-pair > div {
+    grid-template: 100% / min(100cqh, 62.5%) min(70cqh, 37.5% - 0.5rem);
+  }
+}
+
+/* 中だけを送る欄（5.14）。続きがあることが分かるように、送りの棒をいつも出す。 */
+.scroll-pane::-webkit-scrollbar {
+  width: 0.5rem;
+  height: 0.5rem;
+}
+.scroll-pane::-webkit-scrollbar-thumb {
+  border-radius: 0.25rem;
+  background-color: var(--color-faint);
 }
 
 /* キーボードで操作するときの、フォーカスの縁取り。 */

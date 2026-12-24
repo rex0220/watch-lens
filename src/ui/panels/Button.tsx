@@ -5,17 +5,20 @@ interface ButtonProps {
   readonly disabled?: boolean;
   /** 主な操作（Run）を目立たせる。 */
   readonly primary?: boolean;
+  /** 重ねると出す説明。名前だけでは働きが分かりにくいときに付ける */
+  readonly note?: string;
   readonly children: ReactNode;
 }
 
 /** 操作のボタン。形は Z80 Lens の ControlPanel にそろえる（UI-06）。 */
-export function Button({ onClick, disabled = false, primary = false, children }: ButtonProps) {
+export function Button({ onClick, disabled = false, primary = false, note, children }: ButtonProps) {
   const tone = primary ? 'border-ok text-ok enabled:hover:bg-ok/15' : 'border-line text-ink enabled:hover:bg-raised';
   return (
     <button
       type="button"
       onClick={onClick}
       disabled={disabled}
+      title={note}
       className={`min-w-18 rounded border px-3 py-1.5 text-sm font-semibold disabled:cursor-not-allowed disabled:border-line disabled:text-faint ${tone}`}
     >
       {children}

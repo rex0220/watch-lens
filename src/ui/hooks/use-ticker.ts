@@ -1,15 +1,29 @@
 import { useCallback, useEffect, useState } from 'react';
 import { createTicker } from '../sound/ticker';
+import { isVoice, type Voice } from '../sound/voices';
 import { recall, remember } from './settings';
 import type { Watch } from './use-player';
 
-/**
- * チクタクの音（UI-11）。「眺める」の間だけ鳴らす。初めは切っておき、選んだら覚える。
- * 戻り値は、入っているかと、切り替える関数。
- */
-export function useTicker(enjoying: boolean, watch: Watch): readonly [on: boolean, toggle: () => void] {
+interface Sound {
+  readonly on: boolean;
+  readonly voice: Voice;
+  readonly toggle: () => void;
+  /** 音の種類を選ぶ。切ってあれば、入れる */
+  readonly choose: (voice: Voice) => void;
+}
+
+/** チクタクの音（UI-11）。「眺める」の間だけ鳴らす。初めは切っておき、入り切りと種類は、選んだら覚える。 */
+export function useTicker(enjoying: boolean, watch: Watch): Sound {
   const [on, setOn] = useState(() => recall('sound') === 'on');
-  const [ticker] = useState(createTicker);
+  const [voice, setVoice] = useState<Voice>(() => {
+    const saved = recall('voice');
+    return isVoice(saved) ? saved : 'wrist';
+  });
+  const [ticker] = useState(() => {
+    const made = createTicker();
+    made.choose(voice);
+    return made;
+  });
   const active = enjoying && on;
 
   useEffect(() => {
@@ -38,10 +52,22 @@ export function useTicker(enjoying: boolean, watch: Watch): readonly [on: boolea
   // 「眺める」から離れたら、音の部品も閉じる。次に入ったときに作り直す
   useEffect(() => () => ticker.close(), [ticker]);
 
-  const toggle = useCallback((): void => {
-    if (!on) ticker.unlock();
-    remember('sound', on ? 'off' : 'on');
-    setOn(!on);
-  }, [on, ticker]);
-  return [on, toggle];
+  const turn = useCallback(
+    (next: boolean): void => {
+      if (next) ticker.unlock();
+      remember('sound', next ? 'on' : 'off');
+      setOn(next);
+    },
+    [ticker],
+  );
+  const choose = useCallback(
+    (next: Voice): void => {
+      ticker.choose(next);
+      remember('voice', next);
+      setVoice(next);
+      turn(true);
+    },
+    [ticker, turn],
+  );
+  return { on, voice, toggle: () => turn(!on), choose };
 }

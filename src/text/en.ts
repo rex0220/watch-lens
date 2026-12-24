@@ -32,6 +32,8 @@ export const en: Text = {
   sample: 'Sample',
   mode: 'Mode',
   modes: { learn: 'Learn', enjoy: 'Watch' },
+  layout: 'Layout',
+  layouts: { fit: 'One screen', all: 'All panels' },
   controls: {
     title: 'Controls',
     run: '▶ Run',
@@ -44,7 +46,8 @@ export const en: Text = {
     skip: 'Advance',
     skips: { 60: '1 min', 3600: '1 h', 21_600: '6 h', 86_400: '1 day' },
     wind: 'Wind 1 turn',
-    sync: 'Sync to real time',
+    sync: 'Real time',
+    syncNote: 'Sets the hands to the current time and runs at real speed.',
     catching: 'Catching up… (Pause to stop)',
     windRefused: 'It cannot be wound further: less than one tooth of the ratchet wheel is left before it is fully wound. It can be wound again as it runs down.',
     skipping: (percent) => `Calculating… ${percent}% (Pause to stop)`,
@@ -54,6 +57,7 @@ export const en: Text = {
     past: 'Viewing the past',
     within: 'Within the beat',
     withinText: (at, whole) => `${at} / ${whole} ms`,
+    more: 'More controls',
   },
   stage: {
     title: 'Current stage',
@@ -108,6 +112,14 @@ export const en: Text = {
     layersLabel: 'Shown in the drawing',
     layers: { main: 'Going train', escapement: 'Escapement', motion: 'Motion work', winding: 'Winding', force: 'Path of force', names: 'Names', sizes: 'Sizes' },
     side: 'Seen from the dial side. Through a case back, the gear train looks mirrored.',
+  },
+  fit: {
+    figures: 'Drawings',
+    figure: 'Drawing to enlarge',
+    figureNames: { both: 'Both', watch: 'Watch', escapement: 'Escapement' },
+    values: 'Values',
+    value: 'Values to show',
+    valueNames: { part: 'Part', force: 'Path of force', energy: 'Energy', meters: 'Measurements' },
   },
   winding: { ratchet: 'Ratchet wheel', click: 'Click' },
   escapement: {
@@ -209,6 +221,8 @@ export const en: Text = {
   enjoy: {
     label: 'The watch',
     sound: '♪ Sound',
+    voice: 'Type of sound',
+    voices: { wrist: 'Wristwatch', pocket: 'Pocket watch', alarm: 'Alarm clock', wall: 'Wall clock', soft: 'Soft' },
     soundNote: 'The tone and volume are synthetic, not recorded or calculated.',
     fullscreen: 'Full screen',
     leaveFullscreen: 'Leave full screen',

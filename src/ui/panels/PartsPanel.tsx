@@ -11,18 +11,28 @@ const STATE_CLASS: Readonly<Record<PartState, string>> = {
   still: 'text-muted',
 };
 
+interface ForceValuesProps {
+  readonly player: Player;
+  readonly reading: Reading;
+  readonly selected: PartKey | null;
+  readonly text: Text;
+  /** 列の間を詰めるか */
+  readonly tight?: boolean;
+}
+
 /** 力の通り道の表: 部品ごとの、いまの様子・トルク・角度・速さ（UI-05）。 */
-export function PartsPanel({ player, reading, selected, text }: { readonly player: Player; readonly reading: Reading; readonly selected: PartKey | null; readonly text: Text }) {
+export function ForceValues({ player, reading, selected, text, tight = false }: ForceValuesProps) {
   const t = text.parts;
-  const cell = 'py-1 pr-4 text-right font-mono whitespace-nowrap tabular-nums';
+  const gap = tight ? 'pr-1.5 last:pr-0' : 'pr-4';
+  const cell = `py-1 ${gap} text-right font-mono whitespace-nowrap tabular-nums`;
   const rows = partRows(player, reading, text);
   const { branch } = outsideBodies(player.movement);
   const row = ({ key, name, state, torque, angle, speed }: PartRow) => (
     <tr key={key} aria-current={key === selected ? 'true' : undefined} className={`border-t border-line ${key === selected ? 'bg-here/10' : ''}`}>
-      <th scope="row" className={`py-1 pr-4 text-left font-semibold whitespace-nowrap ${key === selected ? 'text-here underline underline-offset-4' : ''}`}>
+      <th scope="row" className={`py-1 ${gap} text-left font-semibold whitespace-nowrap ${key === selected ? 'text-here underline underline-offset-4' : ''}`}>
         {name}
       </th>
-      <td className="py-1 pr-4 whitespace-nowrap">
+      <td className={`py-1 ${gap} ${tight ? '' : 'whitespace-nowrap'}`}>
         <span className={`rounded px-1.5 py-0.5 ${STATE_CLASS[state]}`}>{t.states[state]}</span>
       </td>
       <td className={cell}>{torque}</td>
@@ -31,19 +41,19 @@ export function PartsPanel({ player, reading, selected, text }: { readonly playe
     </tr>
   );
   return (
-    <Panel title={t.title} aside={<span className="text-xs text-muted">{t.note}</span>}>
-      <div className="overflow-x-auto">
-        <table className="w-full border-collapse text-sm">
+    <>
+      <div className="scroll-pane overflow-x-auto">
+        <table className={`w-full border-collapse ${tight ? 'text-[0.8rem]' : 'text-sm'}`}>
           <thead className="text-xs text-muted">
             <tr>
-              <th scope="col" className="py-1 pr-4 text-left font-normal">
+              <th scope="col" className={`py-1 ${gap} text-left font-normal`}>
                 {t.columns.name}
               </th>
-              <th scope="col" className="py-1 pr-4 text-left font-normal">
+              <th scope="col" className={`py-1 ${gap} text-left font-normal`}>
                 {t.columns.state}
               </th>
               {[t.columns.torque, t.columns.angle, t.columns.speed].map((label) => (
-                <th key={label} scope="col" className="py-1 pr-4 text-right font-normal">
+                <th key={label} scope="col" className={`py-1 ${gap} text-right font-normal`}>
                   {label}
                 </th>
               ))}
@@ -63,6 +73,15 @@ export function PartsPanel({ player, reading, selected, text }: { readonly playe
         </table>
       </div>
       <p className="mt-2 text-xs text-muted">{t.speedNote}</p>
+    </>
+  );
+}
+
+export function PartsPanel(props: ForceValuesProps) {
+  const t = props.text.parts;
+  return (
+    <Panel title={t.title} aside={<span className="text-xs text-muted">{t.note}</span>}>
+      <ForceValues {...props} />
     </Panel>
   );
 }

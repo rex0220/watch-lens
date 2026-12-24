@@ -21,38 +21,69 @@ function Meter({ label, value, note }: MeterProps) {
   );
 }
 
-/** 計測（UI-05）。時刻と経過は、いまのところまで。ほかは、いまの記録（ビートの初め）の値。 */
-export function MetersPanel({ player, reading, text }: { readonly player: Player; readonly reading: Reading; readonly text: Text }) {
+interface MetersProps {
+  readonly player: Player;
+  readonly reading: Reading;
+  readonly text: Text;
+}
+
+/** 計測（UI-05）の値。時刻と経過は、いまのところまで。ほかは、いまの記録（ビートの初め）の値。 */
+function metersOf({ player, reading, text }: MetersProps): readonly MeterProps[] {
   const t = text.meters;
   const { movement } = player;
+  return [
+    { label: t.time, value: clock(player.clock), note: t.elapsed(duration(reading.elapsed + player.seconds)) },
+    { label: t.amplitude, value: `${fixed(reading.amplitude, 1)}°` },
+    { label: t.rate, value: reading.dailyRate === null ? t.none : t.rateText(signed(reading.dailyRate, 2)), note: t.rateNote },
+    { label: t.reserve, value: t.reserveText(orLess(toNumber(reading.remaining), 3, text.less), movement.spring.turns) },
+    { label: t.beats, value: reading.beat.toLocaleString('en-US'), note: t.beatsNote(movement.beatsPerHour.toLocaleString('en-US')) },
+    ...(player.ahead === null ? [] : [{ label: t.ahead, value: t.aheadText(signed(player.ahead, 3)), note: t.aheadNote }]),
+  ];
+}
+
+export function MeterValues(props: MetersProps) {
   return (
-    <Panel title={t.title}>
-      <dl className="m-0 grid grid-cols-[repeat(auto-fit,minmax(min(10.5rem,45%),1fr))] gap-x-4 gap-y-3">
-        <Meter
-          label={t.time}
-          value={clock(player.clock)}
-          note={t.elapsed(duration(reading.elapsed + player.seconds))}
-        />
-        <Meter label={t.amplitude} value={`${fixed(reading.amplitude, 1)}°`} />
-        <Meter label={t.rate} value={reading.dailyRate === null ? t.none : t.rateText(signed(reading.dailyRate, 2))} note={t.rateNote} />
-        <Meter label={t.reserve} value={t.reserveText(orLess(toNumber(reading.remaining), 3, text.less), movement.spring.turns)} />
-        <Meter label={t.beats} value={reading.beat.toLocaleString('en-US')} note={t.beatsNote(movement.beatsPerHour.toLocaleString('en-US'))} />
-        {player.ahead === null ? null : <Meter label={t.ahead} value={t.aheadText(signed(player.ahead, 3))} note={t.aheadNote} />}
-      </dl>
+    <dl className="m-0 grid grid-cols-[repeat(auto-fit,minmax(min(10.5rem,45%),1fr))] gap-x-4 gap-y-3">
+      {metersOf(props).map((meter) => (
+        <Meter key={meter.label} {...meter} />
+      ))}
+    </dl>
+  );
+}
+
+export function MetersPanel(props: MetersProps) {
+  return (
+    <Panel title={props.text.meters.title}>
+      <MeterValues {...props} />
     </Panel>
   );
 }
 
+/** 計測の、補足を省いた小さな帯（「1 画面」）。補足は、重ねると出すほか、値の欄の「計測」にもある。 */
+export function MeterStrip(props: MetersProps) {
+  return (
+    <section aria-label={props.text.meters.title} className="rounded-lg border border-line bg-panel px-3 py-2">
+      <dl className="m-0 grid grid-cols-[repeat(auto-fit,minmax(min(8rem,45%),1fr))] gap-x-2 gap-y-1.5 wide:gap-x-3 wide:auto-cols-auto wide:grid-flow-col wide:grid-cols-none">
+        {metersOf(props).map(({ label, value, note }) => (
+          <div key={label} title={note} className="border-l-3 border-line pl-2">
+            <dt className="text-xs text-muted">{label}</dt>
+            <dd className="m-0 font-mono text-sm leading-6 tabular-nums md:whitespace-nowrap wide:text-base">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+interface EnergyValuesProps {
+  readonly energy: BeatEnergy | null;
+  readonly text: Text;
+}
+
 /** いまの 1 ビートでの、テンプのエネルギーの出入り（ESC-02）。 */
-export function EnergyPanel({ energy, text }: { readonly energy: BeatEnergy | null; readonly text: Text }) {
+export function EnergyValues({ energy, text }: EnergyValuesProps) {
   const t = text.energy;
-  if (energy === null) {
-    return (
-      <Panel title={t.title}>
-        <p className="text-sm text-muted">{t.stopped}</p>
-      </Panel>
-    );
-  }
+  if (energy === null) return <p className="text-sm text-muted">{t.stopped}</p>;
   const rows = [
     { key: 'impulse', label: t.impulse, sign: '+', value: energy.impulse },
     { key: 'unlock', label: t.unlock, sign: '−', value: energy.unlock },
@@ -62,7 +93,7 @@ export function EnergyPanel({ energy, text }: { readonly energy: BeatEnergy | nu
   const texts = aligned(rows.map(({ value }) => value), 'J');
   const most = Math.max(...rows.map(({ value }) => value));
   return (
-    <Panel title={t.title}>
+    <>
       <table className="w-full border-collapse text-sm">
         <tbody>
           {rows.map(({ key, label, sign, value }, index) => (
@@ -81,6 +112,14 @@ export function EnergyPanel({ energy, text }: { readonly energy: BeatEnergy | nu
         </tbody>
       </table>
       <p className="mt-2 text-xs text-muted">{t.residual(power(Math.abs(energy.residual) / energy.impulse))}</p>
+    </>
+  );
+}
+
+export function EnergyPanel(props: EnergyValuesProps) {
+  return (
+    <Panel title={props.text.energy.title}>
+      <EnergyValues {...props} />
     </Panel>
   );
 }

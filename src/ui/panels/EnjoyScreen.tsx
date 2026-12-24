@@ -3,8 +3,10 @@ import type { Text } from '../../text';
 import type { PlayerHandle } from '../hooks/use-player';
 import { useTicker } from '../hooks/use-ticker';
 import { ENJOY_LAYERS, ENJOY_VIEWS, type EnjoyView } from '../model/look';
+import { type Voice, VOICES } from '../sound/voices';
 import { Button, Segments } from './Button';
 import { EscapementFigure } from './EscapementFigure';
+import { FigurePair } from './FigurePair';
 import { SpeedSelect } from './SpeedSelect';
 import { WatchFigure } from './WatchFigure';
 
@@ -31,7 +33,7 @@ function useFullscreen(): boolean {
 
 /** 「眺める」（UI-11）: 解説と数値を隠し、時計を画面いっぱいに出す。 */
 export function EnjoyScreen({ player, act, sync, watch, view, onView, text }: EnjoyScreenProps) {
-  const [sound, toggleSound] = useTicker(true, watch);
+  const sound = useTicker(true, watch);
   const full = useFullscreen();
   const { controls: t, enjoy } = text;
   const { movement, motion, behind, stopped } = player;
@@ -52,8 +54,7 @@ export function EnjoyScreen({ player, act, sync, watch, view, onView, text }: En
   const switchFullscreen = (): void => {
     (full ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {});
   };
-  const figure = 'block size-full min-h-0 min-w-0';
-  const selecting = { selected: null, onSelect: null } as const;
+  const shared = { movement, text, className: 'block size-full min-h-0 min-w-0', selected: null, onSelect: null } as const;
   return (
     <>
       <section aria-label={t.title} className="flex flex-wrap items-center gap-2 border border-t-0 border-line bg-panel px-4 py-2">
@@ -63,7 +64,7 @@ export function EnjoyScreen({ player, act, sync, watch, view, onView, text }: En
         <Button disabled={!busy} onClick={() => act((p) => p.pause())}>
           {t.pause}
         </Button>
-        <Button disabled={behind} onClick={sync}>
+        <Button disabled={behind} note={t.syncNote} onClick={sync}>
           {t.sync}
         </Button>
         <Button disabled={behind} onClick={wind}>
@@ -73,26 +74,42 @@ export function EnjoyScreen({ player, act, sync, watch, view, onView, text }: En
         <Segments toggle label={text.watch.view} current={view} choices={ENJOY_VIEWS.map((key) => ({ key, label: text.watch.views[key] }))} onChoose={onView} />
         <button
           type="button"
-          aria-pressed={sound}
+          aria-pressed={sound.on}
           title={enjoy.soundNote}
-          onClick={toggleSound}
-          className={`rounded border px-3 py-1.5 text-sm font-semibold ${sound ? 'border-here bg-here/20 text-here underline underline-offset-4' : 'border-line text-ink hover:bg-raised'}`}
+          onClick={sound.toggle}
+          className={`rounded border px-3 py-1.5 text-sm font-semibold ${sound.on ? 'border-here bg-here/20 text-here underline underline-offset-4' : 'border-line text-ink hover:bg-raised'}`}
         >
           {enjoy.sound}
         </button>
+        <select
+          aria-label={enjoy.voice}
+          title={enjoy.voice}
+          value={sound.voice}
+          onChange={({ target }) => sound.choose(target.value as Voice)}
+          className="rounded border border-line bg-raised px-2 py-1.5 text-sm text-ink"
+        >
+          {VOICES.map((voice) => (
+            <option key={voice} value={voice}>
+              {enjoy.voices[voice]}
+            </option>
+          ))}
+        </select>
         {document.fullscreenEnabled ? (
           <Button onClick={switchFullscreen}>{full ? enjoy.leaveFullscreen : enjoy.fullscreen}</Button>
         ) : null}
         <span role="status" className="text-sm text-changed">
           {notice}
         </span>
-        {sound ? <span className="text-xs text-muted">{enjoy.soundNote}</span> : null}
+        {sound.on ? <span className="text-xs text-muted">{enjoy.soundNote}</span> : null}
       </section>
-      <main aria-label={enjoy.label} className={`grid min-h-0 flex-1 gap-2 py-2 ${view === 'both' ? 'landscape:grid-cols-2 portrait:grid-rows-2' : ''}`}>
-        {view === 'escapement' ? null : (
-          <WatchFigure movement={movement} view={view === 'both' ? 'dial' : view} layers={ENJOY_LAYERS} powered={false} text={text} className={figure} {...selecting} />
+      <main aria-label={enjoy.label} className="min-h-0 flex-1 py-2">
+        {view === 'both' ? (
+          <FigurePair watch={<WatchFigure {...shared} view="dial" layers={ENJOY_LAYERS} powered={false} />} escapement={<EscapementFigure {...shared} />} />
+        ) : view === 'escapement' ? (
+          <EscapementFigure {...shared} />
+        ) : (
+          <WatchFigure {...shared} view={view} layers={ENJOY_LAYERS} powered={false} />
         )}
-        {view === 'escapement' || view === 'both' ? <EscapementFigure movement={movement} text={text} className={figure} {...selecting} /> : null}
       </main>
     </>
   );

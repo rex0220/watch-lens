@@ -6,7 +6,7 @@ Watch Lens is a mechanical watch that runs in your browser. Step it forward one 
 
 **Try it:** <https://rex0220.github.io/watch-lens/>
 
-![The Learn screen: controls, an explanation of the current stage, the gear train with the hands on top, and the values of the selected third wheel](docs/images/learn-en.png)
+![The Learn screen: on the left the gear train with the hands on top and the escapement, on the right an explanation of the current stage and the values of the selected third wheel](docs/images/learn-en.png)
 
 ## What you can do
 
@@ -15,7 +15,8 @@ Watch Lens is a mechanical watch that runs in your browser. Step it forward one 
 - **Follow the force.** The drawing shows its path from the barrel to the balance. Select a part to see the values that apply to it, such as speed, torque, gear ratio and center distances.
 - **Advance time.** Jump ahead by up to a day at once and watch the mainspring run down, the amplitude drop and the rate change. Wind it, one turn at a time, and they gradually recover.
 - **Switch watches.** There are four samples: small seconds, center seconds, a low-beat watch and an 8-day watch.
-- **Just watch.** The *Watch* mode sets the hands to your local time and fills the window with the dial, the gear train or the escapement. Ticking and full screen are optional.
+- **Choose a layout.** *One screen* fits the controls, drawings, explanation and values into one window, and can enlarge the watch or the escapement alone. *All panels* lists every value down the page.
+- **Just watch.** The *Watch* mode sets the hands to your local time and fills the window with the dial, the gear train or the escapement. Ticking is optional, with five sounds to choose from, such as a wristwatch and a wall clock. Full screen is available too.
 - **Share a moment.** `Copy URL` makes a link that opens the same watch at the same point of the same beat.
 
 The interface is in English and Japanese.
@@ -26,10 +27,10 @@ The interface is in English and Japanese.
 
 - The motion and the numbers on screen are calculated: gear ratios as exact fractions, and each beat from the balance, the hairspring and the torque of the mainspring.
 - The dimensions and physical values of the samples are **placeholders** of a realistic order of magnitude. They are not measurements of a real watch, and no sample reproduces an existing caliber.
-- The drawing of the escapement is schematic, and the ticking is synthesized.
+- The drawing of the escapement is schematic, and all five ticking sounds are synthesized.
 - You cannot build your own watch or break parts on screen yet. Both are planned.
 
-Everything runs in the browser. The state of the watch and your settings are not sent to a server; your language and sound preferences are stored locally. It has been tested in Chrome on macOS.
+Everything runs in the browser. The state of the watch and your settings are not sent to a server; your language, layout and sound preferences are stored locally. It has been tested in Chrome on macOS.
 
 ## Development
 

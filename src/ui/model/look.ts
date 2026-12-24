@@ -19,6 +19,17 @@ export type EnjoyView = (typeof ENJOY_VIEWS)[number];
 /** 「眺める」では、文字と矢印を出さない */
 export const ENJOY_LAYERS: Layers = { ...INITIAL_LAYERS, force: false, names: false, sizes: false };
 
+/** 「学ぶ」の配置（5.14）。1 画面に収めるか、全部を縦に並べるか */
+export const LAYOUTS = ['fit', 'all'] as const;
+export type Layout = (typeof LAYOUTS)[number];
+export const isLayout = (value: unknown): value is Layout => LAYOUTS.some((layout) => layout === value);
+/** 「1 画面」で大きく見る図 */
+export const FIGURES = ['both', 'watch', 'escapement'] as const;
+export type Figure = (typeof FIGURES)[number];
+/** 「1 画面」で、1 つずつ出す値 */
+export const VALUES = ['part', 'force', 'energy', 'meters'] as const;
+export type Values = (typeof VALUES)[number];
+
 /** 部品を描く層。ガンギ車の軸は、カナが表輪列に、本体が脱進機にある */
 function layersOf({ path, escapeBody }: Movement, key: PartKey): readonly Layer[] {
   if (key === 'ratchet' || key === 'click') return ['winding'];

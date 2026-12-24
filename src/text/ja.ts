@@ -28,6 +28,8 @@ export const ja = {
   sample: '見本',
   mode: '画面の種類',
   modes: { learn: '学ぶ', enjoy: '眺める' },
+  layout: '配置',
+  layouts: { fit: '1 画面', all: '全部並べる' },
   controls: {
     title: '操作',
     run: '▶ Run',
@@ -40,7 +42,8 @@ export const ja = {
     skip: '進める',
     skips: { 60: '1 分', 3600: '1 時間', 21_600: '6 時間', 86_400: '1 日' },
     wind: '1 巻き巻く',
-    sync: '実時間に合わせる',
+    sync: '実時間',
+    syncNote: '針をいまの時刻に合わせ、実際の速さで動かします。',
     catching: '追い付いています…（Pause でやめられます）',
     windRefused: 'これ以上は巻けません。満巻きまで、角穴車の 1 歯ぶんの余裕がありません（ゼンマイがほどけると、また巻けます）。',
     skipping: (percent: number) => `計算しています… ${percent}%（Pause でやめられます）`,
@@ -50,6 +53,7 @@ export const ja = {
     past: '過去を表示中',
     within: '1 ビートの中',
     withinText: (at: string, whole: string) => `${at} / ${whole} ミリ秒`,
+    more: 'ほかの操作',
   },
   stage: {
     title: 'いまの段階',
@@ -102,6 +106,15 @@ export const ja = {
     layersLabel: '図に出すもの',
     layers: { main: '表輪列', escapement: '脱進機', motion: '日の裏', winding: '巻き上げ', force: '力の道', names: '名前', sizes: '寸法' },
     side: '文字盤の側から見た図です。裏ぶたの側から見た輪列とは、左右が逆になります。',
+  },
+  /** 「1 画面」の、図と値の欄 */
+  fit: {
+    figures: '図',
+    figure: '大きく見る図',
+    figureNames: { both: '並べる', watch: '時計', escapement: '脱進機' },
+    values: '値',
+    value: '出す値',
+    valueNames: { part: '部品の値', force: '力の通り道', energy: 'エネルギー', meters: '計測' },
   },
   winding: { ratchet: '角穴車', click: 'コハゼ' },
   escapement: {
@@ -204,6 +217,8 @@ export const ja = {
   enjoy: {
     label: '時計を眺める',
     sound: '♪ 音',
+    voice: '音の種類',
+    voices: { wrist: '腕時計', pocket: '懐中時計', alarm: '目覚まし時計', wall: '柱時計', soft: 'やわらかい音' },
     soundNote: '音色と大きさは、合成した仮のものです。',
     fullscreen: '全画面',
     leaveFullscreen: '全画面をやめる',

@@ -4,6 +4,7 @@ import { sampleMovement } from '../src/samples';
 import { createPlayer, type Player } from '../src/ui/model/player';
 import { STRIKES } from '../src/ui/sound/schedule';
 import { createTicker } from '../src/ui/sound/ticker';
+import { type Voice, wave } from '../src/ui/sound/voices';
 
 // 音を鳴らす部分を、音の出ない部品に差し替えて確かめる（UI-11・5.8）。
 
@@ -11,6 +12,8 @@ interface Booked {
   readonly at: number;
   /** 鳴らす音。入りヅメの側（0）か出ヅメの側（1）かと、3 つの音のどれか */
   readonly voice: string;
+  /** 鳴らす波形 */
+  readonly data: Float32Array;
   stopped: boolean;
   ended: (() => void) | null;
 }
@@ -40,16 +43,18 @@ function silent(delay: number) {
         return log.now;
       },
       createBuffer: (_: number, length: number) => {
-        const voice = `${Math.floor(voices / STRIKES.length)}/${STRIKES[voices % STRIKES.length]}`;
+        // 種類を替えると、また入りヅメの側から作る
+        const voice = `${Math.floor(voices / STRIKES.length) % 2}/${STRIKES[voices % STRIKES.length]}`;
         voices += 1;
-        return { voice, getChannelData: () => new Float32Array(length) };
+        const data = new Float32Array(length);
+        return { voice, getChannelData: () => data };
       },
       createBufferSource: () => {
-        const node = { buffer: null as { voice: string } | null, onended: null as (() => void) | null, connect() {}, start, stop };
+        const node = { buffer: null as { voice: string; getChannelData: () => Float32Array } | null, onended: null as (() => void) | null, connect() {}, start, stop };
         let entry: Booked | null = null;
         function start(at: number) {
           if (entry !== null) throw new Error('同じ部品を 2 回は鳴らせません');
-          entry = { at, voice: node.buffer!.voice, stopped: false, ended: () => node.onended?.() };
+          entry = { at, voice: node.buffer!.voice, data: node.buffer!.getChannelData(), stopped: false, ended: () => node.onended?.() };
           log.booked.push(entry);
         }
         function stop() {
@@ -206,6 +211,79 @@ describe('音の予約と取り消し（UI-11・AD-20）', () => {
       expect(orders).toEqual(orders.map((_, i) => first + i)); // 抜けも重なりも無い
       expect(orders.length).toBeGreaterThan(before);
     }
+  });
+
+  /** 鳴らした波形が、その種類のものか */
+  const sounds = ({ voice: key, data }: Booked, voice: Voice): boolean => {
+    const [side, kind] = key.split('/');
+    const expected = wave(voice, STRIKES.find((each) => each === kind)!, side === '0' ? 0 : 1, 48_000);
+    return data.length === expected.length && data.every((value, i) => value === expected[i]);
+  };
+
+  it('鳴っている間に種類を替えると、抜けも重なりも無く、次の音から替わる', () => {
+    for (const delay of [0, 0.3]) {
+      // 1 回の「チク」の前後の、描画と描画の間に替える。into は、前の描画からの割合
+      for (const [frames, into] of Array.from({ length: 32 }, (_, i) => [Math.floor(i / 4), (i % 4) / 4] as const)) {
+        const box = start(delay);
+        const player = running();
+        play(player, box, 2 + frames / 60);
+        player.advance(1 / 60, () => true);
+        box.log.now += into / 60;
+        const old = pending(box);
+        expect(old.length).toBeGreaterThan(0);
+        const changed = box.log.now;
+        box.ticker.choose('wall');
+        // 描画を待たずに、同じ時刻の新しい音に差し替える
+        expect(old.every(({ stopped }) => stopped)).toBe(true);
+        const times = (entries: readonly Booked[]) => entries.map(({ at, voice }) => ({ at, voice }));
+        expect(times(pending(box))).toEqual(times(old));
+        // 同じ種類を選んでも、何もしない
+        const known = box.log.booked.length;
+        box.ticker.choose('wall');
+        expect([box.log.booked.length, pending(box).length]).toEqual([known, old.length]);
+        box.log.now += (1 - into) / 60;
+        box.ticker.follow(player, false);
+        play(player, box, 1);
+        const heard = box.log.booked.filter(({ at, stopped }) => !stopped && at <= box.log.now);
+        const orders = heard.map((entry) => numbered(entry, delay).order);
+        expect(orders).toEqual(orders.map((_, i) => orders[0]! + i));
+        expect(heard.length).toBeGreaterThan(60);
+        for (const entry of heard) expect(sounds(entry, entry.at <= changed ? 'wrist' : 'wall')).toBe(true);
+      }
+    }
+  });
+
+  it('種類を替えた直後に予約し直しても、差し替えた古い音を鳴ったものと数えない', () => {
+    for (const delay of [0, 0.3]) {
+      for (let frames = 0; frames < 8; frames += 1) {
+        const box = start(delay);
+        const player = running();
+        play(player, box, 2 + frames / 60);
+        for (const voice of ['wall', 'soft', 'alarm'] as const) box.ticker.choose(voice);
+        play(player, box, 1 / 60); // 取り消した音の onended が届く
+        box.ticker.follow(player, true);
+        play(player, box, 1);
+        const orders = box.log.booked.filter(({ at, stopped }) => !stopped && at <= box.log.now).map((entry) => numbered(entry, delay).order);
+        expect(orders).toEqual(orders.map((_, i) => orders[0]! + i));
+        expect(orders.length).toBeGreaterThan(60);
+      }
+    }
+  });
+
+  it('鳴らす前に選んだ種類で鳴り、音の部品を作り直しても保つ', () => {
+    const box = silent(0);
+    box.ticker.choose('soft');
+    expect(box.log.made).toBe(0); // 選んだだけでは、音の部品を作らない
+    box.ticker.unlock();
+    box.log.now = 1;
+    const player = running();
+    play(player, box, 0.5);
+    box.ticker.close();
+    box.ticker.unlock();
+    play(player, box, 0.5);
+    expect(box.log.made).toBe(2);
+    expect(box.log.booked.length).toBeGreaterThan(15);
+    expect(box.log.booked.every((entry) => sounds(entry, 'soft'))).toBe(true);
   });
 
   it('止めてから動かすと、止めたところから鳴らし直す。見本を替えたら、初めから鳴らす', () => {
