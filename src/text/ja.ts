@@ -106,6 +106,25 @@ export const ja = {
     layersLabel: '図に出すもの',
     layers: { main: '表輪列', escapement: '脱進機', motion: '日の裏', winding: '巻き上げ', force: '力の道', names: '名前', sizes: '寸法' },
     side: '文字盤の側から見た図です。裏ぶたの側から見た輪列とは、左右が逆になります。',
+    stance: '見る向き',
+    stances: { front: '正面', solid: '立体', spread: '分解' },
+    stanceLabels: {
+      front: '時計を正面から見た図',
+      solid: '時計を斜めから見た図。歯車の重なる順と、軸でつながる歯車が分かる',
+      spread: '時計を斜めから見て、層の間を広げた図。噛み合う歯車は、同じ層に並ぶ',
+    },
+    orbit: {
+      open: '図の向き',
+      yaw: '左右',
+      pitch: '上下',
+      gap: '離す',
+      degrees: (value: string) => `${value}°`,
+      flip: '裏から',
+      reset: '向きを戻す',
+      hint: '図を引いても回せます。',
+      sides: { front: '文字盤の側から見た図です。', back: '裏ぶたの側から見た図です。' },
+      model: '層の高さと部品の厚みは、噛み合う順に並べた模式で、実物の寸法ではありません。角穴車は、実物では裏ぶたの側にあるものが多いです。',
+    },
   },
   /** 「1 画面」の、図と値の欄 */
   fit: {

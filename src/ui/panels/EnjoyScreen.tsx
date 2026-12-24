@@ -1,20 +1,26 @@
 import { useEffect, useState } from 'react';
 import type { Text } from '../../text';
+import { type Turn, useShown } from '../hooks/use-orbit';
 import type { PlayerHandle } from '../hooks/use-player';
 import { useTicker } from '../hooks/use-ticker';
-import { ENJOY_LAYERS, ENJOY_VIEWS, type EnjoyView } from '../model/look';
+import { ENJOY_LAYERS, ENJOY_SPREAD_LAYERS, ENJOY_VIEWS, type EnjoyView } from '../model/look';
 import { type Voice, VOICES } from '../sound/voices';
 import { Button, Segments } from './Button';
 import { EscapementFigure } from './EscapementFigure';
 import { FigurePair } from './FigurePair';
+import { FigureNote, OrbitControls, StanceChoice } from './OrbitControls';
 import { SpeedSelect } from './SpeedSelect';
 import { WatchFigure } from './WatchFigure';
+import { WatchView } from './WatchView';
 
 interface EnjoyScreenProps extends PlayerHandle {
   readonly view: EnjoyView;
   readonly onView: (view: EnjoyView) => void;
+  readonly turn: Turn;
   readonly text: Text;
 }
+
+const LAYER_SETS = { usual: ENJOY_LAYERS, spread: ENJOY_SPREAD_LAYERS } as const;
 
 /** 全画面かどうか。Esc で抜けたときも合わせる。 */
 function useFullscreen(): boolean {
@@ -32,9 +38,14 @@ function useFullscreen(): boolean {
 }
 
 /** 「眺める」（UI-11）: 解説と数値を隠し、時計を画面いっぱいに出す。 */
-export function EnjoyScreen({ player, act, sync, watch, view, onView, text }: EnjoyScreenProps) {
+export function EnjoyScreen({ player, act, sync, watch, view, onView, turn, text }: EnjoyScreenProps) {
   const sound = useTicker(true, watch);
   const full = useFullscreen();
+  const [turning, setTurning] = useState(false);
+  const stance = useShown(turn, (shown) => shown.stance);
+  // 斜めから見られるのは、輪列の見える図だけ（5.15）
+  const flat = view !== 'skeleton' && view !== 'train';
+  const solid = !flat && stance !== 'front';
   const { controls: t, enjoy } = text;
   const { movement, motion, behind, stopped } = player;
   const busy = motion === 'run' || motion === 'live' || motion === 'skip';
@@ -72,6 +83,12 @@ export function EnjoyScreen({ player, act, sync, watch, view, onView, text }: En
         </Button>
         <SpeedSelect player={player} act={act} text={text} />
         <Segments toggle label={text.watch.view} current={view} choices={ENJOY_VIEWS.map((key) => ({ key, label: text.watch.views[key] }))} onChoose={onView} />
+        <StanceChoice turn={turn} flat={flat} text={text} />
+        {solid ? (
+          <button type="button" aria-expanded={turning} onClick={() => setTurning(!turning)} className="rounded border border-line px-3 py-1.5 text-sm font-semibold text-ink hover:bg-raised">
+            {text.watch.orbit.open}
+          </button>
+        ) : null}
         <button
           type="button"
           aria-pressed={sound.on}
@@ -102,13 +119,20 @@ export function EnjoyScreen({ player, act, sync, watch, view, onView, text }: En
         </span>
         {sound.on ? <span className="text-xs text-muted">{enjoy.soundNote}</span> : null}
       </section>
-      <main aria-label={enjoy.label} className="min-h-0 flex-1 py-2">
+      {solid && turning ? (
+        <section className="border border-t-0 border-line bg-panel px-4 py-2">
+          <OrbitControls turn={turn} text={text} />
+          <FigureNote turn={turn} flat={false} text={text} className="" />
+        </section>
+      ) : null}
+      {/* つまみを開いて高さが足りなくなったら、図をつぶさずに、ページを送る */}
+      <main aria-label={enjoy.label} className={`flex-1 py-2 ${solid && turning ? 'min-h-52' : 'min-h-0'}`}>
         {view === 'both' ? (
           <FigurePair watch={<WatchFigure {...shared} view="dial" layers={ENJOY_LAYERS} powered={false} />} escapement={<EscapementFigure {...shared} />} />
         ) : view === 'escapement' ? (
           <EscapementFigure {...shared} />
         ) : (
-          <WatchFigure {...shared} view={view} layers={ENJOY_LAYERS} powered={false} />
+          <WatchView {...shared} view={view} layers={LAYER_SETS} turn={turn} powered={false} upright={false} />
         )}
       </main>
     </>

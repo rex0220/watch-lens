@@ -4,10 +4,11 @@ import { type SampleId, sampleMovement } from '../samples';
 import type { ShareProblem, ShareResult } from '../share';
 import { TEXTS } from '../text';
 import { useLanguage } from './hooks/use-language';
+import { useTurn } from './hooks/use-orbit';
 import { PoseContext, usePlayer } from './hooks/use-player';
 import { clearAddress, readAddress, useAddressChange } from './hooks/use-shared';
 import { useLayout } from './hooks/use-layout';
-import { type EnjoyView, type Figure, INITIAL_LAYERS, LAYOUTS, revealing, type Values, type View } from './model/look';
+import { type EnjoyView, type Figure, INITIAL_LAYERS, type Layers, LAYOUTS, revealing, SPREAD_LAYERS, type Values, type View } from './model/look';
 import type { PartKey } from './model/parts';
 import { AllScreen } from './panels/AllScreen';
 import { Segments } from './panels/Button';
@@ -16,6 +17,7 @@ import { EnjoyScreen } from './panels/EnjoyScreen';
 import { FitScreen } from './panels/FitScreen';
 import { Header, type Mode } from './panels/Header';
 import { ShareButton } from './panels/ShareButton';
+import type { LayerSets } from './panels/WatchView';
 
 const FIRST: SampleId = 'small-second-1';
 
@@ -30,7 +32,8 @@ export function App() {
   const [mode, setMode] = useState<Mode>('learn');
   const [view, setView] = useState<View>('skeleton');
   const [enjoyView, setEnjoyView] = useState<EnjoyView>('skeleton');
-  const [layers, setLayers] = useState(INITIAL_LAYERS);
+  const [layers, setLayers] = useState<LayerSets>({ usual: INITIAL_LAYERS, spread: SPREAD_LAYERS });
+  const turn = useTurn();
   const [selected, setSelected] = useState<PartKey | null>(null);
   const [layout, setLayout] = useLayout();
   const [figure, setFigure] = useState<Figure>(() => (matchMedia('(min-width: 48rem)').matches ? 'both' : 'watch')); // 狭い窓では、並べると小さすぎる
@@ -43,7 +46,7 @@ export function App() {
     (key: PartKey): void => {
       setSelected((before) => (before === key ? null : key));
       setValues('part');
-      setLayers((before) => revealing(movement, before, key));
+      setLayers(({ usual, spread }) => ({ usual: revealing(movement, usual, key), spread: revealing(movement, spread, key) }));
     },
     [movement],
   );
@@ -97,7 +100,7 @@ export function App() {
       <PoseContext value={watch}>
         <div className="flex h-dvh flex-col px-3 pt-3">
           {header}
-          <EnjoyScreen {...handle} view={enjoyView} onView={setEnjoyView} text={text} />
+          <EnjoyScreen {...handle} view={enjoyView} onView={setEnjoyView} turn={turn} text={text} />
         </div>
       </PoseContext>
     );
@@ -105,7 +108,8 @@ export function App() {
 
   const reading = inspect(movement, player.record.state);
   const energy = player.beat === null ? null : energyOf(movement, player.beat);
-  const learn = { handle, reading, energy, look: { view, onView: setView, layers, onLayers: setLayers }, text, selected, onSelect: select };
+  const changeLayers = (next: Layers): void => setLayers((before) => ({ ...before, [turn.table.shown.stance === 'spread' ? 'spread' : 'usual']: next }));
+  const learn = { handle, reading, energy, look: { view, onView: setView, layers, onLayers: changeLayers, turn }, text, selected, onSelect: select };
   const fit = layout === 'fit';
   return (
     <PoseContext value={watch}>

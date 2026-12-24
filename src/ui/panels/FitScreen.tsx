@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { BeatEnergy, Reading } from '../../engine';
 import type { Text } from '../../text';
 import type { PlayerHandle } from '../hooks/use-player';
-import { type Figure, FIGURES, type Layers, type Values, VALUES, type View, VIEWS } from '../model/look';
+import { type Figure, FIGURES, type Values, VALUES } from '../model/look';
 import { Segments } from './Button';
 import { EscapementFigure } from './EscapementFigure';
 import { FigurePair } from './FigurePair';
@@ -10,22 +10,18 @@ import { EnergyValues, MeterStrip, MeterValues } from './MetersPanel';
 import { Panel } from './Panel';
 import { PartValues } from './PartPanel';
 import { ForceValues } from './PartsPanel';
+import { FigureNote, OrbitControls, StanceChoice } from './OrbitControls';
 import type { Selecting } from './Selectable';
 import { StagePanel } from './StagePanel';
-import { WatchFigure } from './WatchFigure';
-import { LayerChoices } from './WatchPanel';
+import { LayerChoices, type Look, ViewChoice } from './WatchPanel';
+import { WatchView } from './WatchView';
 
 /** 「学ぶ」の 2 つの配置に、同じものを渡す */
 export interface LearnProps extends Selecting {
   readonly handle: PlayerHandle;
   readonly reading: Reading;
   readonly energy: BeatEnergy | null;
-  readonly look: {
-    readonly view: View;
-    readonly onView: (view: View) => void;
-    readonly layers: Layers;
-    readonly onLayers: (layers: Layers) => void;
-  };
+  readonly look: Look;
   readonly text: Text;
 }
 
@@ -45,13 +41,16 @@ export function FitScreen({ handle, reading, energy, look, text, figure, onFigur
   const { fit, watch } = text;
   const { player } = handle;
   const { movement } = player;
+  // 脱進機だけのときは、出す層の欄が無い
+  const choosing = open && figure !== 'escapement';
+  const flat = look.view === 'dial';
   const shared = { movement, text, className: 'block size-full min-h-0 min-w-0', selected, onSelect };
-  const watchFigure = <WatchFigure {...shared} view={look.view} layers={look.layers} powered={reading.springTorque > 0} />;
+  const watchFigure = <WatchView {...shared} view={look.view} layers={look.layers} turn={look.turn} powered={reading.springTorque > 0} upright />;
   const escapementFigure = <EscapementFigure {...shared} />;
   return (
     <main className="mt-2 grid grid-cols-[minmax(0,1fr)] gap-2 md:flex-1 md:grid-cols-[minmax(0,1fr)_min(50%,31rem)] md:grid-rows-[auto_auto_1fr] wide:grid-rows-[auto_1fr_auto]">
       {/* スマートフォンの幅では、解説と図をひとまとまりにして、窓の高さに収める。図は、残りの高さに合わせて小さくなる */}
-      <div className={`flex flex-col gap-2 md:contents ${figure === 'both' || open ? '' : 'max-md:max-h-[max(100svh,37rem)]'}`}>
+      <div className={`flex flex-col gap-2 md:contents ${figure === 'both' || choosing ? '' : 'max-md:max-h-[max(100svh,37rem)]'}`}>
         <div className="shrink-0 md:col-start-2 md:row-start-1">
           <StagePanel {...handle} text={text} compact />
         </div>
@@ -64,7 +63,8 @@ export function FitScreen({ handle, reading, energy, look, text, figure, onFigur
                 <Segments toggle label={fit.figure} current={figure} choices={FIGURES.map((key) => ({ key, label: fit.figureNames[key] }))} onChoose={onFigure} />
                 {figure === 'escapement' ? null : (
                   <>
-                    <Segments toggle label={watch.view} current={look.view} choices={VIEWS.map((key) => ({ key, label: watch.views[key] }))} onChoose={look.onView} />
+                    <ViewChoice look={look} text={text} tight />
+                    <StanceChoice turn={look.turn} flat={flat} text={text} />
                     <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="rounded border border-line px-2.5 py-1 text-sm font-semibold text-ink hover:bg-raised">
                       {watch.layersLabel}
                     </button>
@@ -74,13 +74,15 @@ export function FitScreen({ handle, reading, energy, look, text, figure, onFigur
             }
           >
             <div className="flex min-h-0 flex-col md:h-full">
-              {open && figure !== 'escapement' ? (
+              {choosing ? (
                 <div>
-                  <LayerChoices {...look} text={text} />
-                  <p className="mb-2 text-xs text-muted">{watch.side}</p>
+                  <LayerChoices look={look} text={text} />
+                  {flat ? null : <OrbitControls turn={look.turn} text={text} />}
+                  <FigureNote turn={look.turn} flat={flat} text={text} className="mb-2" />
                 </div>
               ) : null}
-              <div className={`relative min-h-40 md:min-h-0 md:flex-1 ${figure === 'both' ? 'max-md:h-[150vw]' : 'max-md:h-[85vw]'}`}>
+              {/* 「図に出すもの」を開いて高さが足りないときは、図をつぶさずに、欄の中を送る */}
+              <div className={`relative min-h-40 md:flex-1 ${choosing ? 'md:min-h-48' : 'md:min-h-0'} ${figure === 'both' ? 'max-md:h-[150vw]' : 'max-md:h-[85vw]'}`}>
                 <div className="absolute inset-0">
                   {figure === 'both' ? <FigurePair watch={watchFigure} escapement={escapementFigure} /> : figure === 'watch' ? watchFigure : escapementFigure}
                 </div>

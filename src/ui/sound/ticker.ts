@@ -6,6 +6,8 @@ import { type Voice, wave } from './voices';
 
 /** スピーカーまでの遅れがこれより変わったら（出力先を替えたときなど）、予約し直す（秒）。小さなゆれは、予約の側で少しずつ直る */
 const SHIFT = 0.03;
+/** 鳴り始めるまでの時間がこれより短い音は、もう鳴ったものとみなし、止めない（秒）。音はまとめて作られるので、調べてから止めるまでの間に鳴り始めることがある */
+const EDGE = 0.02;
 
 /** 種類 1 つぶんの、鳴らせる音。鍵は、入りヅメの側（0）か出ヅメの側（1）かと、3 つの音のどれか */
 const buffersOf = (context: AudioContext, voice: Voice): ReadonlyMap<string, AudioBuffer> =>
@@ -46,9 +48,11 @@ export function createTicker(open: () => AudioContext = () => new AudioContext()
   /** 予約を始めたときの、スピーカーまでの遅れ（秒）。出し始めの少しの間は 0 と読める */
   let assumed = 0;
 
+  /** この時刻までに鳴り始める音には、手を付けない。音が止められている間は、鳴り始めることが無い */
+  const settledUntil = (audio: AudioContext): number => audio.currentTime + (audio.state === 'running' ? EDGE : 0);
   const cancel = (): void => {
     for (const [node, { at, order }] of waiting) {
-      if (context !== null && at > context.currentTime) node.stop();
+      if (context !== null && at > settledUntil(context)) node.stop();
       else started = Math.max(started, order);
     }
     waiting.clear();
@@ -86,7 +90,7 @@ export function createTicker(open: () => AudioContext = () => new AudioContext()
       buffers = buffersOf(context, voice);
       // 次の描画を待って予約し直すと、その間の音が抜ける
       for (const [node, { at, order, key }] of new Map(waiting)) {
-        if (at <= context.currentTime) continue;
+        if (at <= settledUntil(context)) continue;
         node.stop();
         waiting.delete(node);
         book(context, at, order, key);

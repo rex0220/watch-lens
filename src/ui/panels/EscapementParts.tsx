@@ -1,7 +1,7 @@
 import { memo, useCallback, useMemo, useRef } from 'react';
 import type { Movement, Pose } from '../../engine';
 import { usePose } from '../hooks/use-player';
-import { BALANCE_RADIUS, escapementShape, escapeWheelPath, hairspringPath, polar, ROLLER_JEWEL } from '../model/geometry';
+import { BALANCE_RADIUS, escapementShape, FORK_HORNS, escapeWheelPath, hairspringPath, polar, ROLLER_JEWEL } from '../model/geometry';
 import { bodyKey, type PartKey } from '../model/parts';
 import { Moving } from './Moving';
 import { Selectable, type Selecting } from './Selectable';
@@ -12,13 +12,18 @@ export const senseOf = ({ bodies, escapeBody }: Movement): 1 | -1 => ((bodies[es
 const ARM = { fill: 'none', stroke: 'var(--color-fork)', strokeWidth: 9, strokeLinecap: 'round', strokeLinejoin: 'round', opacity: 0.8 } as const;
 const JEWEL = { fill: 'var(--color-jewel)', stroke: '#ffb3b3', strokeWidth: 0.8 } as const;
 
+/** ヒゲゼンマイ。形が変わるので、輪郭ごと書き換える。 */
+export function Hairspring({ balanceY, width }: { readonly balanceY: number; readonly width: number }) {
+  const spring = useRef<SVGPathElement>(null);
+  usePose(useCallback((pose: Pose) => spring.current?.setAttribute('d', hairspringPath(pose.balance, balanceY)), [balanceY]));
+  return <path ref={spring} pointerEvents="none" fill="none" stroke="var(--color-center)" strokeWidth={width} opacity={0.9} />;
+}
+
 /** ガンギ車・アンクル・テンプ・ヒゲゼンマイ。ガンギ車の中心が原点で、歯先の半径が 100。 */
 export const EscapementParts = memo(function EscapementParts({ movement, detail, selected, onSelect }: Selecting & { readonly movement: Movement; readonly detail: boolean }) {
   const { escapement, escapeBody } = movement;
   const { wheelStart, forkY, balanceY, pallets } = useMemo(() => escapementShape(escapement), [escapement]);
   const sense = senseOf(movement);
-  const spring = useRef<SVGPathElement>(null);
-  usePose(useCallback((pose: Pose) => spring.current?.setAttribute('d', hairspringPath(pose.balance, balanceY)), [balanceY]));
   const [entry, exit] = pallets;
   /** 選んだ部品の輪郭 */
   const outline = (key: PartKey, usual: string, width: number) => (selected === key ? { stroke: 'var(--color-ink)', strokeWidth: width + (detail ? 1.6 : 4) } : { stroke: usual, strokeWidth: width });
@@ -43,7 +48,7 @@ export const EscapementParts = memo(function EscapementParts({ movement, detail,
           <path d={exit.path} {...JEWEL} />
           <path d={`M${entry.hold.join(' ')}L0 0L${exit.hold.join(' ')}`} {...ARM} />
           <path d="M0 0L0 -43" {...ARM} strokeWidth={6} />
-          <path d="M-9 -64L-4 -52L-4 -49L4 -49L4 -52L9 -64L7 -44L-7 -44Z" fill="var(--color-fork)" />
+          <path d={FORK_HORNS} fill="var(--color-fork)" />
           <circle r={4.5} fill="var(--color-panel)" stroke="var(--color-fork)" strokeWidth={2} />
         </Selectable>
       </Moving>
@@ -56,7 +61,7 @@ export const EscapementParts = memo(function EscapementParts({ movement, detail,
           <circle cy={-BALANCE_RADIUS} r={4.5} fill="var(--color-balance)" />
         </Selectable>
       </Moving>
-      <path ref={spring} pointerEvents="none" fill="none" stroke="var(--color-center)" strokeWidth={detail ? 1.3 : 2.4} opacity={0.9} />
+      <Hairspring balanceY={balanceY} width={detail ? 1.3 : 2.4} />
       <circle cy={balanceY} r={4} fill="var(--color-balance)" />
     </g>
   );

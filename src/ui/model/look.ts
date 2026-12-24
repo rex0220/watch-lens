@@ -13,11 +13,19 @@ export type Layer = (typeof LAYERS)[number];
 export type Layers = Readonly<Record<Layer, boolean>>;
 export const INITIAL_LAYERS: Layers = { main: true, escapement: true, motion: false, winding: true, force: true, names: true, sizes: true };
 
+/** 時計の図の見方（UI-12・5.15）。「文字盤」の見え方と、脱進機の拡大図は、正面だけ */
+export const STANCES = ['front', 'solid', 'spread'] as const;
+export type Stance = (typeof STANCES)[number];
+/** 「分解」の層は、別に持つ。離すと重ならず、時針につながる道が見えるので、初めは日の裏も出す */
+export const SPREAD_LAYERS: Layers = { ...INITIAL_LAYERS, motion: true };
+
 /** 「眺める」の見え方（UI-11） */
 export const ENJOY_VIEWS = [...VIEWS, 'escapement', 'both'] as const;
 export type EnjoyView = (typeof ENJOY_VIEWS)[number];
 /** 「眺める」では、文字と矢印を出さない */
-export const ENJOY_LAYERS: Layers = { ...INITIAL_LAYERS, force: false, names: false, sizes: false };
+const PLAIN = { force: false, names: false, sizes: false } as const;
+export const ENJOY_LAYERS: Layers = { ...INITIAL_LAYERS, ...PLAIN };
+export const ENJOY_SPREAD_LAYERS: Layers = { ...SPREAD_LAYERS, ...PLAIN };
 
 /** 「学ぶ」の配置（5.14）。1 画面に収めるか、全部を縦に並べるか */
 export const LAYOUTS = ['fit', 'all'] as const;

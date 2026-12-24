@@ -89,18 +89,21 @@ export function bodyCenter({ bodies }: Movement, index: number): Point | null {
   return position === null ? null : [position.x * SCALE, position.y * SCALE];
 }
 
-/** 図でのテンプの中心。ガンギ車の位置が決まらなければ null。 */
-export function balanceCenter(movement: Movement): Point | null {
+/** 脱進機の模式図で、ガンギ車の中心から height のところの、図での位置。ガンギ車の位置が決まらなければ null。 */
+function escapementPoint(movement: Movement, height: number): Point | null {
   const { escapeBody, escapement } = movement;
   const center = bodyCenter(movement, escapeBody);
-  return center === null ? null : add(center, polar(-escapementShape(escapement).balanceY * escapementScale(escapement), escapement.direction));
+  return center === null ? null : add(center, polar(-height * escapementScale(escapement), escapement.direction));
 }
+/** 図でのテンプの中心と、アンクルの軸 */
+export const balanceCenter = (movement: Movement): Point | null => escapementPoint(movement, escapementShape(movement.escapement).balanceY);
+export const forkCenter = (movement: Movement): Point | null => escapementPoint(movement, escapementShape(movement.escapement).forkY);
 
 /** 名前の文字の大きさ */
 export const LABEL_SIZE = 5;
 
 /** 字の幅の目安（em）。欧文の字は、和文の半分ほど */
-const widthOf = (name: string): number => [...name].reduce((sum, char) => sum + (char < '\u0100' ? 0.56 : 1), 0);
+export const widthOf = (name: string): number => [...name].reduce((sum, char) => sum + (char < '\u0100' ? 0.56 : 1), 0);
 
 /**
  * 力の道の軸の名前を置く位置（文字の中心）。機構 JSON には書かず、ここで決める（AD-10）。
@@ -208,6 +211,8 @@ export const BALANCE_RADIUS = 82;
 /** アンクルの軸からテンプの軸までと、テンプの軸から振り石まで */
 const FORK_TO_BALANCE = 71;
 export const ROLLER_JEWEL = 12;
+/** アンクルの、振り石を受ける先の形。原点はアンクルの軸 */
+export const FORK_HORNS = 'M-9 -64L-4 -52L-4 -49L4 -49L4 -52L9 -64L7 -44L-7 -44Z';
 
 export interface EscapementShape {
   /** ビート数が 0 のときの、ガンギ車の向き（度）。歯の 1 つが、入りヅメに止められている */

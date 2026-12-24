@@ -10,17 +10,26 @@ import { type Voice, wave } from '../src/ui/sound/voices';
 
 interface Booked {
   readonly at: number;
+  /** 予約した時刻 */
+  readonly made: number;
   /** 鳴らす音。入りヅメの側（0）か出ヅメの側（1）かと、3 つの音のどれか */
   readonly voice: string;
   /** 鳴らす波形 */
   readonly data: Float32Array;
   stopped: boolean;
+  /** 止めた時刻 */
+  halted: number;
   ended: (() => void) | null;
 }
 
 /** 音を出す部品の代わり。予約と取り消しを書き留める。鳴り終わった音と、取り消した音は、後で onended を呼ぶ。 */
 function silent(delay: number) {
-  const log = { booked: [] as Booked[], made: 0, closed: 0, now: 0, delay, state: 'running', resumed: 0, tell: (): void => {} };
+  const log = {
+    booked: [] as Booked[], made: 0, closed: 0, now: 0, delay, state: 'running', resumed: 0,
+    tell: (): void => {},
+    /** 調べてから、次に止めるまでに、音の時計が進む長さ（秒） */
+    jump: 0,
+  };
   const open = () => {
     log.made += 1;
     log.now = 0;
@@ -54,12 +63,15 @@ function silent(delay: number) {
         let entry: Booked | null = null;
         function start(at: number) {
           if (entry !== null) throw new Error('同じ部品を 2 回は鳴らせません');
-          entry = { at, voice: node.buffer!.voice, data: node.buffer!.getChannelData(), stopped: false, ended: () => node.onended?.() };
+          entry = { at, made: log.now, voice: node.buffer!.voice, data: node.buffer!.getChannelData(), stopped: false, halted: Infinity, ended: () => node.onended?.() };
           log.booked.push(entry);
         }
         function stop() {
           if (entry === null) throw new Error('鳴らす前には止められません');
+          log.now += log.jump;
+          log.jump = 0;
           entry.stopped = true;
+          entry.halted = log.now;
         }
         return node;
       },
@@ -74,6 +86,8 @@ function silent(delay: number) {
   return { log, ticker: createTicker(open) };
 }
 type Box = ReturnType<typeof silent>;
+/** 鳴り始めるまでの時間がこれより短い音は、止めない・差し替えない（5.14） */
+const EDGE = 0.02;
 
 const small = sampleMovement('small-second-1');
 const running = (): Player => {
@@ -106,6 +120,8 @@ const start = (delay: number): Box => {
 };
 /** まだ鳴っていない、取り消していない音 */
 const pending = ({ log }: Box) => log.booked.filter(({ at, stopped }) => at > log.now && !stopped);
+/** そのうち、取り消せるもの */
+const later = (box: Box) => pending(box).filter(({ at }) => at > box.log.now + EDGE);
 
 /** 満巻きから続けて動かしたときに、図で 3 つの音が起きる時刻（秒）。通し番号の順 */
 const shown: readonly { readonly voice: string; readonly at: number }[] = (() => {
@@ -156,7 +172,7 @@ describe('音の予約と取り消し（UI-11・AD-20）', () => {
       const box = start(from);
       const { log } = box;
       const player = running();
-      /** その時刻に鳴らし始めた音の、遅れ */
+      /** その時刻に予約した音の、遅れ */
       const delays: { at: number; delay: number }[] = [];
       /** 予約し直したときに、間に合わなくなった範囲（図の時刻） */
       const late: (readonly [from: number, to: number])[] = [];
@@ -171,7 +187,7 @@ describe('音の予約と取り消し（UI-11・AD-20）', () => {
       play(player, box, 10, change);
       const heard = log.booked
         .filter(({ at, stopped }) => !stopped && at <= log.now)
-        .map((entry) => ({ at: entry.at, ...numbered(entry, delays.filter(({ at }) => at <= entry.at).at(-1)?.delay ?? from) }));
+        .map((entry) => ({ at: entry.at, ...numbered(entry, delays.filter(({ at }) => at <= entry.made).at(-1)?.delay ?? from) }));
       const orders = heard.map(({ order }) => order);
       expect(orders).toEqual([...new Set(orders)].sort((a, b) => a - b)); // 重なりも、順の乱れも無い
       const missed = Array.from({ length: orders.at(-1)! - orders[0]! }, (_, i) => orders[0]! + i).filter((order) => !orders.includes(order));
@@ -194,15 +210,15 @@ describe('音の予約と取り消し（UI-11・AD-20）', () => {
       const box = start(0.3);
       const player = running();
       play(player, box, 2);
-      const before = box.log.booked.filter(({ at, stopped }) => !stopped && at <= box.log.now).length;
+      const before = box.log.booked.filter(({ at, stopped }) => !stopped && at <= box.log.now + EDGE).length;
       operate(player);
       box.ticker.follow(player, true);
       // 初めの 0.3 秒と、最初の描画までのぶんは、間に合わないので鳴っていない
       const first = numbered(box.log.booked[0]!, 0.3).order;
       expect(first).toBe(shown.findIndex(({ at }) => at >= 0.3 + 1 / 60));
-      const next = pending(box)[0];
+      const next = later(box)[0];
       if (next !== undefined) expect(next.voice).toBe(shown[first + before]!.voice);
-      play(player, box, 3);
+      play(player, box, 6);
       const { speed } = player;
       const orders = box.log.booked
         .filter(({ at, stopped }) => !stopped && at <= box.log.now)
@@ -229,18 +245,21 @@ describe('音の予約と取り消し（UI-11・AD-20）', () => {
         play(player, box, 2 + frames / 60);
         player.advance(1 / 60, () => true);
         box.log.now += into / 60;
-        const old = pending(box);
+        // すぐに鳴り始める音は、差し替えない
+        const changed = box.log.now + EDGE;
+        const kept = pending(box).filter(({ at }) => at <= changed);
+        const old = later(box);
         expect(old.length).toBeGreaterThan(0);
-        const changed = box.log.now;
         box.ticker.choose('wall');
         // 描画を待たずに、同じ時刻の新しい音に差し替える
         expect(old.every(({ stopped }) => stopped)).toBe(true);
+        expect(kept.some(({ stopped }) => stopped)).toBe(false);
         const times = (entries: readonly Booked[]) => entries.map(({ at, voice }) => ({ at, voice }));
-        expect(times(pending(box))).toEqual(times(old));
+        expect(times(pending(box))).toEqual(times([...kept, ...old]));
         // 同じ種類を選んでも、何もしない
         const known = box.log.booked.length;
         box.ticker.choose('wall');
-        expect([box.log.booked.length, pending(box).length]).toEqual([known, old.length]);
+        expect([box.log.booked.length, pending(box).length]).toEqual([known, kept.length + old.length]);
         box.log.now += (1 - into) / 60;
         box.ticker.follow(player, false);
         play(player, box, 1);
@@ -251,6 +270,34 @@ describe('音の予約と取り消し（UI-11・AD-20）', () => {
         for (const entry of heard) expect(sounds(entry, entry.at <= changed ? 'wrist' : 'wall')).toBe(true);
       }
     }
+  });
+
+  it('種類を替えている間に音の時計が進んでも、鳴り始めた音を途中で止めず、同じ音を 2 回鳴らさない', () => {
+    // 調べてから止めるまでの間に、音の時計が 10 ミリ秒進む。鳴り始める 0.5 ミリ秒前から 40 ミリ秒前まで
+    for (const before of [0.0005, 0.005, 0.0095, 0.0195, 0.0205, 0.04]) {
+      const box = start(0);
+      const player = running();
+      play(player, box, 2);
+      // 3 つの音の初めのもの。その前の音は、とうに鳴り終わっている
+      const next = pending(box).find(({ at, voice }) => at > box.log.now + before && voice.endsWith(STRIKES[0]))!;
+      box.log.now = next.at - before;
+      box.log.jump = 0.01;
+      box.ticker.choose('wall');
+      box.log.jump = 0;
+      expect([before, next.stopped]).toEqual([before, before > EDGE]);
+      // 止めた音は、まだ鳴り始めていない。鳴る音は、どの時刻にも 1 つ
+      for (const { at, stopped, halted } of box.log.booked) if (stopped) expect(halted).toBeLessThan(at);
+      expect(box.log.booked.filter(({ at, voice, stopped }) => at === next.at && voice === next.voice && !stopped)).toHaveLength(1);
+    }
+  });
+
+  it('端末の側で音が止められているときは、まだ鳴っていない音をすべて取り消す', () => {
+    const box = start(0);
+    play(running(), box, 2);
+    box.log.now = pending(box)[0]!.at - 0.001;
+    box.log.state = 'interrupted';
+    box.log.tell();
+    expect(pending(box)).toEqual([]);
   });
 
   it('種類を替えた直後に予約し直しても、差し替えた古い音を鳴ったものと数えない', () => {
@@ -309,8 +356,8 @@ describe('音の予約と取り消し（UI-11・AD-20）', () => {
     expect(box.log.booked.length - reset).toBeGreaterThan(15); // 戻したところから、もう一度鳴らす
     const count = box.log.booked.length;
     const other = running();
-    expect(pending(box).length).toBeGreaterThan(0);
-    const old = pending(box);
+    const old = later(box);
+    expect(old.length).toBeGreaterThan(0);
     box.ticker.follow(other, false); // 操作と伝えなくても、時計が替わったら予約し直す
     expect(old.every(({ stopped }) => stopped)).toBe(true);
     play(other, box, 1);
@@ -341,7 +388,7 @@ describe('音の予約と取り消し（UI-11・AD-20）', () => {
     expect(pending(box).length).toBeGreaterThan(0);
     player.pause();
     box.ticker.follow(player, true);
-    expect(pending(box)).toEqual([]);
+    expect(later(box)).toEqual([]);
     const known = box.log.booked.length;
     play(player, box, 0.5);
     expect(box.log.booked).toHaveLength(known);
@@ -350,8 +397,8 @@ describe('音の予約と取り消し（UI-11・AD-20）', () => {
     box.ticker.follow(player, true);
     for (const operate of [() => player.wind(), () => player.setSpeed(0.1), () => player.setSpeed(1), () => player.goToStage(0)]) {
       play(player, box, 0.7);
-      while (pending(box).length === 0) play(player, box, 1 / 60); // 遅いと、次の音まで間がある
-      const old = pending(box);
+      while (later(box).length === 0) play(player, box, 1 / 60); // 遅いと、次の音まで間がある
+      const old = later(box);
       operate();
       box.ticker.follow(player, true);
       expect(old.filter(({ stopped }) => !stopped)).toEqual([]);
@@ -369,7 +416,7 @@ describe('音の予約と取り消し（UI-11・AD-20）', () => {
     const player = running();
     play(player, hidden, 1);
     hidden.ticker.cancel();
-    expect(pending(hidden)).toEqual([]);
+    expect(later(hidden)).toEqual([]);
     play(player, hidden, 0.5);
     expect(pending(hidden).length).toBeGreaterThan(0);
 
@@ -381,7 +428,7 @@ describe('音の予約と取り消し（UI-11・AD-20）', () => {
     live.advance(3600, () => false);
     expect(live.behind).toBe(true);
     catching.ticker.follow(live, false);
-    expect(pending(catching)).toEqual([]);
+    expect(later(catching)).toEqual([]);
 
     const ending = start(0);
     const movement = sampleMovement('small-second-1');

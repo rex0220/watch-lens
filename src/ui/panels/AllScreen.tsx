@@ -17,7 +17,7 @@ export function AllScreen({ handle, reading, energy, look, text, selected, onSel
       {/* 広い画面では 2 列。狭い画面では、列をほどいて、図、部品の値、脱進機、計測の順に並べる */}
       <div className="grid items-start gap-3 lg:grid-cols-2 *:max-lg:contents">
         <div className="grid gap-3">
-          <WatchPanel movement={movement} {...look} powered={reading.springTorque > 0} text={text} selected={selected} onSelect={onSelect} />
+          <WatchPanel movement={movement} look={look} powered={reading.springTorque > 0} text={text} selected={selected} onSelect={onSelect} />
           <div className="max-lg:order-1">
             <MetersPanel player={player} reading={reading} text={text} />
           </div>

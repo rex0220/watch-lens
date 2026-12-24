@@ -44,6 +44,26 @@ interface SegmentsProps<T> {
   readonly onChoose: (key: T) => void;
 }
 
+/** 選ぶ欄。狭い窓で、Segments の代わりに使う */
+export function Pick<T extends string>({ label, choices, current, disabled = false, onChoose, className = '' }: Omit<SegmentsProps<T>, 'toggle' | 'current'> & { readonly current: T; readonly className?: string }) {
+  return (
+    <select
+      aria-label={label}
+      title={label}
+      value={current}
+      disabled={disabled}
+      onChange={({ target }) => onChoose(target.value as T)}
+      className={`rounded border border-line bg-raised px-1.5 py-1 text-sm font-semibold text-ink disabled:cursor-not-allowed disabled:text-faint ${className}`}
+    >
+      {choices.map(({ key, label: text }) => (
+        <option key={key} value={key}>
+          {text}
+        </option>
+      ))}
+    </select>
+  );
+}
+
 /** 区切り線でつないだ、1 列のボタン。 */
 export function Segments<T extends string | number>({ label, choices, current, toggle = false, disabled = false, onChoose }: SegmentsProps<T>) {
   return (

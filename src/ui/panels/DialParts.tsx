@@ -1,7 +1,7 @@
 import { memo } from 'react';
 import type { Movement } from '../../engine';
 import type { Text } from '../../text';
-import { type Dial, handAngle, handPath, ticksOf } from '../model/dial';
+import { type Dial, type DialHand, handAngle, handPath, ticksOf } from '../model/dial';
 import { type Point, polar } from '../model/geometry';
 import { Moving } from './Moving';
 
@@ -62,22 +62,33 @@ export const DialFace = memo(function DialFace({ dial: { radius, small }, moveme
   );
 });
 
-/** 針。軸の角度に、初めの時刻と、針だけを進めた時間を足して回す（5.3）。 */
+interface HandProps {
+  readonly hand: DialHand;
+  readonly movement: Movement;
+  readonly solid: boolean;
+}
+
+/** 針 1 本。軸の角度に、初めの時刻と、針だけを進めた時間を足して回す（5.3）。 */
+export function Hand({ hand, movement, solid }: HandProps) {
+  const { kind, body, center, width } = hand;
+  const color = kind === 'second' ? 'var(--color-second-hand)' : solid ? 'var(--color-dial-hand)' : 'var(--color-ink)';
+  return (
+    <Moving place={({ bodies }, { record }) => `translate(${center[0]} ${center[1]}) rotate(${handAngle(movement, kind, record.state, bodies[body] ?? 0)})`}>
+      <g data-hand={kind} fill={color}>
+        <path d={handPath(hand)} />
+        <circle r={Math.max(1.4, width * 1.5)} />
+      </g>
+    </Moving>
+  );
+}
+
+/** 重ねた針。 */
 export const Hands = memo(function Hands({ dial, movement, solid }: { readonly dial: Dial; readonly movement: Movement; readonly solid: boolean }) {
   return (
     <g pointerEvents="none" stroke={solid ? 'var(--color-dial)' : 'var(--color-panel)'} strokeWidth={0.4}>
-      {dial.hands.map((hand) => {
-        const { kind, body, center, width } = hand;
-        const color = kind === 'second' ? 'var(--color-second-hand)' : solid ? 'var(--color-dial-hand)' : 'var(--color-ink)';
-        return (
-          <Moving key={kind} place={({ bodies }, { record }) => `translate(${center[0]} ${center[1]}) rotate(${handAngle(movement, kind, record.state, bodies[body] ?? 0)})`}>
-            <g data-hand={kind} fill={color}>
-              <path d={handPath(hand)} />
-              <circle r={Math.max(1.4, width * 1.5)} />
-            </g>
-          </Moving>
-        );
-      })}
+      {dial.hands.map((hand) => (
+        <Hand key={hand.kind} hand={hand} movement={movement} solid={solid} />
+      ))}
     </g>
   );
 });
