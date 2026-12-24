@@ -3,8 +3,8 @@ import { type Body, compileMovement, type Diagnostic, type Movement, parseMoveme
 
 /** 見本の機構 JSON を読む。呼ぶたびに新しい値なので、書き換えてよい。 */
 // oxlint-disable-next-line typescript/no-explicit-any -- テストで、JSON をわざと壊すため
-export const sample = (name: 'small-second' | 'sweep-second'): any =>
-  JSON.parse(readFileSync(new URL(`../src/samples/${name}.json`, import.meta.url), 'utf8'));
+export const sample = (name: 'small-second' | 'sweep-second' | 'low-beat' | 'eight-day'): any =>
+  JSON.parse(readFileSync(new URL(`../src/samples/${name}-1.json`, import.meta.url), 'utf8'));
 
 // oxlint-disable-next-line typescript/no-explicit-any -- 同上
 type Json = any;
@@ -19,7 +19,7 @@ export const mesh = (a: string, b: string, angle = 90, efficiency?: number): Jso
 export const fixed = (...parts: string[]): Json => ({ type: 'fixed', parts });
 
 /**
- * ゼンマイ（10 巻き、2 → 1 N·m）、ガンギ車（15 歯）、アンクル、テンプに、部品と接続を足した機構。
+ * ゼンマイ（10 巻き、2 → 1 N·m）、角穴車（9 歯）とコハゼ、ガンギ車（15 歯）、アンクル、テンプに、部品と接続を足した機構。
  * トルクがけた違いに大きいので、動かすテストでは、振り角が範囲に収まるようにテンプの慣性を選ぶ。
  */
 export const machine = (parts: Json[], connections: Json[], balance: Json = {}): Json => ({
@@ -34,8 +34,14 @@ export const machine = (parts: Json[], connections: Json[], balance: Json = {}):
     ...parts,
     { id: 'fork', type: 'pallet_fork', liftAngle: 52, unlockAngle: 6, unlockRatio: 0.08, drop: 2, efficiency: 0.5, travel: 10 },
     { id: 'balance', type: 'balance', inertia: 0.04, quality: 250, amplitude: 200, ...balance },
+    { id: 'ratchet', type: 'gear', teeth: 9, module: 0.1 },
+    { id: 'click', type: 'click' },
   ],
-  connections: [...connections, { type: 'escapement', parts: ['escape', 'fork', 'balance'], angle: 0 }],
+  connections: [
+    ...connections,
+    { type: 'escapement', parts: ['escape', 'fork', 'balance'], angle: 0 },
+    { type: 'winding', parts: ['spring', 'ratchet', 'click'], angle: 0 },
+  ],
 });
 
 export function compiled(json: Json): { movement: Movement; warnings: readonly Diagnostic[] } {

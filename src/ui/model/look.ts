@@ -1,0 +1,34 @@
+import type { Movement } from '../../engine';
+import { bodyKey, type PartKey } from './parts';
+
+// 図の見え方（docs/architecture.md 5.6）。見本を替えても保つ。
+
+/** 時計の図の見え方。重ねる（輪列に針と目盛り）、輪列だけ、文字盤だけ */
+export const VIEWS = ['skeleton', 'train', 'dial'] as const;
+export type View = (typeof VIEWS)[number];
+
+/** 図に出す層。重なる順ではなく、選ぶ欄に並べる順 */
+export const LAYERS = ['main', 'escapement', 'motion', 'winding', 'force', 'names', 'sizes'] as const;
+export type Layer = (typeof LAYERS)[number];
+export type Layers = Readonly<Record<Layer, boolean>>;
+export const INITIAL_LAYERS: Layers = { main: true, escapement: true, motion: false, winding: true, force: true, names: true, sizes: true };
+
+/** 「眺める」の見え方（UI-11） */
+export const ENJOY_VIEWS = [...VIEWS, 'escapement', 'both'] as const;
+export type EnjoyView = (typeof ENJOY_VIEWS)[number];
+/** 「眺める」では、文字と矢印を出さない */
+export const ENJOY_LAYERS: Layers = { ...INITIAL_LAYERS, force: false, names: false, sizes: false };
+
+/** 部品を描く層。ガンギ車の軸は、カナが表輪列に、本体が脱進機にある */
+function layersOf({ path, escapeBody }: Movement, key: PartKey): readonly Layer[] {
+  if (key === 'ratchet' || key === 'click') return ['winding'];
+  if (key === 'fork' || key === 'balance') return ['escapement'];
+  if (key === bodyKey(escapeBody)) return ['main', 'escapement'];
+  return [path.some((index) => bodyKey(index) === key) ? 'main' : 'motion'];
+}
+
+/** 選んだ部品が見えるように、その層を出す。 */
+export function revealing(movement: Movement, layers: Layers, key: PartKey): Layers {
+  const hidden = layersOf(movement, key).filter((layer) => !layers[layer]);
+  return hidden.length === 0 ? layers : { ...layers, ...Object.fromEntries(hidden.map((layer) => [layer, true])) };
+}

@@ -6,6 +6,9 @@ import { describe, expect, it } from 'vitest';
 const ENGINE = fileURLToPath(new URL('../src/engine', import.meta.url));
 const MODEL = fileURLToPath(new URL('../src/ui/model', import.meta.url));
 const SAMPLES = fileURLToPath(new URL('../src/samples', import.meta.url));
+const SHARE = fileURLToPath(new URL('../src/share', import.meta.url));
+const EXPLAIN = fileURLToPath(new URL('../src/explain', import.meta.url));
+const TEXT = fileURLToPath(new URL('../src/text', import.meta.url));
 
 /** エンジンで使わない名前（ENG-01: ブラウザーの API、ENG-02: 実行のたびに変わる値）。 */
 const FORBIDDEN =
@@ -60,6 +63,43 @@ describe('エンジンの境界（ENG-01・ENG-02）', () => {
   });
 });
 
+describe('見本と共有 URL の境界（5.10）', () => {
+  it.each([...filesIn(SAMPLES), ...filesIn(SHARE)])('%s は、エンジンと同じフォルダーのほかを使わない', (file) => {
+    expect(violations(file, readFileSync(file, 'utf8'), [ENGINE, dirname(file)])).toEqual([]);
+  });
+
+  it('ファイルを見つけている', () => {
+    expect([...filesIn(SAMPLES), ...filesIn(SHARE)]).toEqual([join(SAMPLES, 'index.ts'), join(SHARE, 'index.ts')]);
+  });
+});
+
+describe('解説と辞書の境界（5.7・AD-19）', () => {
+  it('解説は文を持たず、エンジンだけを使う', () => {
+    const file = join(EXPLAIN, 'index.ts');
+    expect(filesIn(EXPLAIN)).toEqual([file]);
+    expect(violations(file, readFileSync(file, 'utf8'))).toEqual([]);
+  });
+
+  it.each(filesIn(TEXT))('%s は、解説とエンジンの型のほかを使わない', (file) => {
+    const source = readFileSync(file, 'utf8');
+    expect(violations(file, source, [ENGINE, EXPLAIN, TEXT])).toEqual([]);
+    // エンジンと解説からは、型だけを読み込む
+    const code = stripComments(source);
+    expect([...code.matchAll(/^import (?!type\b).*from '\.\.\/.*$/gm)].map(([line]) => line)).toEqual([]);
+  });
+
+  it('辞書のファイルを見つけている', () => {
+    expect(filesIn(TEXT).map((file) => relative(TEXT, file)).sort()).toEqual(['en.ts', 'format.ts', 'index.ts', 'ja.ts']);
+  });
+});
+
+describe('音の時刻の境界（5.8）', () => {
+  it('鳴らす時刻を求める部分は、エンジンだけを使う', () => {
+    const file = fileURLToPath(new URL('../src/ui/sound/schedule.ts', import.meta.url));
+    expect(violations(file, readFileSync(file, 'utf8'))).toEqual([]);
+  });
+});
+
 describe('画面のモデルの境界（4.7）', () => {
   const files = filesIn(MODEL);
 
@@ -67,8 +107,8 @@ describe('画面のモデルの境界（4.7）', () => {
     expect(files).toContain(join(MODEL, 'player.ts'));
   });
 
-  it.each(files)('%s は、エンジン・見本・同じフォルダーのほかを使わない', (file) => {
-    expect(violations(file, readFileSync(file, 'utf8'), [ENGINE, MODEL, SAMPLES])).toEqual([]);
+  it.each(files)('%s は、画面の部品（React・DOM）を使わない', (file) => {
+    expect(violations(file, readFileSync(file, 'utf8'), [ENGINE, MODEL, SAMPLES, EXPLAIN, TEXT])).toEqual([]);
   });
 
   it('違反を見つけられる', () => {

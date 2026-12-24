@@ -1,4 +1,4 @@
-import type { Body, Escapement, Gear, Movement } from '../../engine';
+import type { Body, Escapement, Gear, Movement, Winding } from '../../engine';
 
 // 図の線を作る（docs/architecture.md 4.7）。DOM を使わない。角度は度で、12 時が 0°、時計回り。
 
@@ -83,26 +83,39 @@ export function extentOf(movement: Movement): number {
 export const radiusOf = ({ parts }: Body): number =>
   Math.max(0, ...parts.map((part) => (part.type === 'gear' ? part.teeth * part.module : part.type === 'escapement_wheel' ? part.diameter : 0))) * (SCALE / 2);
 
+/** 図での軸の位置。決まらなければ null。 */
+export function bodyCenter({ bodies }: Movement, index: number): Point | null {
+  const position = bodies[index]?.position ?? null;
+  return position === null ? null : [position.x * SCALE, position.y * SCALE];
+}
+
 /** 図でのテンプの中心。ガンギ車の位置が決まらなければ null。 */
-export function balanceCenter({ bodies, escapeBody, escapement }: Movement): Point | null {
-  const position = bodies[escapeBody]?.position;
-  if (position === undefined || position === null) return null;
-  const reach = -escapementShape(escapement).balanceY * escapementScale(escapement);
-  return add([position.x * SCALE, position.y * SCALE], polar(reach, escapement.direction));
+export function balanceCenter(movement: Movement): Point | null {
+  const { escapeBody, escapement } = movement;
+  const center = bodyCenter(movement, escapeBody);
+  return center === null ? null : add(center, polar(-escapementShape(escapement).balanceY * escapementScale(escapement), escapement.direction));
 }
 
 /** 名前の文字の大きさ */
 export const LABEL_SIZE = 5;
 
+/** 字の幅の目安（em）。欧文の字は、和文の半分ほど */
+const widthOf = (name: string): number => [...name].reduce((sum, char) => sum + (char < '\u0100' ? 0.56 : 1), 0);
+
 /**
  * 力の道の軸の名前を置く位置（文字の中心）。機構 JSON には書かず、ここで決める（AD-10）。
- * 自分の歯車の上で、ほかの軸・歯車・名前からいちばん離れたところを選ぶ。
+ * 自分の歯車の上で、ほかの軸・歯車・名前からいちばん離れたところを選ぶ。ratchet は、角穴車の中心に書く名前。
  */
-export function labelPlaces(movement: Movement, names: readonly string[]): readonly (Point | null)[] {
+export function labelPlaces(movement: Movement, names: readonly string[], ratchet: string): readonly (Point | null)[] {
   const path = movement.path.map((index) => movement.bodies[index]);
-  const centers = path.map((body): Point | null => (body?.position ? [body.position.x * SCALE, body.position.y * SCALE] : null));
+  const centers = movement.path.map((index) => bodyCenter(movement, index));
   const balance = balanceCenter(movement);
   const placed: { at: Point; width: number }[] = balance === null ? [] : [{ at: balance, width: 4 * LABEL_SIZE }];
+  const barrel = bodyCenter(movement, movement.springBody);
+  if (barrel !== null) {
+    const click = polar(ratchetRadius(movement.winding) * 1.15, movement.winding.direction - movement.winding.sense * 22);
+    placed.push({ at: barrel, width: widthOf(ratchet) * LABEL_SIZE }, { at: add(barrel, click), width: 3 * LABEL_SIZE });
+  }
   // ツメと歯の触れるところも空けておく
   const escape = centers[path.length - 1];
   if (escape) placed.push({ at: add(escape, polar(100 * escapementScale(movement.escapement), movement.escapement.direction)), width: 8 * LABEL_SIZE });
@@ -112,16 +125,18 @@ export function labelPlaces(movement: Movement, names: readonly string[]): reado
   for (const index of order) {
     const [body, center] = [path[index], centers[index]];
     if (body === undefined || center === undefined || center === null) continue;
-    const width = (names[index] ?? '').length * LABEL_SIZE;
+    const width = widthOf(names[index] ?? '') * LABEL_SIZE;
     let best = -Infinity;
     for (let degrees = 0; degrees < 360; degrees += 10) {
-      for (const share of [0.45, 0.6, 0.75]) {
+      for (const share of [0.45, 0.6, 0.75, 0.82]) {
         const at = add(center, polar(radiusOf(body) * share, degrees));
         const gap = ([x, y]: Point, across: number, down: number): number => Math.max(Math.abs(at[0] - x) - across, Math.abs(at[1] - y) - down);
         const toAxles = centers.map((other) => (other === null ? Infinity : gap(other, width / 2 + 6, LABEL_SIZE / 2 + 6)));
         const toLabels = placed.map((other) => gap(other.at, (width + other.width) / 2, LABEL_SIZE));
         const covered = path.filter((other, i) => other !== undefined && i !== index && Math.hypot(at[0] - (centers[i]?.[0] ?? 0), at[1] - (centers[i]?.[1] ?? 0)) < radiusOf(other)).length;
-        const score = Math.min(6, ...toAxles, ...toLabels) - 2.5 * covered;
+        // 角穴車の上には、角穴車の名前だけを書く
+        const onRatchet = barrel !== null && Math.hypot(at[0] - barrel[0], at[1] - barrel[1]) < ratchetRadius(movement.winding) + LABEL_SIZE;
+        const score = Math.min(6, ...toAxles, ...toLabels) - 2.5 * covered - (onRatchet ? 5 : 0);
         if (score <= best) continue;
         best = score;
         places[index] = at;
@@ -131,6 +146,59 @@ export function labelPlaces(movement: Movement, names: readonly string[]): reado
     if (at) placed.push({ at, width });
   }
   return places;
+}
+
+// 巻き上げ。角穴車は香箱の軸に付くので、香箱の中心が原点。
+
+const ratchetRadius = ({ ratchet }: Winding): number => (ratchet.teeth * ratchet.module * SCALE) / 2;
+/** 歯の高さ（歯先の半径に対する比）と、切り立った面の幅（歯の間隔に対する比） */
+const RATCHET_DEPTH = 0.11;
+const RATCHET_STEEP = 0.08;
+/** コハゼの、支点から先までの長さ（歯先の半径に対する比） */
+const CLICK_ARM = 0.8;
+
+/**
+ * 角穴車の輪郭（内側を抜く）。のこぎりの歯で、巻く向きにはコハゼがゆるい斜面を登り、逆には切り立った面が当たる。
+ * 谷の 1 つが 12 時を向く。
+ */
+export function ratchetPath(winding: Winding): string {
+  const { ratchet, sense } = winding;
+  const tip = ratchetRadius(winding);
+  const root = tip * (1 - RATCHET_DEPTH);
+  const pitch = 360 / ratchet.teeth;
+  const points = Array.from({ length: ratchet.teeth }, (_, i) => i * pitch).flatMap((at) => [polar(root, sense * at), polar(tip, sense * (at + RATCHET_STEEP * pitch))]);
+  const hole = tip * 0.3;
+  return `${outline(points)}M0 ${-hole}A${hole} ${hole} 0 1 0 0 ${hole}A${hole} ${hole} 0 1 0 0 ${-hole}Z`;
+}
+
+export interface ClickShape {
+  /** 支点と、支点を原点とした輪郭。歯にかかる先は、角穴車の 12 時の谷にある */
+  readonly pivot: Point;
+  readonly path: string;
+  readonly size: number;
+}
+
+/** コハゼ。先が谷に入り、切り立った面を受け止める。 */
+export function clickShape(winding: Winding): ClickShape {
+  const { sense, ratchet } = winding;
+  const tip = ratchetRadius(winding);
+  const size = tip * 0.15;
+  // 支点は、先が上下する中ほどの高さに置く。こうすると、先はほぼまっすぐ上下し、歯の斜面から離れない
+  const level = 1 - RATCHET_DEPTH / 2;
+  /** 角穴車の中心から見た、巻く向きへの位置と高さ（どちらも歯先の半径に対する比） */
+  const at = (along: number, height: number): Point => [sense * tip * (CLICK_ARM + along), tip * (level - height)];
+  // 先の下側は、歯の斜面より急に立ち上げる。残りは、歯先の外を通す
+  const slant = Math.min(0.09, (0.6 * 2 * Math.PI) / ratchet.teeth);
+  const path = outline([[0, -size], at(-0.14, 1.16), at(0, 1.03), at(0, 1 - RATCHET_DEPTH), at(-slant, 1.04), at(-0.7, 0.9), [0, size]]);
+  return { pivot: [-sense * tip * CLICK_ARM, -tip * level], path, size };
+}
+
+/** コハゼが歯の斜面に押し上げられて傾く角度（度）。wound は、巻いた歯の数で、途中なら整数でない。 */
+export function clickLift(winding: Winding, wound: number): number {
+  const passed = wound - Math.floor(wound);
+  // 斜面を登り切ると、切り立った面に沿って次の谷へ落ちる
+  const climbed = Math.min(passed / (1 - RATCHET_STEEP), (1 - passed) / RATCHET_STEEP);
+  return (-winding.sense * climbed * RATCHET_DEPTH) / CLICK_ARM / DEG;
 }
 
 // 脱進機の模式図。ガンギ車の歯先の半径を 100 とし、ガンギ車が時計回りのときの向きで描く。

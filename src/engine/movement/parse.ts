@@ -60,11 +60,19 @@ const PART_TYPES: Readonly<Record<Part['type'], string | null>> = {
   escapement_wheel: 'ガンギ車',
   pallet_fork: 'アンクル',
   balance: 'テンプ',
+  click: 'コハゼ',
   hand: null,
 };
 const isPartType = (value: unknown): value is Part['type'] => typeof value === 'string' && Object.hasOwn(PART_TYPES, value);
-/** 接続 `escapement` の parts に書く順。 */
-const ESCAPEMENT_PARTS = ['escapement_wheel', 'pallet_fork', 'balance'] as const;
+/** 3 つの部品を決まった順でつなぐ接続。どれも、機構に 1 つだけ要る。 */
+const TRIPLES = {
+  escapement: { label: 'ガンギ車・アンクル・テンプの組', parts: [['escapement_wheel', 'ガンギ車'], ['pallet_fork', 'アンクル'], ['balance', 'テンプ']] },
+  winding: { label: 'ゼンマイ・角穴車・コハゼの組', parts: [['mainspring', 'ゼンマイ'], ['gear', '角穴車'], ['click', 'コハゼ']] },
+} as const;
+type Triple = keyof typeof TRIPLES;
+const isTriple = (value: unknown): value is Triple => typeof value === 'string' && Object.hasOwn(TRIPLES, value);
+/** 軸に留めて一緒に回せない部品 */
+const LOOSE: ReadonlySet<unknown> = new Set<Part['type']>(['pallet_fork', 'balance', 'click']);
 const isHandKind = (value: unknown): value is HandKind =>
   value === 'hour' || value === 'minute' || value === 'second';
 const TIME = /^([01]\d|2[0-3]):([0-5]\d):([0-5]\d)$/;
@@ -186,6 +194,9 @@ export function parseMovement(input: unknown): ParseResult {
         if (inertia === undefined || quality === undefined || amplitude === undefined) return undefined;
         return { id, type: 'balance', inertia, quality, amplitude };
       }
+      case 'click':
+        checkFields(fields, where, ['id', 'type']);
+        return { id, type: 'click' };
       case 'hand': {
         checkFields(fields, where, ['id', 'type', 'kind']);
         const kind = read(fields, where, 'kind', isHandKind, '"hour"・"minute"・"second" のどれか');
@@ -283,8 +294,14 @@ export function parseMovement(input: unknown): ParseResult {
 
   const connections: Connection[] = [];
   const meshed = new Set<string>();
-  let escapements = 0;
-  /** 型の分からない接続があるか。足りない escapement かもしれないので、数の不足を知らせない */
+  const counts: Record<Triple, number> = { escapement: 0, winding: 0 };
+  /** 角穴車として書かれた歯車と、`fixed`・`mesh` でつながれた部品の場所 */
+  const ratchets = new Set<string>();
+  const geared: (readonly [id: string, where: string])[] = [];
+  const noteGeared = (ends: readonly (string | undefined)[], where: string): void => {
+    for (const [end, id] of ends.entries()) if (id !== undefined) geared.push([id, `${where}.parts[${end}]`]);
+  };
+  /** 型の分からない接続があるか。足りない組かもしれないので、数の不足を知らせない */
   let unlinked = connectionList === undefined;
   for (const [index, value] of (connectionList ?? []).entries()) {
     const where = `connections[${index}]`;
@@ -297,9 +314,9 @@ export function parseMovement(input: unknown): ParseResult {
       checkFields(value, where, ['type', 'parts'], ['name']);
       const axis = read(value, where, 'name', isText, '空でない文字列');
       const found = parseEnds(value, where, (count) => count >= 2, '2 つ以上');
+      noteGeared(found, where);
       for (const [end, id] of found.entries()) {
-        const type = id === undefined ? undefined : written.get(id);
-        if (type !== 'pallet_fork' && type !== 'balance') continue;
+        if (id === undefined || !LOOSE.has(written.get(id))) continue;
         report('wrong-part', `${where}.parts[${end}]`, `"${id}" は、軸に留めて一緒に回す部品ではありません。`);
       }
       const ends = found.filter((id) => id !== undefined);
@@ -311,6 +328,7 @@ export function parseMovement(input: unknown): ParseResult {
         ? readNumber(value, where, 'efficiency', EFFICIENCY)
         : 1;
       const ends = parseEnds(value, where, (count) => count === 2, '2 つ');
+      noteGeared(ends, where);
       for (const [end, id] of ends.entries()) {
         const type = id === undefined ? undefined : written.get(id);
         if (type === undefined || type === null || type === 'gear') continue;
@@ -330,28 +348,34 @@ export function parseMovement(input: unknown): ParseResult {
       if (angle !== undefined && efficiency !== undefined) {
         connections.push({ type: 'mesh', parts: [a, b], angle, efficiency });
       }
-    } else if (value.type === 'escapement') {
-      escapements += 1;
+    } else if (isTriple(value.type)) {
+      const { type } = value;
+      counts[type] += 1;
       checkFields(value, where, ['type', 'parts', 'angle']);
       const angle = read(value, where, 'angle', isAngle, '0 以上 360 未満の数');
       const ends = parseEnds(value, where, (count) => count === 3, '3 つ');
-      for (const [end, expected] of ESCAPEMENT_PARTS.entries()) {
+      for (const [end, [expected, label]] of TRIPLES[type].parts.entries()) {
         const id = ends[end];
-        const type = id === undefined ? undefined : written.get(id);
-        if (type === undefined || type === null || type === expected) continue;
-        report('wrong-part', `${where}.parts[${end}]`, `${end + 1} つ目は、${PART_TYPES[expected]}（${expected}）にしてください。`);
+        const found = id === undefined ? undefined : written.get(id);
+        if (found === undefined || found === null || found === expected) continue;
+        report('wrong-part', `${where}.parts[${end}]`, `${end + 1} つ目は、${label}（${expected}）にしてください。`);
       }
       const [first, second, third] = ends;
+      if (type === 'winding' && second !== undefined && written.get(second) === 'gear') ratchets.add(second);
       if (first === undefined || second === undefined || third === undefined || angle === undefined) continue;
-      connections.push({ type: 'escapement', parts: [first, second, third], angle });
+      connections.push({ type, parts: [first, second, third], angle });
     } else {
       unlinked = true;
       if (Object.hasOwn(value, 'type')) report('unknown-type', `${where}.type`, '知らない接続の型です。');
       else report('missing-field', `${where}.type`, '項目がありません。');
     }
   }
-  if (escapements > 1 || (escapements === 0 && !unlinked)) {
-    report('wrong-count', 'connections', 'ガンギ車・アンクル・テンプの組（escapement）は 1 つにしてください。');
+  for (const [id, where] of geared) {
+    if (ratchets.has(id)) report('wrong-part', where, `"${id}" は角穴車なので、輪列の部品とはつなげません。`);
+  }
+  for (const [type, { label }] of Object.entries(TRIPLES)) {
+    const count = counts[type as Triple];
+    if (count > 1 || (count === 0 && !unlinked)) report('wrong-count', 'connections', `${label}（${type}）は 1 つにしてください。`);
   }
 
   if (diagnostics.length > 0 || name === undefined || beatsPerHour === undefined || start === undefined) {

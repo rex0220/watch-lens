@@ -35,23 +35,26 @@ interface SegmentsProps<T> {
   readonly choices: readonly Choice<T>[];
   /** いま当てはまるもの。押して動かすだけの列なら省く */
   readonly current?: T | null;
+  /** 選んで切り替える列か。省くと、current は「いまいる段階」 */
+  readonly toggle?: boolean;
   readonly disabled?: boolean;
   readonly onChoose: (key: T) => void;
 }
 
 /** 区切り線でつないだ、1 列のボタン。 */
-export function Segments<T extends string | number>({ label, choices, current, disabled = false, onChoose }: SegmentsProps<T>) {
+export function Segments<T extends string | number>({ label, choices, current, toggle = false, disabled = false, onChoose }: SegmentsProps<T>) {
   return (
-    <div role="group" aria-label={label} className="flex overflow-hidden rounded border border-line">
+    <div role="group" aria-label={label} className="flex max-w-full flex-wrap overflow-hidden rounded border border-line">
       {choices.map(({ key, label: text, fullName }) => (
         <button
           key={key}
           type="button"
           disabled={disabled}
           aria-label={fullName}
-          aria-current={current === undefined ? undefined : key === current ? 'step' : 'false'}
+          aria-pressed={toggle ? key === current : undefined}
+          aria-current={toggle || current === undefined ? undefined : key === current ? 'step' : 'false'}
           onClick={() => onChoose(key)}
-          className={`border-line px-2.5 py-1 text-sm font-semibold not-first:border-l focus-visible:-outline-offset-2 disabled:cursor-not-allowed disabled:text-faint ${
+          className={`border-line px-2.5 py-1 text-sm font-semibold whitespace-nowrap not-first:border-l focus-visible:-outline-offset-2 disabled:cursor-not-allowed disabled:text-faint ${
             key === current ? 'bg-here/20 text-here underline underline-offset-4' : 'text-muted enabled:hover:bg-raised/60'
           }`}
         >

@@ -1,8 +1,8 @@
 import type { PlayerHandle } from '../hooks/use-player';
-import { fixed } from '../model/format';
-import { SPEEDS, type Speed } from '../model/player';
-import type { Text } from '../model/text';
+import { fixed } from '../../text/format';
+import type { Text } from '../../text';
 import { Button, Segments } from './Button';
+import { SpeedSelect } from './SpeedSelect';
 
 /** まとめて進める長さ（秒） */
 const SKIPS = [60, 3600, 21_600, 86_400] as const;
@@ -10,12 +10,13 @@ const SLIDER = 'min-w-0 w-full accent-accent disabled:cursor-not-allowed disable
 const OUTPUT = 'font-mono text-sm whitespace-nowrap tabular-nums text-ink';
 
 /** 操作: 実行の行、履歴の行、1 ビートの中の行（UI-01・UI-02）。 */
-export function ControlPanel({ player, act, text: { controls: t } }: PlayerHandle & { readonly text: Text }) {
-  const { motion, record, oldest, latest, beat, seconds, progress } = player;
-  const busy = motion === 'run' || motion === 'skip';
+export function ControlPanel({ player, act, sync, text }: PlayerHandle & { readonly text: Text }) {
+  const t = text.controls;
+  const { motion, behind, record, oldest, latest, beat, seconds, progress } = player;
+  const busy = motion === 'run' || motion === 'live' || motion === 'skip';
   const past = record.position < latest;
   const canAdvance = past || beat !== null;
-  const notice = progress !== null ? t.skipping(Math.floor(progress * 100)) : player.windRefused ? t.windRefused : '';
+  const notice = progress !== null ? t.skipping(Math.floor(progress * 100)) : behind ? t.catching : player.windRefused ? t.windRefused : '';
   const milliseconds = (value: number): string => fixed(value * 1000, 2);
 
   return (
@@ -27,28 +28,16 @@ export function ControlPanel({ player, act, text: { controls: t } }: PlayerHandl
         <Button disabled={!busy} onClick={() => act((p) => p.pause())}>
           {t.pause}
         </Button>
-        <Button disabled={record.position === oldest && seconds === 0} onClick={() => act((p) => p.stepBack())}>
+        <Button disabled={behind || (record.position === oldest && seconds === 0)} onClick={() => act((p) => p.stepBack())}>
           {t.stepBack}
         </Button>
         <Button disabled={busy || !canAdvance} onClick={() => act((p) => p.step())}>
           {t.step}
         </Button>
-        <Button onClick={() => act((p) => p.reset())}>{t.reset}</Button>
-
-        <label className="ml-2 flex items-center gap-2 text-sm text-muted">
-          {t.speed}
-          <select
-            value={player.speed}
-            onChange={({ target }) => act((p) => p.setSpeed(Number(target.value) as Speed))}
-            className="rounded border border-line bg-raised px-2 py-1.5 font-mono text-sm text-ink"
-          >
-            {SPEEDS.map((speed) => (
-              <option key={speed} value={speed}>
-                {t.speeds[speed]}
-              </option>
-            ))}
-          </select>
-        </label>
+        <Button disabled={behind} onClick={() => act((p) => p.reset())}>
+          {t.reset}
+        </Button>
+        <SpeedSelect player={player} act={act} text={text} />
         <div className="flex items-center gap-2 text-sm text-muted">
           <span aria-hidden="true">{t.skip}</span>
           <Segments
@@ -58,7 +47,12 @@ export function ControlPanel({ player, act, text: { controls: t } }: PlayerHandl
             onChoose={(amount) => act((p) => p.skip(amount))}
           />
         </div>
-        <Button onClick={() => act((p) => p.wind())}>{t.wind}</Button>
+        <Button disabled={behind} onClick={() => act((p) => p.wind())}>
+          {t.wind}
+        </Button>
+        <Button disabled={behind} onClick={sync}>
+          {t.sync}
+        </Button>
         {past ? <span className="rounded border border-changed px-2 py-1 text-sm font-semibold text-changed">{t.past}</span> : null}
         <span role="status" className="text-sm text-changed">
           {notice}
@@ -76,7 +70,7 @@ export function ControlPanel({ player, act, text: { controls: t } }: PlayerHandl
           min={oldest}
           max={latest}
           value={record.position}
-          disabled={oldest === latest}
+          disabled={behind || oldest === latest}
           aria-valuetext={t.historyText(record.position, oldest, latest)}
           onChange={({ target }) => act((p) => p.seek(Number(target.value)))}
           className={SLIDER}
@@ -85,7 +79,7 @@ export function ControlPanel({ player, act, text: { controls: t } }: PlayerHandl
           <span className={OUTPUT}>{t.historyText(record.position, oldest, latest)}</span>
           <button
             type="button"
-            disabled={!past}
+            disabled={behind || !past}
             onClick={() => act((p) => p.seek(p.latest))}
             className="shrink-0 rounded border border-line px-3 py-0.5 text-sm font-semibold text-ink enabled:hover:bg-raised disabled:cursor-not-allowed disabled:text-faint"
           >
@@ -101,7 +95,7 @@ export function ControlPanel({ player, act, text: { controls: t } }: PlayerHandl
           min={0}
           max={1000}
           value={Math.round(player.share * 1000)}
-          disabled={beat === null}
+          disabled={behind || beat === null}
           aria-valuetext={t.withinText(milliseconds(seconds), milliseconds(beat?.seconds ?? 0))}
           onChange={({ target }) => act((p) => p.moveTo(Number(target.value) / 1000))}
           className={SLIDER}

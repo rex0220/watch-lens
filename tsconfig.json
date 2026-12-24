@@ -14,5 +14,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src/engine"]
+  "include": ["src/engine", "src/samples", "src/share", "src/explain", "src/text"]
 }

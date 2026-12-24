@@ -1,15 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { energyOf, inspect, poseAt, springTorque } from '../src/engine';
-import { aligned, clock, digits, duration, fixed, orLess, power, signed, withUnit } from '../src/ui/model/format';
-import { outsideBodies, partRows } from '../src/ui/model/part-rows';
+import { sampleMovement } from '../src/samples';
+import { TEXTS } from '../src/text';
+import { aligned, clock, digits, duration, fixed, orLess, power, signed, signedWithUnit, withUnit } from '../src/text/format';
+import { partRows } from '../src/ui/model/part-rows';
+import { outsideBodies } from '../src/ui/model/parts';
 import { createPlayer, type Player, shareAt } from '../src/ui/model/player';
-import { SMALL_SECOND } from '../src/ui/model/sample';
-import { describeStage } from '../src/ui/model/stage-text';
-import { ja } from '../src/ui/model/text';
 import { compiled, gear, mesh, sample } from './helpers';
 
-const stage = (player: Player) => describeStage(player, player.beat === null ? null : energyOf(player.movement, player.beat), ja.stage);
-const rows = (player: Player) => partRows(player, inspect(player.movement, player.record.state), ja);
+const SMALL_SECOND = sampleMovement('small-second-1');
+
+const { ja } = TEXTS;
+const rows = (player: Player, text = ja) => partRows(player, inspect(player.movement, player.record.state), text);
 
 describe('数値の書き方', () => {
   it('桁と符号', () => {
@@ -22,6 +24,7 @@ describe('数値の書き方', () => {
     expect([8e-3, 1.8519e-6, 1.409e-7, -8.48e-11, 0, 2, 9.999e-4, 1e-15].map((value) => withUnit(value, 'J'))).toEqual(
       ['8 mJ', '1.85 µJ', '141 nJ', '-84.8 pJ', '0 J', '2 J', '1 mJ', '0.001 pJ'],
     );
+    expect([1.5e-9, -1.5e-9, 0].map((value) => signedWithUnit(value, 'J'))).toEqual(['+1.5 nJ', '−1.5 nJ', '0 J']);
     expect([1.4e-9, 4.06e-14, 0, 12].map(power)).toEqual(['1.4 × 10⁻⁹', '4.1 × 10⁻¹⁴', '0', '1.2 × 10¹']);
   });
 
@@ -38,60 +41,13 @@ describe('数値の書き方', () => {
   });
 
   it('わずかに残っている量を、0 と書かない', () => {
-    expect([orLess(0, 3), orLess(5.8e-6, 3), orLess(0.001, 3), orLess(6.9996, 3)]).toEqual(['0.000', '0.001 未満', '0.001', '7.000']);
+    expect([0, 5.8e-6, 0.001, 6.9996].map((value) => orLess(value, 3, ja.less))).toEqual(['0.000', '0.001 未満', '0.001', '7.000']);
+    expect(orLess(5.8e-6, 3, TEXTS.en.less)).toBe('less than 0.001');
   });
 
   it('時刻と経過時間', () => {
     expect([clock(36_480), clock(86_399.9), clock(86_400 + 61)]).toEqual(['10:08:00', '23:59:59', '00:01:01']);
     expect([duration(0), duration(59.99), duration(151_209.25)]).toEqual(['0:00:00.0', '0:00:59.9', '42:00:09.2']);
-  });
-});
-
-describe('いまの段階の文（ESC-01・UI-05）', () => {
-  it('段階ごとに、そのビートの計算の値で書く。ツメの名前は、1 ビートごとに入れ替わる', () => {
-    const player = createPlayer(SMALL_SECOND);
-    player.setAnimated(false);
-    for (const [holding, catching] of [['入りヅメ', '出ヅメ'], ['出ヅメ', '入りヅメ']]) {
-      const energy = energyOf(SMALL_SECOND, player.beat!);
-      const texts = [0, 1, 2, 3, 4].map((at) => {
-        player.goToStage(at);
-        return stage(player);
-      });
-      expect(texts[0]).toContain(`ガンギ車は${holding}に止められ`);
-      expect(texts[0]).toContain('284.0°');
-      expect(texts[1]).toContain(`${holding}をガンギ車の歯から外します`);
-      expect(texts[1]).toContain(withUnit(energy.unlock, 'J'));
-      expect(texts[2]).toContain(`${holding}の斜面`);
-      expect(texts[2]).toContain(withUnit(energy.impulse, 'J'));
-      expect(texts[3]).toContain(`歯が${holding}を離れました。次の歯が${catching}に当たるまで`);
-      expect(texts[3]).not.toContain('だけが空回り'); // 輪列も一緒に回る
-      expect(texts[4]).toContain(`${catching}が次の歯を受け止め`);
-      player.nextStage();
-    }
-  });
-
-  it('折り返しの角度は、初めの静止では前の、終わりの静止では次の折り返し', () => {
-    const json = sample('small-second');
-    json.parts.find(({ id }: { id: string }) => id === 'balance').amplitude = 200;
-    const player = createPlayer(compiled(json).movement);
-    const next = fixed((Math.abs(player.beat!.next.swing) * 180) / Math.PI, 1);
-    expect(next).not.toBe('200.0');
-    expect(stage(player)).toContain('200.0°');
-    player.goToStage(4);
-    expect(stage(player)).toContain(`${next}°`);
-  });
-
-  it('巻いた直後と、止まったとき', () => {
-    const player = createPlayer(SMALL_SECOND);
-    player.skip(3600);
-    while (player.motion !== 'idle') player.advance(0, () => true);
-    player.wind();
-    expect(stage(player)).toBe(ja.stage.wound);
-    player.moveTo(0.1);
-    expect(stage(player)).toContain('折り返しから戻ってきます');
-    const json = sample('small-second');
-    json.parts.find(({ id }: { id: string }) => id === 'balance').amplitude = 10;
-    expect(stage(createPlayer(compiled(json).movement))).toBe(ja.stage.stopped['unlock-not-reached']);
   });
 });
 
@@ -103,6 +59,9 @@ describe('部品の表（UI-05・MOV-05）', () => {
       return Object.fromEntries(rows(player).map(({ name, state }) => [name, state]));
     });
     expect(Object.keys(states[0]!)).toEqual(['香箱', '二番車', '三番車', '四番車', 'ガンギ車', 'アンクル', 'テンプ', '日の裏車', '筒車']);
+    expect(rows(player, TEXTS.en).map(({ name }) => name)).toEqual(
+      ['Barrel', 'Center wheel', 'Third wheel', 'Fourth wheel', 'Escape wheel', 'Pallet fork', 'Balance', 'Minute wheel', 'Hour wheel'],
+    );
     expect(rows(player).map(({ outside }) => outside)).toEqual([...Array(7).fill(false), true, true]);
     expect(states.map((state) => state['ガンギ車'])).toEqual(['pushing', 'pushing', 'turning', 'turning', 'pushing']);
     expect(states.map((state) => state['筒車'])).toEqual(['still', 'still', 'turning', 'turning', 'still']);
@@ -156,9 +115,12 @@ describe('部品の表（UI-05・MOV-05）', () => {
   });
 
   it('ゼンマイが切れると、どれも止まり、トルクは 0', () => {
-    const player = createPlayer(SMALL_SECOND);
-    player.skip(50 * 3600);
+    // 切れる 100 ビート前から
+    const state = { ...createPlayer(SMALL_SECOND).record.state, beat: 1_209_500 };
+    const player = createPlayer(SMALL_SECOND, { opening: { state, place: { stage: 0, part: 0 } } });
+    player.skip(3600);
     while (player.motion !== 'idle') player.advance(0, () => true);
+    expect(player.record.state.beat).toBe(1_209_600);
     expect(springTorque(SMALL_SECOND, player.record.state)).toBe(0);
     expect(rows(player).map(({ state }) => state)).toEqual(Array(9).fill('still'));
     expect(rows(player)[0]).toMatchObject({ torque: '0 N·m', speed: '0 回転/分' });

@@ -13,8 +13,23 @@ export {
   type MeshLink,
   type Movement,
   type Position,
+  type Winding,
 } from './movement/compile';
-export { initialState, isUnwound, remainingTurns, springTorque, type State, windMainspring } from './state';
-export { type Beat, type BeatEnergy, beatFrom, energyOf, type Phase, type Pose, poseAt, restingPose, type Segment, type StopReason } from './beat';
-export { type BodyReading, type HandReading, inspect, type Reading } from './inspect';
-export { type Cause, createSession, DEFAULT_HISTORY_LIMIT, type HistoryRecord, type Session } from './session';
+export {
+  clockTime,
+  DAY,
+  initialState,
+  isUnwound,
+  MAX_SHARED_BEATS,
+  ratchetAngle,
+  remainingTurns,
+  restoreState,
+  roomTeeth,
+  setHands,
+  springTorque,
+  type State,
+  windMainspring,
+} from './state';
+export { type Beat, type BeatEnergy, beatFrom, energyOf, type Phase, type Place, placeOf, type Pose, poseAt, restingPose, secondsOf, type Segment, type StopReason } from './beat';
+export { type BodyReading, DIAL_SECONDS, type HandReading, inspect, type Reading } from './inspect';
+export { type Cause, createSession, DEFAULT_HISTORY_LIMIT, type HistoryRecord, type Session, type SessionOptions } from './session';

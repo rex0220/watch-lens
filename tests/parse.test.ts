@@ -84,11 +84,11 @@ describe('機構 JSON の検査（MOV-01・MOV-02・MOV-03）', () => {
       expect(broken((json) => (json.parts[0].torqueFull = torque))).toEqual(['out-of-range parts[0].torqueFull']);
     }
     const spare = (count: number) => Array.from({ length: count }, (_, i) => gear(`spare-${i}`, 8));
-    expect(broken((json) => json.parts.push(...spare(181)))).toEqual([]); // 19 個と合わせて 200
-    expect(broken((json) => json.parts.push(...spare(182)))).toEqual(['out-of-range parts']);
+    expect(broken((json) => json.parts.push(...spare(179)))).toEqual([]); // 21 個と合わせて 200
+    expect(broken((json) => json.parts.push(...spare(180)))).toEqual(['out-of-range parts']);
     const more = (count: number) => Array.from({ length: count }, () => fixed('spring', 'barrel'));
-    expect(broken((json) => json.connections.push(...more(386)))).toEqual([]); // 14 個と合わせて 400
-    expect(broken((json) => json.connections.push(...more(387)))).toEqual(['out-of-range connections']);
+    expect(broken((json) => json.connections.push(...more(385)))).toEqual([]); // 15 個と合わせて 400
+    expect(broken((json) => json.connections.push(...more(386)))).toEqual(['out-of-range connections']);
   });
 
   it.each([-1, 360, Number.NaN, '90'])('向き %j は使えない（MOV-10）', (angle) => {
@@ -104,7 +104,7 @@ describe('機構 JSON の検査（MOV-01・MOV-02・MOV-03）', () => {
   });
 
   it('知らない型・項目をエラーにする', () => {
-    expect(broken((json) => json.parts.push({ id: 'x', type: 'cam' }))).toEqual(['unknown-type parts[19].type']);
+    expect(broken((json) => json.parts.push({ id: 'x', type: 'cam' }))).toEqual(['unknown-type parts[21].type']);
     expect(broken((json) => (json.connections[0].type = 'slip'))).toEqual(['unknown-type connections[0].type']);
     expect(broken((json) => (json.parts[1].color = 'red'))).toEqual(['unknown-field parts[1].color']);
     expect(problems(JSON.parse(JSON.stringify(sample('small-second')).replace('{', '{"__proto__":{},')))).toEqual(['unknown-field __proto__']);
@@ -113,7 +113,7 @@ describe('機構 JSON の検査（MOV-01・MOV-02・MOV-03）', () => {
   it('欠けた項目を、二重に知らせない', () => {
     expect(broken((json) => delete json.parts[1].type)).toEqual(['missing-field parts[1].type']);
     expect(broken((json) => (json.parts[1].type = 'cam'))).toEqual(['unknown-type parts[1].type']);
-    expect(broken((json) => json.parts.push({ type: 'gear', teeth: 8, module: 0.1 }))).toEqual(['missing-field parts[19].id']);
+    expect(broken((json) => json.parts.push({ type: 'gear', teeth: 8, module: 0.1 }))).toEqual(['missing-field parts[21].id']);
     expect(broken((json) => delete json.name)).toEqual(['missing-field name']);
     // 型の分からない部品が、足りないゼンマイかもしれないうちは、数の不足を知らせない
     expect(broken((json) => delete json.parts[0].type)).toEqual(['missing-field parts[0].type']);
@@ -160,9 +160,9 @@ describe('機構 JSON の検査（MOV-01・MOV-02・MOV-03）', () => {
   });
 
   it('ID・針の種類・噛み合いの重なり（MOV-10）', () => {
-    expect(broken((json) => json.parts.push(gear('barrel', 8)))).toEqual(['duplicate parts[19].id']);
-    expect(broken((json) => json.parts.push({ id: 'x', type: 'hand', kind: 'hour' }))).toEqual(['duplicate parts[19].kind']);
-    expect(broken((json) => json.connections.push(mesh('center-pinion', 'barrel')))).toEqual(['duplicate connections[14].parts']);
+    expect(broken((json) => json.parts.push(gear('barrel', 8)))).toEqual(['duplicate parts[21].id']);
+    expect(broken((json) => json.parts.push({ id: 'x', type: 'hand', kind: 'hour' }))).toEqual(['duplicate parts[21].kind']);
+    expect(broken((json) => json.connections.push(mesh('center-pinion', 'barrel')))).toEqual(['duplicate connections[15].parts']);
     expect(broken((json) => (json.connections[0].parts = ['barrel', 'barrel']))).toEqual(['duplicate connections[0].parts']);
   });
 
@@ -238,19 +238,38 @@ describe('機構 JSON の検査（MOV-01・MOV-02・MOV-03）', () => {
     expect(link({ angle: 360 })).toEqual([`out-of-range connections[${at}].angle`]);
     expect(link({ efficiency: 1 })).toEqual([`unknown-field connections[${at}].efficiency`]);
     expect(broken((json) => json.connections.push(json.connections[at]))).toEqual(['wrong-count connections']);
-    expect(broken((json) => json.connections.pop())).toEqual(['wrong-count connections']);
+    expect(broken((json) => json.connections.splice(at, 1))).toEqual(['wrong-count connections']);
     // 型の分からない接続が、足りない組かもしれないうちは、数の不足を知らせない
     expect(broken((json) => delete json.connections[at].type)).toEqual([`missing-field connections[${at}].type`]);
     expect(broken((json) => (json.connections[at] = null))).toEqual([`wrong-type connections[${at}]`]);
     // 軸に留めることも、噛み合わせることもできない
     for (const id of ['balance', 'pallet-fork']) expect(broken((json) => json.connections[0].parts.push(id))).toEqual(['wrong-part connections[0].parts[2]']);
-    expect(broken((json) => json.connections.push(mesh('barrel', 'pallet-fork')))).toEqual(['not-a-gear connections[14].parts[1]']);
+    expect(broken((json) => json.connections.push(mesh('barrel', 'pallet-fork')))).toEqual(['not-a-gear connections[15].parts[1]']);
   });
 
-  it('ゼンマイ・ガンギ車・アンクル・テンプは 1 つずつ', () => {
+  it('ゼンマイ・角穴車・コハゼの組（MOV-12・5.2）', () => {
+    const at = 14;
+    const link = (change: object) => broken((json) => Object.assign(json.connections[at], change));
+    expect(link({ parts: ['spring', 'click', 'ratchet-wheel'] })).toEqual([`wrong-part connections[${at}].parts[1]`, `wrong-part connections[${at}].parts[2]`]);
+    expect(link({ parts: ['barrel', 'ratchet-wheel', 'click'] })).toEqual([`wrong-part connections[${at}].parts[0]`]);
+    expect(link({ parts: ['spring', 'ratchet-wheel'] })).toEqual([`out-of-range connections[${at}].parts`]);
+    expect(link({ parts: ['spring', 'escape-wheel', 'click'] })).toEqual([`wrong-part connections[${at}].parts[1]`]);
+    for (const key of ['angle', 'parts']) expect(broken((json) => delete json.connections[at][key])).toEqual([`missing-field connections[${at}].${key}`]);
+    expect(broken((json) => json.connections.push(json.connections[at]))).toEqual(['wrong-count connections']);
+    expect(broken((json) => json.connections.pop())).toEqual(['wrong-count connections']);
+    expect(broken((json) => (json.connections[at] = null))).toEqual([`wrong-type connections[${at}]`]);
+    // 角穴車は、輪列とは別に回る。どちらを先に書いても見つける
+    expect(broken((json) => json.connections[0].parts.push('ratchet-wheel'))).toEqual(['wrong-part connections[0].parts[2]']);
+    expect(broken((json) => json.connections.push(mesh('barrel', 'ratchet-wheel')))).toContain('wrong-part connections[15].parts[1]');
+    expect(link({ parts: ['spring', 'barrel', 'click'] })).toEqual(['wrong-part connections[0].parts[1]', 'wrong-part connections[1].parts[0]']);
+    expect(broken((json) => json.connections[0].parts.push('click'))).toEqual(['wrong-part connections[0].parts[2]']);
+    expect(broken((json) => (json.parts.at(-1).teeth = 48))).toEqual(['unknown-field parts[20].teeth']);
+  });
+
+  it('ゼンマイ・ガンギ車・アンクル・テンプ・コハゼは 1 つずつ', () => {
     const json = machine([gear('a', 60), gear('b', 10)], [fixed('spring', 'a'), mesh('a', 'b'), fixed('b', 'escape')]);
     expect(problems(json)).toEqual([]);
-    expect(problems({ ...json, parts: json.parts.slice(2, 4), connections: [mesh('a', 'b')] })).toEqual([...Array(4).fill('wrong-count parts'), 'wrong-count connections']);
-    for (const at of [0, 1, 4, 5]) expect(problems({ ...json, parts: [...json.parts, { ...json.parts[at], id: 'more' }] })).toEqual(['wrong-count parts']);
+    expect(problems({ ...json, parts: json.parts.slice(2, 4), connections: [mesh('a', 'b')] })).toEqual([...Array(5).fill('wrong-count parts'), ...Array(2).fill('wrong-count connections')]);
+    for (const at of [0, 1, 4, 5, 7]) expect(problems({ ...json, parts: [...json.parts, { ...json.parts[at], id: 'more' }] })).toEqual(['wrong-count parts']);
   });
 });

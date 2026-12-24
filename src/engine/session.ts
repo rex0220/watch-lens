@@ -1,17 +1,17 @@
 import { beatFrom, type StopReason } from './beat';
 import type { Movement } from './movement/compile';
-import { compare, type Ratio, ZERO } from './ratio';
-import { initialState, type State, windMainspring } from './state';
+import { clockTime, initialState, setHands, type State, windMainspring } from './state';
 
-/** その記録ができた理由。wind の turns は、実際に巻けた量。 */
+/** その記録ができた理由。wind の teeth は、実際に巻けた歯の数。hands の clock は、合わせた時刻（0 時からの秒数）。 */
 export type Cause =
   | { readonly type: 'initial' }
   | { readonly type: 'beat' }
-  | { readonly type: 'wind'; readonly turns: Ratio };
+  | { readonly type: 'wind'; readonly teeth: number }
+  | { readonly type: 'hands'; readonly clock: number };
 
 /** 履歴の 1 件。中の値まで凍結してあるので、外へそのまま渡せる。 */
 export interface HistoryRecord {
-  /** 初期状態を 0 とする通し番号。ビート数とは別（AD-08） */
+  /** 始まりの状態を 0 とする通し番号。ビート数とは別（AD-08） */
   readonly position: number;
   readonly cause: Cause;
   readonly state: State;
@@ -33,9 +33,14 @@ export interface Session {
   stepBack(): boolean;
   /** 残っている記録へ移る。範囲の外なら例外 */
   seek(position: number): void;
-  /** ゼンマイを巻く。過去位置なら、後の記録を捨てる。実際に巻けた量を返す（満巻きなら 0 で、何も変えない） */
-  wind(turns: Ratio): Ratio;
-  /** 初期状態だけの履歴に戻す */
+  /** ゼンマイを、角穴車の歯の数で巻く。過去位置なら、後の記録を捨てる。実際に巻けた数を返す（満巻きなら 0 で、何も変えない） */
+  wind(teeth: number): number;
+  /**
+   * 針だけを、初めの時刻から milliseconds だけ進んだところに合わせる。過去位置なら、後の記録を捨てる。
+   * clock は、合わせた時刻（0 時からの秒数）。ビートの途中で合わせたときに渡す。省くと、いまのビートの初めの時刻
+   */
+  setHands(milliseconds: number, clock?: number): void;
+  /** 始まりの状態だけの履歴に戻す */
   reset(): void;
 }
 
@@ -44,13 +49,20 @@ export const DEFAULT_HISTORY_LIMIT = 100_000;
 const INITIAL: Cause = Object.freeze({ type: 'initial' });
 const BEAT: Cause = Object.freeze({ type: 'beat' });
 
-export function createSession(movement: Movement, options: { readonly limit?: number } = {}): Session {
+export interface SessionOptions {
+  /** 残す記録の数 */
+  readonly limit?: number | undefined;
+  /** 始まりの状態。省くと、満巻きで動き始める前。外から来た値は、先に restoreState で検査する */
+  readonly start?: State | undefined;
+}
+
+export function createSession(movement: Movement, options: SessionOptions = {}): Session {
   const limit = options.limit ?? DEFAULT_HISTORY_LIMIT;
   if (!Number.isSafeInteger(limit) || limit < 1) throw new RangeError('履歴の上限は、1 以上の整数にしてください');
 
-  const start = (): HistoryRecord => Object.freeze({ position: 0, cause: INITIAL, state: initialState(movement) });
+  const first: HistoryRecord = Object.freeze({ position: 0, cause: INITIAL, state: Object.freeze({ ...(options.start ?? initialState(movement)) }) });
   // slots の head 番目からが、残っている記録。古い記録を 1 件捨てるたびに配列を詰めると遅いので、まとめて詰める
-  let slots: (HistoryRecord | undefined)[] = [start()];
+  let slots: (HistoryRecord | undefined)[] = [first];
   let head = 0;
   let oldest = 0;
   let position = 0;
@@ -105,13 +117,17 @@ export function createSession(movement: Movement, options: { readonly limit?: nu
     seek(at) {
       position = record(at).position;
     },
-    wind(turns) {
-      const { state, wound } = windMainspring(movement, record(position).state, turns);
-      if (compare(wound, ZERO) > 0) append(Object.freeze({ type: 'wind', turns: wound }), state);
-      return wound;
+    wind(amount) {
+      const { state, teeth } = windMainspring(movement, record(position).state, amount);
+      if (teeth > 0) append(Object.freeze({ type: 'wind', teeth }), state);
+      return teeth;
+    },
+    setHands(milliseconds, clock) {
+      const state = setHands(record(position).state, milliseconds);
+      append(Object.freeze({ type: 'hands', clock: clock ?? clockTime(movement, state) }), state);
     },
     reset() {
-      slots = [start()];
+      slots = [first];
       head = 0;
       oldest = 0;
       position = 0;

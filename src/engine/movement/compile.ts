@@ -2,6 +2,7 @@ import { radians } from '../angle';
 import { absolute, equals, multiply, negate, type Ratio, ratio, ZERO } from '../ratio';
 import type {
   Balance,
+  Click,
   Diagnostic,
   DiagnosticCode,
   EscapementLink,
@@ -14,6 +15,7 @@ import type {
   MovementDefinition,
   PalletFork,
   Part,
+  WindingLink,
 } from './types';
 
 /** 図の上の位置（mm）。x は右、y は下が正。 */
@@ -65,6 +67,20 @@ export interface Escapement {
   readonly omegaD: number;
 }
 
+/** 巻き上げ。角穴車は香箱の軸に付き、輪列とは別に回る（docs/architecture.md 5.2）。 */
+export interface Winding {
+  readonly ratchet: Gear;
+  readonly click: Click;
+  /** 角穴車から見て、コハゼを置く向き（度。12 時が 0°、時計回り） */
+  readonly direction: number;
+  /** 巻くときに角穴車の回る向き。時計回りなら 1、反時計回りなら -1（香箱のほどける向きと同じ） */
+  readonly sense: 1 | -1;
+  /** 満巻きの巻き数を、角穴車の歯の数で表したもの */
+  readonly fullTeeth: number;
+  /** ゼンマイが 1 ビートにほどける量を、角穴車の歯の数で表したもの */
+  readonly teethPerBeat: Ratio;
+}
+
 /** 計算の済んだ機構。中の値まで凍結してある。 */
 export interface Movement {
   readonly name: string;
@@ -76,6 +92,7 @@ export interface Movement {
   readonly path: readonly number[];
   readonly spring: Mainspring;
   readonly springBody: number;
+  readonly winding: Winding;
   readonly escapement: Escapement;
   readonly escapeBody: number;
   /** ゼンマイが 1 ビートにほどける量（回転） */
@@ -134,8 +151,11 @@ export function compileMovement(definition: MovementDefinition): CompileResult {
 
   // 書いた順で結果が変わらないように、並べ替えてから計算する（AD-11）
   const all = [...definition.parts].sort((a, b) => byText(a.id, b.id));
-  // アンクルとテンプは、回り続ける軸ではないので、グラフに入れない
-  const parts = all.filter(({ type }) => type !== 'pallet_fork' && type !== 'balance');
+  const windingLink = definition.connections.find((c): c is WindingLink => c.type === 'winding');
+  const ratchet = all.find((part): part is Gear => part.type === 'gear' && part.id === windingLink?.parts[1]);
+  const click = all.find((part): part is Click => part.type === 'click');
+  // アンクル・テンプ・コハゼは回り続ける軸ではなく、角穴車は輪列とは別に回るので、グラフに入れない
+  const parts = all.filter((part) => part !== ratchet && part.type !== 'pallet_fork' && part.type !== 'balance' && part.type !== 'click');
   const partById = new Map(parts.map((part) => [part.id, part]));
   const fixed = definition.connections.filter((c): c is Fixed => c.type === 'fixed');
   const meshes = definition.connections
@@ -218,8 +238,8 @@ export function compileMovement(definition: MovementDefinition): CompileResult {
   const fork = all.find((part): part is PalletFork => part.type === 'pallet_fork');
   const balance = all.find((part): part is Balance => part.type === 'balance');
   const link = definition.connections.find((c): c is EscapementLink => c.type === 'escapement');
-  if (!spring || !escapeWheel || !fork || !balance || !link) {
-    throw new Error('ゼンマイと脱進機が要ります（parseMovement が確かめる）');
+  if (!spring || !escapeWheel || !fork || !balance || !link || !ratchet || !click || !windingLink) {
+    throw new Error('ゼンマイ・巻き上げ・脱進機が要ります（parseMovement が確かめる）');
   }
   const springBody = bodyOf.get(spring.id) ?? -1;
   const escapeBody = bodyOf.get(escapeWheel.id) ?? -1;
@@ -336,6 +356,8 @@ export function compileMovement(definition: MovementDefinition): CompileResult {
       position: positions.get(index) ?? null,
     }),
   );
+  const springRate = rates.get(springBody) ?? ZERO;
+  const unwindPerBeat = absolute(springRate);
   return {
     ok: true,
     warnings: diagnostics,
@@ -348,9 +370,17 @@ export function compileMovement(definition: MovementDefinition): CompileResult {
       path: [springBody, ...steps.map((step) => step.to)],
       spring,
       springBody,
+      winding: {
+        ratchet,
+        click,
+        direction: windingLink.angle,
+        sense: springRate.num < 0n ? -1 : 1,
+        fullTeeth: spring.turns * ratchet.teeth,
+        teethPerBeat: multiply(unwindPerBeat, ratio(ratchet.teeth)),
+      },
       escapement: solveEscapement(escapeWheel, fork, balance, link.angle, definition.beatsPerHour),
       escapeBody,
-      unwindPerBeat: absolute(rates.get(springBody) ?? ZERO),
+      unwindPerBeat,
     }),
   };
 }

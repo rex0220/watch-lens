@@ -32,6 +32,9 @@ export function withUnit(value: number, unit: string, n = 3): string {
   return `${digits(value / size, n)} ${prefix}${unit}`;
 }
 
+/** 足し引きの結果。正なら +、負なら − を付ける。 */
+export const signedWithUnit = (value: number, unit: string, n = 3): string => `${value > 0 ? '+' : value < 0 ? '−' : ''}${withUnit(Math.abs(value), unit, n)}`;
+
 /** 足し引きする値を、いちばん大きい値に合わせた同じ単位・同じ桁（6 桁）で書く。 */
 export function aligned(values: readonly number[], unit: string): readonly string[] {
   const most = Math.max(...values.map(Math.abs));
@@ -41,10 +44,10 @@ export function aligned(values: readonly number[], unit: string): readonly strin
   return values.map((value) => `${fixed(value / size, decimals)} ${prefix}${unit}`);
 }
 
-/** 小数 n 桁。わずかに残っている量を 0 と書かずに、「0.001 未満」と書く。 */
-export function orLess(value: number, n: number): string {
+/** 小数 n 桁。わずかに残っている量を 0 と書かずに、less で「0.001 未満」のように書く。 */
+export function orLess(value: number, n: number, less: (least: string) => string): string {
   const least = 10 ** -n;
-  return value > 0 && value < least ? `${fixed(least, n)} 未満` : fixed(value, n);
+  return value > 0 && value < least ? less(fixed(least, n)) : fixed(value, n);
 }
 
 const SUPERSCRIPTS = '⁰¹²³⁴⁵⁶⁷⁸⁹';
@@ -61,6 +64,13 @@ export function duration(seconds: number): string {
   const tenths = Math.floor(seconds * 10);
   const two = (value: number): string => String(value).padStart(2, '0');
   return `${Math.floor(tenths / 36_000)}:${two(Math.floor(tenths / 600) % 60)}:${two(Math.floor(tenths / 10) % 60)}.${tenths % 10}`;
+}
+
+/** 時間の長さを、大きさに合った単位で書く。units は、単位を付ける言葉。 */
+export function span(seconds: number, units: Readonly<Record<'seconds' | 'minutes' | 'hours' | 'days', (value: string) => string>>): string {
+  if (seconds < 60) return units.seconds(digits(seconds));
+  if (seconds < 3600) return units.minutes(digits(seconds / 60));
+  return seconds <= 72 * 3600 ? units.hours(digits(seconds / 3600)) : units.days(digits(seconds / 86_400));
 }
 
 /** 0 時からの秒数を、時:分:秒 に直す。1 日を超えたら、次の日の時刻にする。 */

@@ -1,8 +1,8 @@
 import type { BeatEnergy, Reading } from '../../engine';
 import { toNumber } from '../../engine';
-import { aligned, clock, duration, fixed, orLess, power, signed } from '../model/format';
+import { aligned, clock, duration, fixed, orLess, power, signed } from '../../text/format';
 import type { Player } from '../model/player';
-import type { Text } from '../model/text';
+import type { Text } from '../../text';
 import { Panel } from './Panel';
 
 interface MeterProps {
@@ -21,7 +21,7 @@ function Meter({ label, value, note }: MeterProps) {
   );
 }
 
-/** 計測（UI-05）。どれも、いまの記録（ビートの初め）の値。 */
+/** 計測（UI-05）。時刻と経過は、いまのところまで。ほかは、いまの記録（ビートの初め）の値。 */
 export function MetersPanel({ player, reading, text }: { readonly player: Player; readonly reading: Reading; readonly text: Text }) {
   const t = text.meters;
   const { movement } = player;
@@ -30,13 +30,14 @@ export function MetersPanel({ player, reading, text }: { readonly player: Player
       <dl className="m-0 grid grid-cols-[repeat(auto-fit,minmax(min(10.5rem,45%),1fr))] gap-x-4 gap-y-3">
         <Meter
           label={t.time}
-          value={clock(movement.startSeconds + toNumber(reading.shown))}
-          note={t.elapsed(duration(reading.elapsed))}
+          value={clock(player.clock)}
+          note={t.elapsed(duration(reading.elapsed + player.seconds))}
         />
         <Meter label={t.amplitude} value={`${fixed(reading.amplitude, 1)}°`} />
         <Meter label={t.rate} value={reading.dailyRate === null ? t.none : t.rateText(signed(reading.dailyRate, 2))} note={t.rateNote} />
-        <Meter label={t.reserve} value={t.reserveText(orLess(toNumber(reading.remaining), 3), movement.spring.turns)} />
+        <Meter label={t.reserve} value={t.reserveText(orLess(toNumber(reading.remaining), 3, text.less), movement.spring.turns)} />
         <Meter label={t.beats} value={reading.beat.toLocaleString('en-US')} note={t.beatsNote(movement.beatsPerHour.toLocaleString('en-US'))} />
+        {player.ahead === null ? null : <Meter label={t.ahead} value={t.aheadText(signed(player.ahead, 3))} note={t.aheadNote} />}
       </dl>
     </Panel>
   );

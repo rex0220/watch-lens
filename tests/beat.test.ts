@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type Beat, beatFrom, createSession, energyOf, initialState, inspect, type Movement, poseAt, ratio, restingPose, type State, type StopReason, toNumber } from '../src/engine';
+import { type Beat, beatFrom, createSession, energyOf, initialState, inspect, type Movement, placeOf, poseAt, restingPose, secondsOf, type State, type StopReason, toNumber } from '../src/engine';
 import { bodyWith, compiled, fixed, gear, mesh, randomNumbers, sample } from './helpers';
 
 const DEG = Math.PI / 180;
@@ -55,7 +55,7 @@ describe('1 ビートの 4 つの段階（ESC-01）', () => {
       time += seconds;
     }
     expect(beat.seconds).toBeCloseTo(time, 15);
-    expect(beat.next).toMatchObject({ beat: 1, wound: ratio(7), elapsed: beat.seconds });
+    expect(beat.next).toMatchObject({ beat: 1, wound: 336, hands: 0, elapsed: beat.seconds });
   });
 
   it('区間の境目の角度は、振り石がアンクルに触れる角度と、解放の終わりの角度', () => {
@@ -322,6 +322,38 @@ describe('エネルギーの収支（ESC-02・TST-02）', () => {
     }
   });
 
+  it('解放の抵抗がいちばん強く、衝撃がいちばん弱い端でも、合わないぶんは 100 万分の 1 以下', () => {
+    // つり合う角度が数百ラジアンになり、角度を引き算で求めると桁落ちするところ（4.5・付録 B.9 の P2-A1）
+    const found = variant({
+      spring: { torqueFull: 0.1332662623153348, torqueEmpty: 0.1332662623153348 },
+      wheel: { inertia: 1e-18 },
+      fork: { liftAngle: 180, unlockAngle: 1, unlockRatio: 10, drop: 8.999869607615748, efficiency: 0.001 },
+      balance: { amplitude: 270, quality: 427.10821276584625 },
+    });
+    const random = randomNumbers(12);
+    const ratios: number[] = [];
+    const check = (movement: Movement): void => {
+      const beat = beatFrom(movement, initialState(movement));
+      if (typeof beat === 'string') return;
+      const { impulse, residual } = energyOf(movement, beat);
+      if (impulse < (1e-8 * movement.escapement.stiffness * beat.start.swing ** 2) / 2) return; // ESC-02 の例外
+      ratios.push(Math.abs(residual) / impulse);
+    };
+    check(found);
+    expect(ratios).toHaveLength(1);
+    for (let i = 0; i < 4000; i += 1) {
+      const torque = 0.1332662623153348 * (1 + 0.3 * random());
+      check(variant({
+        spring: { torqueFull: torque, torqueEmpty: torque },
+        wheel: { inertia: 1e-18 },
+        fork: { liftAngle: 180, unlockAngle: 1, unlockRatio: 10, drop: 8.99987 - 1e-4 * random(), efficiency: 0.001 },
+        balance: { amplitude: 200 + 70 * random(), quality: 10 ** (6 * random()) },
+      }));
+    }
+    expect(ratios.length).toBeGreaterThan(100);
+    expect(Math.max(...ratios)).toBeLessThan(5e-7);
+  });
+
   it('摩擦は、動きから別に求めている。差し引きで合わせていない', () => {
     for (const quality of [2, 250]) {
       const movement = variant({ balance: { quality } });
@@ -429,7 +461,7 @@ describe('止まる理由（ESC-04・ENG-06）', () => {
     const log = (min: number, max: number) => min * (max / min) ** random();
     const edge = <T>(...values: T[]) => values[Math.floor(random() * values.length)]!;
     const seen = new Map<string, number>();
-    for (let i = 0; i < 4000; i += 1) {
+    for (let i = 0; i < 20_000; i += 1) {
       const liftAngle = edge(2, 52, 180, 2 + 178 * random());
       const unlockAngle = edge(1, liftAngle - 1, 1 + (liftAngle - 2) * random());
       const teeth = edge(1, 15, 20, 1000);
@@ -449,9 +481,11 @@ describe('止まる理由（ESC-04・ENG-06）', () => {
       seen.set(result, (seen.get(result) ?? 0) + 1);
       if (typeof beat === 'string') continue;
       const { impulse, unlock, friction, residual, change } = energyOf(movement, beat);
-      // 衝撃の仕事が出入りするエネルギーの 100 万分の 1 より小さいと、小数の丸めに埋もれる（4.5）
-      const scale = Math.max(impulse, 1e-6 * (unlock + friction + Math.abs(change) + stiffness * beat.start.swing ** 2));
-      expect(Math.abs(residual) / scale).toBeLessThan(1e-6);
+      // 衝撃の仕事が、折り返しのエネルギーの 1 億分の 1 より小さいビートは除く（ESC-02 の例外。4.5）
+      const held = (stiffness * beat.start.swing ** 2) / 2;
+      if (impulse >= 1e-8 * held) expect(Math.abs(residual) / impulse).toBeLessThan(1e-6);
+      else seen.set('例外', (seen.get('例外') ?? 0) + 1);
+      expect(Math.abs(residual) / (held + impulse + unlock + friction + Math.abs(change))).toBeLessThan(1e-13);
       for (const [at, { from }] of beat.segments.entries()) {
         const { progress, balance, bodies } = poseAt(movement, beat, from);
         expect(progress).toBeCloseTo([0, 0, 0, 1 - movement.escapement.fork.drop / (180 / teeth), 1][at]!, 6);
@@ -459,6 +493,7 @@ describe('止まる理由（ESC-04・ENG-06）', () => {
       }
     }
     for (const result of ['ok', 'unlock-not-reached', 'unlock-blocked', 'impulse-incomplete', 'out-of-model']) expect([result, (seen.get(result) ?? 0) > 100]).toEqual([result, true]);
+    expect(seen.get('例外')).toBeGreaterThan(10);
   });
 
   it('トルクがヒゲゼンマイよりけた違いに強いときの理由は、計算をやめる境目の前後で変わらない', () => {
@@ -489,6 +524,31 @@ describe('止まる理由（ESC-04・ENG-06）', () => {
   });
 });
 
+describe('ビートの中の位置を、段階と割合で表す（5.3・5.9）', () => {
+  it('どの段階の、どの割合に直しても、段階は変わらない', () => {
+    const random = randomNumbers(21);
+    for (const movement of [small, steady(18_000, 90), steady(36_000, 320)]) {
+      for (const state of [initialState(movement), run(movement, 7)]) {
+        const beat = beatOf(movement, state);
+        for (let stage = 0; stage < 5; stage += 1) {
+          const { from, seconds } = beat.segments[stage]!;
+          for (const part of [0, 2 ** -53, 0.3512, random(), random(), 1 - 2 ** -53]) {
+            const time = secondsOf(beat, { stage, part });
+            expect(time).toBeCloseTo(from + seconds * part, 15);
+            const place = placeOf(beat, time);
+            expect([stage, part, place.stage, place.part]).toEqual([stage, part, stage, expect.closeTo(part, 6)]);
+          }
+          expect(placeOf(beat, from)).toEqual({ stage, part: 0 });
+        }
+        expect(placeOf(beat, beat.seconds)).toEqual({ stage: 4, part: 1 });
+        expect(secondsOf(beat, { stage: 4, part: 1 })).toBe(beat.seconds);
+        expect(secondsOf(beat, { stage: 1, part: 1 })).toBeLessThan(beat.segments[2]!.from);
+      }
+    }
+    expect(() => secondsOf(beatOf(small), { stage: 5, part: 0 })).toThrow(RangeError);
+  });
+});
+
 describe('履歴との組み合わせ（STP-02・AD-12）', () => {
   it('同じ状態から求め直した 1 ビートは、いつも同じ', () => {
     const session = createSession(small);
@@ -496,9 +556,8 @@ describe('履歴との組み合わせ（STP-02・AD-12）', () => {
     const last = session.current.state;
     session.stepBack();
     expect(beatOf(small, session.current.state).next).toEqual(last);
-    session.stepBack();
-    session.wind(ratio(1, 1000));
-    expect(session.current.state.swing).toBe(session.record(48).state.swing); // 巻いても、テンプは動かない
-    expect(session.current.state.elapsed).toBe(session.record(48).state.elapsed);
+    // 針を合わせても、輪列とテンプの動きは変わらない（UI-10）
+    session.setHands(1);
+    expect(beatOf(small, session.current.state)).toEqual({ ...beatOf(small, session.record(49).state), start: session.current.state, next: { ...last, hands: 1 } });
   });
 });

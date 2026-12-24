@@ -31,6 +31,14 @@
   --color-balance: #f8f8f2;
   --color-motion: #97a0c8; /* 日の裏など、力の通り道の外 */
   --color-jewel: #ff5555; /* ツメと振り石 */
+  --color-winding: #d0d4e8; /* 角穴車とコハゼ */
+
+  /* 文字盤 */
+  --color-dial: #f2eee1;
+  --color-dial-edge: #c9c2ab;
+  --color-dial-ink: #23252f;
+  --color-dial-hand: #1f3470;
+  --color-second-hand: #e0393e;
 
   --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
 }

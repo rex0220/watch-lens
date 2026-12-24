@@ -1,7 +1,8 @@
 import type { Reading } from '../../engine';
-import { outsideBodies, type PartRow, type PartState, partRows } from '../model/part-rows';
+import { type PartRow, type PartState, partRows } from '../model/part-rows';
+import { outsideBodies, type PartKey } from '../model/parts';
 import type { Player } from '../model/player';
-import type { Text } from '../model/text';
+import type { Text } from '../../text';
 import { Panel } from './Panel';
 
 const STATE_CLASS: Readonly<Record<PartState, string>> = {
@@ -11,14 +12,14 @@ const STATE_CLASS: Readonly<Record<PartState, string>> = {
 };
 
 /** 力の通り道の表: 部品ごとの、いまの様子・トルク・角度・速さ（UI-05）。 */
-export function PartsPanel({ player, reading, text }: { readonly player: Player; readonly reading: Reading; readonly text: Text }) {
+export function PartsPanel({ player, reading, selected, text }: { readonly player: Player; readonly reading: Reading; readonly selected: PartKey | null; readonly text: Text }) {
   const t = text.parts;
   const cell = 'py-1 pr-4 text-right font-mono whitespace-nowrap tabular-nums';
   const rows = partRows(player, reading, text);
   const { branch } = outsideBodies(player.movement);
   const row = ({ key, name, state, torque, angle, speed }: PartRow) => (
-    <tr key={key} className="border-t border-line">
-      <th scope="row" className="py-1 pr-4 text-left font-semibold whitespace-nowrap">
+    <tr key={key} aria-current={key === selected ? 'true' : undefined} className={`border-t border-line ${key === selected ? 'bg-here/10' : ''}`}>
+      <th scope="row" className={`py-1 pr-4 text-left font-semibold whitespace-nowrap ${key === selected ? 'text-here underline underline-offset-4' : ''}`}>
         {name}
       </th>
       <td className="py-1 pr-4 whitespace-nowrap">
@@ -53,7 +54,7 @@ export function PartsPanel({ player, reading, text }: { readonly player: Player;
             <tbody>
               <tr className="border-t border-line">
                 <th scope="rowgroup" colSpan={5} className="pt-2.5 pb-1 text-left text-xs font-normal text-muted">
-                  {t.outside(player.movement.bodies[branch]?.name ?? '')}
+                  {t.outside(text.name(player.movement.bodies[branch]?.name ?? ''))}
                 </th>
               </tr>
               {rows.filter(({ outside }) => outside).map(row)}

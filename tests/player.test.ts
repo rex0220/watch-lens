@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { beatFrom, createSession, initialState, type Movement, poseAt, type State } from '../src/engine';
+import { sampleMovement } from '../src/samples';
 import { createPlayer, type Player, secondsAt, shareAt, SPEEDS } from '../src/ui/model/player';
-import { SMALL_SECOND } from '../src/ui/model/sample';
 import { compiled, fixed, gear, machine, mesh, randomNumbers, sample } from './helpers';
+
+const SMALL_SECOND = sampleMovement('small-second-1');
 
 const { movement } = compiled(sample('small-second'));
 /** 45 ビートでゼンマイが切れる機構。 */
@@ -136,7 +138,7 @@ describe('Step と Step Back（STP-01・STP-02・UI-02）', () => {
   });
 
   it('操作の記録は、1 件ずつ、すぐに移る', () => {
-    const player = createPlayer(movement);
+    const player = createPlayer(short);
     player.setAnimated(false);
     for (let i = 0; i < 5; i += 1) player.step();
     player.wind();
@@ -316,18 +318,18 @@ describe('段階ごとの移動（STP-06）', () => {
   it('巻いた記録をまたいでも、段階を飛ばさず、同じ段階に戻らない', () => {
     for (let from = 0; from < 5; from += 1) {
       const player = createPlayer(movement);
-      player.skip(60);
+      player.skip(450); // 1 歯ぶん
       settle(player);
       player.wind();
       player.setAnimated(false);
       player.stepBack();
-      expect(player.record.position).toBe(480);
+      expect(player.record.position).toBe(3600);
       player.goToStage(from);
       player.nextStage();
       const there = [player.record.state.beat, player.stage];
-      expect([from, ...there]).toEqual(from < 4 ? [from, 480, from + 1] : [from, 481, 0]);
+      expect([from, ...there]).toEqual(from < 4 ? [from, 3600, from + 1] : [from, 3601, 0]);
       player.previousStage();
-      expect([player.record.position, player.stage]).toEqual([481, from]);
+      expect([player.record.position, player.stage]).toEqual([3601, from]);
       expect(player.seconds).toBe(player.beat!.segments[from]!.from);
     }
   });
@@ -387,6 +389,332 @@ describe('まとめて進める（UI-02）', () => {
   });
 });
 
+describe('操作の取り消し（STP-02・5.3）', () => {
+  it('どの段階で操作しても、直後の Step Back で、元の位置へ正確に戻る', () => {
+    const player = createPlayer(short);
+    player.setAnimated(false);
+    for (let i = 0; i < 20; i += 1) player.step();
+    const random = randomNumbers(4);
+    for (let stage = 0; stage < 5; stage += 1) {
+      for (const share of [0, random(), random(), 1]) {
+        player.goToStage(stage);
+        const { from, seconds: long } = player.beat!.segments[stage]!;
+        player.moveTo(shareAt(player.beat!, from + long * share));
+        const [record, seconds, pose] = [player.record, player.seconds, player.pose];
+        // 巻く、針を合わせる、もう一度巻く、の後、1 件ずつ取り消す
+        player.wind();
+        const wound = [player.record, player.seconds];
+        player.sync(1000);
+        const hands = [player.record, player.seconds];
+        player.advance(0, always); // 時間のたっていない描画があっても、取り消せる
+        player.wind();
+        expect([player.motion, player.latest]).toEqual(['live', 23]);
+        player.stepBack();
+        expect([player.motion, player.record, player.seconds]).toEqual(['idle', ...hands]);
+        player.stepBack();
+        expect([player.record, player.seconds]).toEqual(wound);
+        player.stepBack();
+        expect(player.record).toBe(record);
+        expect([player.seconds, player.pose, player.latest]).toEqual([seconds, pose, 23]);
+        // 取り消した操作へ、Step で移り直せる。その後の Step Back でも、元の位置へ戻る
+        player.step();
+        expect([player.record.cause.type, player.seconds]).toEqual(['wind', wound[1]]);
+        player.stepBack();
+        expect(at(player)).toEqual([20, seconds]);
+      }
+    }
+  });
+
+  it('操作の後に時計を進めたら、まずビートの初めへ戻り、次に操作を取り消す', () => {
+    const player = createPlayer(short);
+    player.setAnimated(false);
+    for (let i = 0; i < 20; i += 1) player.step();
+    player.moveTo(0.3);
+    player.setSpeed(0.02);
+    player.wind();
+    player.run();
+    player.advance(0.01, always);
+    player.pause();
+    player.stepBack();
+    expect(at(player)).toEqual([21, 0]);
+    player.setAnimated(true); // 操作は、動きを見せずに、すぐ取り消す
+    player.stepBack();
+    expect([player.motion, ...at(player)]).toEqual(['idle', 20, 0]);
+    player.setAnimated(false);
+    player.stepBack();
+    expect(at(player)).toEqual([19, 0]);
+    // 動いている間に操作し、そのまま進んだときも同じ
+    player.moveTo(0.3);
+    player.run();
+    player.advance(0.001, always);
+    player.wind();
+    player.advance(0.001, always);
+    player.pause();
+    const { position } = player.record;
+    player.stepBack();
+    expect([player.record.cause.type, ...at(player)]).toEqual(['wind', position, 0]);
+  });
+});
+
+describe('巻く動き（5.2）', () => {
+  it('巻いた歯の数だけ、0.8 秒かけて回して見せる。時計の時間は進まない', () => {
+    const player = createPlayer(short);
+    player.setAnimated(false);
+    for (let i = 0; i < 20; i += 1) player.step();
+    player.setAnimated(true);
+    player.wind();
+    expect([player.moving, player.motion, player.woundShown]).toEqual([true, 'idle', 90]);
+    const seen: number[] = [];
+    while (player.moving) {
+      player.advance(1 / 60, always);
+      seen.push(player.woundShown);
+    }
+    expect(seen.length / 60).toBeCloseTo(0.8, 1);
+    expect(seen.at(-1)).toBe(99);
+    for (const [i, value] of seen.slice(1).entries()) expect(value).toBeGreaterThan(seen[i]!);
+    expect([...at(player), player.latest]).toEqual([21, 0, 21]);
+    // 回っている途中でまた巻くと、そこから続ける。取り消せば、すぐ元に戻る
+    player.wind();
+    player.advance(0.4, always);
+    const middle = player.woundShown;
+    expect(middle).toBeCloseTo(103.5, 6);
+    player.wind();
+    expect(player.woundShown).toBe(middle);
+    player.stepBack();
+    expect([player.moving, player.woundShown]).toEqual([false, 108]);
+  });
+
+  it('Run の間に巻いても、テンプの動きは止まらない。動きを見せない設定なら、結果だけを出す', () => {
+    const player = createPlayer(short);
+    player.setSpeed(1);
+    player.run();
+    player.advance(3.07, always);
+    player.wind();
+    const { beat } = player.record.state;
+    player.advance(0.4, always);
+    expect(player.record.state.beat).toBe(beat + 2);
+    expect(player.woundShown).toBeCloseTo(94.5, 6);
+    player.pause();
+    expect(player.moving).toBe(true); // 時計を止めても、手の動きは終わりまで見せる
+    player.setAnimated(false);
+    player.advance(1, always);
+    player.wind();
+    expect([player.moving, player.woundShown]).toEqual([false, player.record.state.wound]);
+  });
+});
+
+describe('始まりの状態（5.5・5.9）', () => {
+  it('途中の状態と位置から始められ、Reset でそこへ戻る', () => {
+    const state = direct(movement, 101);
+    for (const place of [{ stage: 0, part: 0 }, { stage: 2, part: 0.3512 }, { stage: 4, part: 1 }]) {
+      const player = createPlayer(movement, { opening: { state, place } });
+      const first = [player.record.state, player.seconds, player.place];
+      expect(first).toEqual([state, expect.any(Number), { stage: place.stage, part: expect.closeTo(place.part, 9) }]);
+      player.setAnimated(false);
+      player.step();
+      expect(player.record.state).toEqual(direct(movement, 102));
+      player.reset();
+      expect([player.record.state, player.seconds, player.place]).toEqual(first);
+      expect(player.latest).toBe(0);
+    }
+  });
+
+  it('まとめて進めた直後だけ、進める前の状態を渡す（5.7）', () => {
+    const player = createPlayer(movement);
+    const before = player.record.state;
+    player.skip(60);
+    expect(player.skippedFrom).toBeNull();
+    player.pause(); // 1 ビートも進んでいない
+    expect(player.skippedFrom).toBeNull();
+    player.sync(0); // 操作の記録を通り過ぎただけのときも、進めたことにならない
+    player.stepBack();
+    player.skip(0.125);
+    player.advance(0, always);
+    player.stepBack();
+    player.reset();
+    player.skip(60);
+    player.advance(1 / 60, () => false);
+    player.pause();
+    expect(player.skippedFrom).toBe(before);
+    for (const act of [() => player.pause(), () => player.stepBack(), () => player.moveTo(0.5), () => player.sync(0)]) {
+      player.reset();
+      player.skip(60);
+      settle(player);
+      expect(player.skippedFrom).toBe(before);
+      act();
+      expect(player.skippedFrom).toBeNull();
+    }
+  });
+});
+
+describe('実時間（UI-10・5.4）', () => {
+  const DAY = 86_400;
+  /** 時計の時刻と時刻 now（0 時からの秒数）の差。真夜中をまたいでも近いほうで数える */
+  const gap = (player: Player, now: number) => ((player.clock - now + DAY * 1.5) % DAY) - DAY / 2;
+  const synced = (now: number): Player => {
+    const player = createPlayer(movement);
+    player.setAnimated(false);
+    for (let i = 0; i < 7; i += 1) player.step();
+    player.moveTo(0.4);
+    player.sync(now * 1000);
+    return player;
+  };
+
+  it('合わせた直後の差は 0.5 ミリ秒以下で、針のほかは変わらない', () => {
+    for (const now of [0, 0.123, 36_480, 36_479.9996, 43_200, 86_399.999, 12_345.6784]) {
+      const player = createPlayer(movement);
+      player.setAnimated(false);
+      for (let i = 0; i < 7; i += 1) player.step();
+      player.moveTo(0.4);
+      const [{ state }, seconds] = [player.record, player.seconds];
+      player.sync(now * 1000);
+      expect(Math.abs(gap(player, now))).toBeLessThanOrEqual(0.0005 + 1e-9);
+      expect(player.record).toMatchObject({ cause: { type: 'hands', clock: now }, state: { ...state, hands: player.record.state.hands } });
+      expect([player.seconds, player.motion, player.speed, player.ahead]).toEqual([seconds, 'live', 1, 0]);
+    }
+  });
+
+  it('1 時間を、1 回で・細かく・中断しながら、のどれで進めても、同じところに着く。差は日差どおり', () => {
+    const now = 86_000; // 途中で午前 0 時をまたぐ
+    const whole = synced(now);
+    whole.advance(3600, always);
+    const fine = synced(now);
+    for (let i = 0; i < 36_000; i += 1) fine.advance(0.1, always);
+    const random = randomNumbers(9);
+    const broken = synced(now);
+    let left = 3600;
+    while (left > 0) {
+      const given = Math.min(left, random() * 700);
+      left -= given;
+      broken.advance(given, () => false);
+      expect(broken.behind).toBe(true);
+      while (broken.behind) broken.advance(0, () => random() < 0.9);
+    }
+    for (const player of [fine, broken]) {
+      expect(player.record.state).toEqual(whole.record.state);
+      expect(Math.abs(player.seconds - whole.seconds)).toBeLessThan(1e-9);
+      expect(player.ahead).toBeCloseTo(whole.ahead!, 8);
+    }
+    // 日差 -4.5 秒/日の時計は、1 時間に 0.19 秒ほど遅れる。時刻どうしを引いた差とも合う
+    expect(whole.ahead).toBeCloseTo(-0.19, 2);
+    expect(gap(whole, (now + 3600) % DAY)).toBeCloseTo(whole.ahead!, 3);
+    const start = synced(now);
+    const real = whole.record.state.elapsed + whole.seconds - start.record.state.elapsed - start.seconds;
+    expect(real).toBeCloseTo(3600, 7);
+  });
+
+  it('ビートの境目ちょうどに着くときは、分け方で境目の前後に分かれることがある。時間の差は 1e-9 秒以内', () => {
+    const at = (parts: number): Player => {
+      const player = createPlayer(movement);
+      player.moveTo(0.5812176356685159);
+      player.sync(0);
+      for (let i = 0; i < parts; i += 1) player.advance(3600 / parts, always);
+      return player;
+    };
+    const [whole, fine] = [at(1), at(36_000)];
+    const passed = ({ record, seconds }: Player) => record.state.elapsed + seconds;
+    expect(Math.abs(whole.record.state.beat - fine.record.state.beat)).toBeLessThanOrEqual(1);
+    expect(Math.abs(passed(whole) - passed(fine))).toBeLessThan(1e-9);
+    expect(Math.abs(whole.ahead! - fine.ahead!)).toBeLessThan(1e-7);
+  });
+
+  it('計算を区切るちょうどのビートで切れても、すぐに止まり、巻ける', () => {
+    const state = { ...createPlayer(movement).record.state, beat: 1_209_600 - 64, elapsed: 151_192 };
+    const player = createPlayer(movement, { opening: { state, place: { stage: 0, part: 0 } } });
+    player.sync(0);
+    player.advance(10, () => false);
+    expect([player.stopped, player.behind, player.motion]).toEqual(['mainspring-empty', false, 'idle']);
+    player.wind();
+    expect(player.record.cause.type).toBe('wind');
+  });
+
+  it('追い付いている間は Pause だけを受け付け、残りの時間は捨てる', () => {
+    const player = synced(0);
+    player.advance(8 * 3600, () => false);
+    const { latest } = player;
+    expect([player.behind, player.motion]).toEqual([true, 'live']);
+    expect(player.ahead).toBeGreaterThan(-0.001); // まだ進めていない時間は、時計の遅れに数えない
+    const before = [player.record, player.seconds, player.speed];
+    const acts: (() => void)[] = [
+      player.run, player.step, player.stepBack, player.reset, player.wind, player.nextStage, player.previousStage,
+      () => player.seek(0), () => player.moveTo(0.9), () => player.goToStage(1), () => player.setSpeed(0.1), () => player.skip(60), () => player.sync(5),
+    ];
+    for (const act of acts) act();
+    expect([player.record, player.seconds, player.speed, player.latest, player.motion]).toEqual([...before, latest, 'live']);
+    player.pause();
+    expect([player.behind, player.motion, player.ahead]).toEqual([false, 'idle', null]);
+    player.advance(1, always);
+    expect([player.record, player.seconds]).toEqual(before.slice(0, 2));
+    // 捨てた時間は、次に動かしても戻らない
+    player.setSpeed(1);
+    player.run();
+    player.advance(0.5, always);
+    expect(player.record.state.beat - (before[0] as Player['record']).state.beat).toBeLessThanOrEqual(5);
+  });
+
+  it('戻った直後に巻いても、先に時間を進め切っていれば、巻く前の時間は巻く前のトルクで進む', () => {
+    const player = synced(0);
+    player.advance(3600, always);
+    const { beat } = player.record.state;
+    player.wind();
+    expect([player.motion, player.record.cause.type, player.record.state.beat]).toEqual(['live', 'wind', beat]);
+    expect(player.ahead).toBeCloseTo(-0.19, 2);
+    player.advance(10, always);
+    expect(player.motion).toBe('live');
+  });
+
+  it('ゼンマイが切れたら、残りの時間を捨てて止まる。初めから切れていれば、針だけを合わせる', () => {
+    const player = createPlayer(short);
+    player.sync(0);
+    player.advance(1e6, always);
+    expect([player.motion, player.stopped, player.behind, player.ahead, player.record.state.beat]).toEqual(['idle', 'mainspring-empty', false, null, 45]);
+    player.advance(5, always);
+    const { latest } = player;
+    player.sync(1_234_567);
+    expect([player.motion, player.latest, player.record.cause.type]).toEqual(['idle', latest + 1, 'hands']);
+    expect(gap(player, 1234.567)).toBeCloseTo(0, 6);
+    // 巻いても、勝手には動き出さず、捨てた時間も戻らない
+    player.wind();
+    player.advance(5, always);
+    expect([player.motion, player.record.state.beat]).toEqual(['idle', 45]);
+  });
+
+  it('時計を戻された（0 秒たった）ときも動き続ける。速さを変えると、実時間から離れる。巻いても離れない', () => {
+    const player = synced(100);
+    player.advance(0, always);
+    expect([player.motion, player.behind]).toEqual(['live', false]);
+    player.wind();
+    player.setSpeed(1);
+    expect(player.motion).toBe('live');
+    player.setSpeed(0.1);
+    expect([player.motion, player.ahead]).toEqual(['run', null]);
+    for (const act of [() => player.pause(), () => player.step(), () => player.stepBack(), () => player.skip(60), () => player.seek(3), () => player.moveTo(0.2), () => player.run()]) {
+      player.sync(0);
+      player.advance(1, always);
+      expect(player.motion).toBe('live');
+      act();
+      expect([player.motion === 'live', player.ahead]).toEqual([false, null]);
+    }
+  });
+
+  it('満巻きの知らせは、合わせると消える', () => {
+    const player = createPlayer(movement);
+    player.wind();
+    expect(player.windRefused).toBe(true);
+    player.sync(0);
+    expect(player.windRefused).toBe(false);
+  });
+
+  it('過去の位置で合わせると、それより後の記録を捨てる（STP-04）', () => {
+    const player = createPlayer(movement);
+    player.setAnimated(false);
+    for (let i = 0; i < 20; i += 1) player.step();
+    player.seek(5);
+    player.sync(0);
+    expect([player.record.position, player.latest]).toEqual([6, 6]);
+  });
+});
+
 describe('履歴のスライダー（STP-03・STP-05）', () => {
   it('古い記録が消えて、表示の範囲が遅れていても、残っている端へ移る', () => {
     const player = createPlayer(short, { limit: 10 });
@@ -412,13 +740,30 @@ describe('でたらめな操作', () => {
       () => player.setSpeed(SPEEDS[pick(3)]!),
       () => player.skip(pick(12)),
       () => player.setAnimated(random() < 0.7),
+      () => player.sync(random() * 86_400_000),
+      player.wind,
     ];
     let stops = 0;
+    let undone = 0;
     for (let i = 0; i < 20_000; i += 1) {
       if (random() < 0.4) acts[pick(acts.length)]!();
       else player.advance(random() * 0.3, () => random() < 0.5);
       if (random() < 0.002) player.reset();
+      if (!player.behind && random() < 0.1) {
+        // 操作は、直後の Step Back で、いつでも元に戻る
+        const before = [player.record, player.seconds];
+        if (random() < 0.5) player.wind();
+        else player.sync(random() * 86_400_000);
+        if (!player.windRefused) {
+          if (random() < 0.3) player.advance(0, always);
+          player.stepBack();
+          expect([player.record, player.seconds]).toEqual(before);
+          undone += 1;
+        }
+      }
       const { record, beat, seconds, share, pose, stopped } = player;
+      expect(player.clock >= 0 && player.clock < 86_400 && Number.isFinite(player.ahead ?? 0)).toBe(true);
+      expect(player.woundShown >= 90 && player.woundShown <= record.state.wound).toBe(true);
       const found = beatFrom(short, record.state);
       expect(typeof found === 'string' ? [stopped, beat] : [beat, stopped]).toEqual([found, null]);
       if (stopped !== null) stops += 1;
@@ -427,6 +772,8 @@ describe('でたらめな操作', () => {
       expect(record.position >= player.oldest && record.position <= player.latest).toBe(true);
     }
     expect(stops).toBeGreaterThan(100);
+    expect(undone).toBeGreaterThan(500);
+    player.pause();
     settle(player);
     player.reset();
     expect([player.record.state, player.latest, player.seconds]).toEqual([initialState(short), 0, 0]);

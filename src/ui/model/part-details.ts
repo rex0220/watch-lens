@@ -1,0 +1,142 @@
+import { type Beat, type Movement, poseAt, type Ratio, ratio, type Reading, toNumber } from '../../engine';
+import type { Text } from '../../text';
+import { digits, fixed, orLess, span, withUnit } from '../../text/format';
+import { bodyOf, gearsOf, type PartKey, partName } from './parts';
+import type { Player } from './player';
+
+// 選んだ部品の値（UI-08、docs/architecture.md 5.6）。機構の値と、計算の結果から作る。
+
+export interface Fact {
+  readonly label: string;
+  readonly value: string;
+}
+
+/** 歯車 1 つと、噛み合う相手 1 つ。相手が無ければ partner は null */
+export interface GearFact {
+  readonly key: string;
+  readonly teeth: string;
+  readonly module: string;
+  readonly diameter: string;
+  readonly partner: { readonly name: string; readonly ratio: string; readonly distance: string } | null;
+}
+
+export interface PartDetails {
+  readonly name: string;
+  readonly facts: readonly Fact[];
+  readonly gears: readonly GearFact[];
+  readonly note: string | null;
+}
+
+const NONE = '—';
+/** テンプのいちばん速いところを探すときの、1 ビートの分け方。分けた間での見落としは、10 万分の 4 ほど */
+const SAMPLES = 200;
+
+/** 1 ビートの中の、テンプのいちばん速いときの速さ（度/秒）。 */
+export const fastest = (movement: Movement, beat: Beat): number =>
+  Math.max(...Array.from({ length: SAMPLES + 1 }, (_, i) => Math.abs(poseAt(movement, beat, (beat.seconds * i) / SAMPLES).balanceVelocity)));
+
+/** ゼンマイが turns だけほどけるのにかかる時間（秒）。公称の振動数で数える */
+const runningSeconds = ({ unwindPerBeat, beatsPerHour }: Movement, turns: number): number => (turns / toNumber(unwindPerBeat)) * (3600 / beatsPerHour);
+
+/** 歯の数の比（80 と 10 なら 8 : 1）。 */
+function ratioText(teeth: number, partner: number): string {
+  const { num, den }: Ratio = ratio(teeth, partner);
+  return `${num} : ${den}`;
+}
+
+function gearFacts(movement: Movement, key: PartKey, text: Text): readonly GearFact[] {
+  const t = text.part;
+  const base = ({ id, teeth, module }: { readonly id: string; readonly teeth: number; readonly module: number }) => ({
+    key: id,
+    teeth: t.teeth(teeth),
+    module: `${digits(module)} mm`,
+    diameter: `${digits(teeth * module)} mm`,
+  });
+  if (key === 'ratchet') return [{ ...base(movement.winding.ratchet), partner: null }];
+  const body = bodyOf(movement, key);
+  if (body === null) return [];
+  return gearsOf(body).flatMap((gear): readonly GearFact[] => {
+    const links = movement.meshes.flatMap(({ gears, bodies: ends, distance }) => {
+      const side = gears.findIndex(({ id }) => id === gear.id);
+      const [other, end] = [gears[1 - side], ends[1 - side]];
+      if (side < 0 || other === undefined || end === undefined) return [];
+      const name = t.partner(text.name(movement.bodies[end]?.name ?? ''), other.teeth);
+      return [{ ...base(gear), key: `${gear.id}/${other.id}`, partner: { name, ratio: ratioText(gear.teeth, other.teeth), distance: `${digits(distance)} mm` } }];
+    });
+    return links.length > 0 ? links : [{ ...base(gear), partner: null }];
+  });
+}
+
+/** 選んだ部品の値を並べる。reading は、いまの記録のもの。 */
+export function partDetails({ movement, beat }: Player, reading: Reading, key: PartKey, text: Text): PartDetails {
+  const t = text.part;
+  const { escapement, winding, spring, beatsPerHour } = movement;
+  const degrees = (value: number): string => `${digits(value)}°`;
+  const torque = (value: number | null): string => (value === null ? NONE : withUnit(value, 'N·m'));
+  const time = (seconds: number): string => span(seconds, text.span);
+  const facts = (list: Readonly<Partial<Record<keyof Text['part']['labels'], string>>>): readonly Fact[] =>
+    Object.entries(list).map(([label, value]) => ({ label: t.labels[label as keyof typeof t.labels], value }));
+  const result = (list: readonly Fact[], note: string | null = null): PartDetails => ({ name: partName(movement, key, text), facts: list, gears: gearFacts(movement, key, text), note });
+
+  switch (key) {
+    case 'ratchet':
+      return result(
+        facts({
+          winding: t.direction(winding.sense > 0),
+          tooth: time(runningSeconds(movement, 1 / winding.ratchet.teeth)),
+          torque: torque(reading.springTorque),
+        }),
+        t.notes.ratchet,
+      );
+    case 'click':
+      return result(facts({ stops: t.direction(winding.sense < 0) }), t.notes.click);
+    case 'fork': {
+      const { travel, unlockAngle, liftAngle, efficiency } = escapement.fork;
+      return result(
+        facts({ travel: degrees(travel), unlock: degrees(unlockAngle), impulse: degrees(liftAngle - unlockAngle), efficiency: `${digits(efficiency * 100)}%` }),
+        t.notes.fork,
+      );
+    }
+    case 'balance':
+      return result(
+        facts({
+          frequency: t.frequency(beatsPerHour.toLocaleString('en-US'), digits(beatsPerHour / 7200)),
+          amplitude: `${fixed(reading.amplitude, 1)}°`,
+          fastest: beat === null ? NONE : text.parts.perSecond(digits(fastest(movement, beat))),
+          inertia: `${digits(escapement.balance.inertia * 1e10)} mg·cm²`,
+          quality: digits(escapement.balance.quality),
+          stiffness: withUnit(escapement.stiffness, 'N·m/rad'),
+        }),
+        t.notes.balance,
+      );
+  }
+  const body = bodyOf(movement, key);
+  if (body === null) throw new RangeError('部品がありません');
+  const { index, rate, parts } = body;
+  const perBeat = Math.abs(toNumber(rate));
+  const now = reading.bodies[index];
+  const hands = parts.flatMap((part) => (part.type === 'hand' ? [t.hands[part.kind]] : []));
+  const remaining = toNumber(reading.remaining);
+  return result(
+    facts({
+      ...(perBeat === 0 ? {} : { turn: t.turn(time(3600 / beatsPerHour / perBeat), t.direction(rate.num > 0n)) }),
+      speed: text.parts.perMinute(digits((now?.turnsPerSecond ?? 0) * 60)),
+      torque: torque(now?.torque ?? null),
+      ...(hands.length === 0 ? {} : { hands: hands.join(t.and) }),
+      ...(index !== movement.springBody
+        ? {}
+        : {
+            full: t.reserve(digits(spring.turns), time(runningSeconds(movement, spring.turns))),
+            left: t.reserve(orLess(remaining, 3, text.less), time(runningSeconds(movement, remaining))),
+          }),
+      ...(index !== movement.escapeBody
+        ? {}
+        : {
+            wheel: t.wheel(escapement.wheel.teeth, `${digits(escapement.wheel.diameter)} mm`),
+            perBeat: degrees(perBeat * 360),
+            drop: degrees(escapement.fork.drop),
+          }),
+    }),
+    now?.torque === null ? t.notes.outside : null,
+  );
+}

@@ -53,6 +53,12 @@ export interface Balance {
   readonly amplitude: number;
 }
 
+/** コハゼ。角穴車の歯にかかり、ゼンマイが香箱の軸を逆に回してほどけるのを止める。 */
+export interface Click {
+  readonly id: string;
+  readonly type: 'click';
+}
+
 export type HandKind = 'hour' | 'minute' | 'second';
 
 export interface Hand {
@@ -61,7 +67,7 @@ export interface Hand {
   readonly kind: HandKind;
 }
 
-export type Part = Mainspring | Gear | EscapeWheel | PalletFork | Balance | Hand;
+export type Part = Mainspring | Gear | EscapeWheel | PalletFork | Balance | Click | Hand;
 
 /** 同軸の固定。つながった部品は一緒に回る。 */
 export interface Fixed {
@@ -86,7 +92,14 @@ export interface EscapementLink {
   readonly angle: number;
 }
 
-export type Connection = Fixed | Mesh | EscapementLink;
+/** ゼンマイ・角穴車・コハゼの組（この順）。angle は、角穴車から見て、コハゼを置く向き。 */
+export interface WindingLink {
+  readonly type: 'winding';
+  readonly parts: readonly [string, string, string];
+  readonly angle: number;
+}
+
+export type Connection = Fixed | Mesh | EscapementLink | WindingLink;
 
 /** 形の検査を通った機構。 */
 export interface MovementDefinition {

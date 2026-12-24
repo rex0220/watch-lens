@@ -43,7 +43,7 @@ export interface Reading {
 }
 
 /** 針が 1 周する秒数 */
-const DIAL_SECONDS: Record<HandKind, number> = { hour: 43_200, minute: 3_600, second: 60 };
+export const DIAL_SECONDS: Readonly<Record<HandKind, number>> = { hour: 43_200, minute: 3_600, second: 60 };
 
 /** 状態から、画面と解説に出す値を求める。 */
 export function inspect(movement: Movement, state: State): Reading {
@@ -64,7 +64,7 @@ export function inspect(movement: Movement, state: State): Reading {
   const hands = movement.bodies.flatMap((body) =>
     body.parts.flatMap((part): HandReading[] => {
       if (part.type !== 'hand') return [];
-      const start = ratio(movement.startSeconds, DIAL_SECONDS[part.kind]);
+      const start = ratio(movement.startSeconds * 1000 + state.hands, DIAL_SECONDS[part.kind] * 1000);
       const angle = fractionOfTurn(add(start, multiply(body.rate, beats))) * 360;
       return [{ kind: part.kind, body: body.index, angle }];
     }),

@@ -1,13 +1,14 @@
-import type { Movement, Reading } from '../../engine';
-import { digits, fixed, withUnit } from './format';
+import type { Reading } from '../../engine';
+import { digits, fixed, withUnit } from '../../text/format';
 import type { Player } from './player';
-import type { Text } from './text';
+import type { Text } from '../../text';
+import { bodyKey, outsideBodies, type PartKey } from './parts';
 
 /** 部品のいまの様子。turning: 動いている、pushing: 力がかかったまま待っている、still: 止まっている */
 export type PartState = 'turning' | 'pushing' | 'still';
 
 export interface PartRow {
-  readonly key: string;
+  readonly key: PartKey;
   readonly name: string;
   /** 力の道の外（日の裏）か */
   readonly outside: boolean;
@@ -18,25 +19,6 @@ export interface PartRow {
 }
 
 const NONE = '—';
-
-/**
- * 力の道から分かれた軸（日の裏）を、力の道から近い順に並べる。branch は、分かれるところの軸。
- * 力の届かない軸は回らず、機構の検査が注意を出すので、ここには並べない。
- */
-export function outsideBodies({ path, meshes }: Movement): { readonly branch: number | null; readonly order: readonly number[] } {
-  const reached = new Set(path);
-  let branch: number | null = null;
-  for (const from of reached) {
-    for (const { bodies: ends } of meshes) {
-      if (!ends.includes(from)) continue;
-      const to = ends[0] === from ? ends[1] : ends[0];
-      if (reached.has(to)) continue;
-      reached.add(to);
-      branch ??= from;
-    }
-  }
-  return { branch, order: [...reached].slice(path.length) };
-}
 
 /** 力の通る順に並べた、部品ごとの値（UI-05）。日の裏は、その後に並べる。reading は、いまの記録のもの。 */
 export function partRows({ movement, beat, stopped, pose, stage }: Player, reading: Reading, t: Text): readonly PartRow[] {
@@ -50,8 +32,8 @@ export function partRows({ movement, beat, stopped, pose, stage }: Player, readi
     const { name = '', rate } = movement.bodies[index] ?? {};
     const { torque = null, turnsPerSecond = 0 } = reading.bodies[index] ?? {};
     return {
-      key: `body-${index}`,
-      name,
+      key: bodyKey(index),
+      name: t.name(name),
       outside: !movement.path.includes(index),
       state: running && rate?.num !== 0n ? 'turning' : torque !== null && torque > 0 ? 'pushing' : 'still',
       torque: torque === null ? NONE : torqueText(torque),

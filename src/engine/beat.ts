@@ -47,17 +47,28 @@ export interface Beat {
   readonly next: State;
 }
 
-/** トルクが一定のまま seconds 秒たったときの、テンプの角度と角速度。 */
-function swingAfter({ stiffness, omega0, gamma, omegaD }: Escapement, from: Swing, torque: number, seconds: number): Swing {
-  const rest = torque / stiffness; // つり合う角度
-  const x = from.angle - rest;
-  const decay = Math.exp(-gamma * seconds);
-  const cos = Math.cos(omegaD * seconds);
-  const sin = Math.sin(omegaD * seconds);
+/** トルクが一定のまま seconds 秒たったときの、進んだ角度（区間の初めからの差）と角速度。 */
+function moveAfter({ stiffness, omega0, gamma, omegaD }: Escapement, from: Swing, torque: number, seconds: number): { readonly moved: number; readonly velocity: number } {
+  const x = from.angle - torque / stiffness; // つり合う角度からの差
+  const half = (omegaD * seconds) / 2;
+  const sinHalf = Math.sin(half);
+  const versine = 2 * sinHalf ** 2; // 1 − cos
+  const sin = 2 * sinHalf * Math.cos(half);
+  const faded = Math.expm1(-gamma * seconds); // e^(−γt) − 1
+  const decay = 1 + faded;
+  // つり合う角度へ近づいた割合: 1 − decay·(cos + (γ/ωD)·sin)。解放の抵抗が強いと、つり合う角度は振り角よりけた違いに大きい。
+  // 角度そのものを求めてから引くと桁落ちするので、進んだ角度を、1 から引かずに求める（4.4・4.5）
+  const pulled = decay * (versine - (gamma / omegaD) * sin) - faded;
   return {
-    angle: rest + decay * (x * cos + ((from.velocity + gamma * x) / omegaD) * sin),
-    velocity: decay * (from.velocity * cos - ((gamma * from.velocity + omega0 ** 2 * x) / omegaD) * sin),
+    moved: ((decay * from.velocity) / omegaD) * sin - x * pulled,
+    velocity: decay * (from.velocity * (1 - versine) - ((gamma * from.velocity + omega0 ** 2 * x) / omegaD) * sin),
   };
+}
+
+/** トルクが一定のまま seconds 秒たったときの、テンプの角度と角速度。 */
+function swingAfter(escapement: Escapement, from: Swing, torque: number, seconds: number): Swing {
+  const { moved, velocity } = moveAfter(escapement, from, torque, seconds);
+  return { angle: from.angle + moved, velocity };
 }
 
 /** トルクが一定のまま進んで、次に折り返すまでの秒数。 */
@@ -67,15 +78,15 @@ function secondsToTurn({ stiffness, omega0, gamma, omegaD }: Escapement, from: S
   return (phase > 0 ? phase : phase + Math.PI) / omegaD; // 折り返しから始めるなら、半周期
 }
 
-/** target の角度に着く時刻を、二分法で求める（AD-13）。turn 秒までに着くことは、確かめてあるものとする。 */
-function secondsTo(escapement: Escapement, from: Swing, torque: number, target: number, direction: number, turn: number): number {
-  if (from.angle === target) return 0;
+/** direction の向きに distance だけ進む時刻を、二分法で求める（AD-13）。turn 秒までに着くことは、確かめてあるものとする。 */
+function secondsTo(escapement: Escapement, from: Swing, torque: number, distance: number, direction: number, turn: number): number {
+  if (distance === 0) return 0;
   let before = 0;
   let after = turn;
   for (;;) {
     const middle = (before + after) / 2;
     if (!(middle > before && middle < after)) return after; // 小数で表せる、いちばん近いところまで縮んだ
-    if (direction * (swingAfter(escapement, from, torque, middle).angle - target) < 0) before = middle;
+    if (direction * moveAfter(escapement, from, torque, middle).moved < distance) before = middle;
     else after = middle;
   }
 }
@@ -114,11 +125,11 @@ export function beatFrom(movement: Movement, state: State): Beat | StopReason {
     const target = -direction * end;
     if (Math.abs(torque) > MAX_REST * escapement.stiffness) return phase === 'unlock' ? failure : 'out-of-model';
     const turn = secondsToTurn(escapement, at, torque);
-    const furthest = swingAfter(escapement, at, torque, turn).angle;
-    if (direction * (target - at.angle) < 0 || direction * (furthest - target) < 0) return failure;
-    const seconds = secondsTo(escapement, at, torque, target, direction, turn);
+    const distance = direction * (target - at.angle);
+    if (distance < 0 || direction * moveAfter(escapement, at, torque, turn).moved < distance) return failure;
+    const seconds = secondsTo(escapement, at, torque, distance, direction, turn);
     add(phase, torque, seconds);
-    at = { angle: target, velocity: swingAfter(escapement, at, torque, seconds).velocity };
+    at = { angle: target, velocity: moveAfter(escapement, at, torque, seconds).velocity };
   }
 
   // 落下と、その後の静止。どちらもテンプは自由に振れるので、折り返しまでを 1 つの式で解く
@@ -133,8 +144,33 @@ export function beatFrom(movement: Movement, state: State): Beat | StopReason {
 
   const beat = state.beat + 1;
   if (!Number.isSafeInteger(beat)) throw new RangeError('数えられるビート数を超えました');
-  const next = Object.freeze({ beat, wound: state.wound, swing, elapsed: state.elapsed + from });
+  const next = Object.freeze({ beat, wound: state.wound, hands: state.hands, swing, elapsed: state.elapsed + from });
   return { start: state, direction, segments, seconds: from, next };
+}
+
+/** ビートの中の位置。段階の番号（0〜4）と、その中の割合（0〜1）。段階の長さが変わっても、同じ場面を指す。 */
+export interface Place {
+  readonly stage: number;
+  readonly part: number;
+}
+
+/** ビートの初めから seconds 秒の位置。区間の境目では、後の区間とする。 */
+export function placeOf({ segments, seconds: whole }: Beat, seconds: number): Place {
+  const stage = Math.max(0, segments.filter(({ from }) => from <= seconds).length - 1);
+  const segment = segments[stage];
+  if (seconds >= whole || segment === undefined) return { stage: segments.length - 1, part: 1 };
+  return { stage, part: Math.min(Math.max((seconds - segment.from) / segment.seconds, 0), 1) };
+}
+
+/** 位置を、ビートの初めからの秒数に直す。段階が変わらないように、丸めで次の段階に入るなら、その手前で止める。 */
+export function secondsOf({ segments, seconds: whole }: Beat, { stage, part }: Place): number {
+  const segment = segments[stage];
+  if (segment === undefined) throw new RangeError('段階がありません');
+  const next = segments[stage + 1];
+  if (next === undefined && part >= 1) return whole;
+  const seconds = segment.from + segment.seconds * part;
+  const end = next?.from ?? whole;
+  return seconds < end ? seconds : end * (1 - 2 ** -53); // end のすぐ下の小数
 }
 
 /** ビートの中の 1 点の姿。図に使うので、角度は度で表す。 */
@@ -241,10 +277,15 @@ function frictionIn(escapement: Escapement, segment: Segment): number {
 }
 
 export function energyOf({ escapement }: Movement, { start, segments, next }: Beat): BeatEnergy {
-  const { fork, stiffness } = escapement;
-  const torqueIn = (phase: Phase): number => Math.abs(segments.find((segment) => segment.phase === phase)?.torque ?? 0);
-  const impulse = torqueIn('impulse') * radians(fork.liftAngle - fork.unlockAngle);
-  const unlock = torqueIn('unlock') * radians(fork.unlockAngle);
+  const { stiffness } = escapement;
+  /** 段階の間に、テンプのもらう仕事: トルク × 進んだ角度 */
+  const workIn = (phase: Phase): number => {
+    const at = segments.findIndex((segment) => segment.phase === phase);
+    const [segment, following] = [segments[at], segments[at + 1]];
+    return segment === undefined || following === undefined ? 0 : segment.torque * (following.angle - segment.angle);
+  };
+  const impulse = workIn('impulse');
+  const unlock = -workIn('unlock');
   const friction = segments.reduce((sum, segment) => sum + frictionIn(escapement, segment), 0);
   const change = 0.5 * stiffness * (next.swing ** 2 - start.swing ** 2);
   return { impulse, unlock, friction, change, residual: impulse - unlock - friction - change };

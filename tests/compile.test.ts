@@ -252,13 +252,13 @@ describe('軸の位置（MOV-06・MOV-11）と名前（MOV-10）', () => {
 
   it('上限いっぱいの輪列でも、値が有限に収まる', () => {
     // 1,000 歯と 1 歯を交互につなぎ、部品を 200 個にする
-    const stages = Array.from({ length: 98 }, (_, i) => i);
+    const stages = Array.from({ length: 97 }, (_, i) => i);
     for (const [first, second] of [[1000, 1], [1, 1000]] as const) {
       const json = machine(
         stages.flatMap((i) => [gear(`p${i}`, second, 1000), gear(`w${i}`, first, 1000)]),
         stages.flatMap((i) => [fixed(`p${i}`, `w${i}`), i === 0 ? fixed('spring', 'p0') : mesh(`w${i - 1}`, `p${i}`)]),
       );
-      json.connections.push(fixed('w97', 'escape'));
+      json.connections.push(fixed('w96', 'escape'));
       const { movement } = compiled(json);
       const reading = inspect(movement, initialState(movement));
       const values = [
@@ -278,6 +278,24 @@ describe('軸の位置（MOV-06・MOV-11）と名前（MOV-10）', () => {
     json.connections.push({ type: 'fixed', name: '別名', parts: ['a', 'x'] });
     json.parts.push(gear('x', 8));
     expect(codes(rejected(json))).toEqual(['two-names a, spring, x']);
+  });
+});
+
+describe('巻き上げ（MOV-12・5.2）', () => {
+  it('角穴車とコハゼは、輪列の軸に入れず、別に持つ', () => {
+    const json = simple();
+    json.connections.at(-1).angle = 123;
+    const { movement, warnings } = compiled(json);
+    expect(warnings).toEqual([]); // 「力の届かない部品」に数えない
+    expect(movement.bodies.flatMap(({ parts }) => parts.map(({ id }) => id)).sort()).toEqual(['a', 'b', 'escape', 'spring']);
+    expect(movement.winding).toEqual({
+      ratchet: { id: 'ratchet', type: 'gear', teeth: 9, module: 0.1 },
+      click: { id: 'click', type: 'click' },
+      direction: 123,
+      sense: -1, // 分針が無いので、ガンギ車が時計回り。香箱はその逆
+      fullTeeth: 90,
+      teethPerBeat: ratio(9, 180),
+    });
   });
 });
 
