@@ -88,41 +88,54 @@ export interface SizeLine extends Box {
   readonly to: Point;
 }
 
+/** 寸法の文字の置き場所の候補: 線の上の位置（始まりが 0、終わりが 1）と、線のどちら側か。前にあるものほどよい */
+const BESIDE = {
+  diameter: [[0.75, 1], [0.75, -1], [0.25, 1], [0.25, -1], [0.5, 1], [0.5, -1]],
+  distance: [[0.62, -1], [0.62, 1], [0.8, -1], [0.8, 1], [0.4, -1], [0.4, 1], [1, -1], [1, 1], [0.2, -1], [0.2, 1]],
+} as const;
+/** 線の脇に置けなければ、行の高さのこの倍だけ、線から離す */
+const AWAY = [0, 1, 2, 3, 4.5];
+
 /** 寸法の線と文字。直径は、縮んで見えない向きに引く。文字は、枠の中で、ほかの寸法と重ならないところに置く。 */
 export function sizeLines({ diameter, distances }: Dimensions, stack: Stack, lens: Lens, gap: number, frame: Frame, size: number): readonly SizeLine[] {
   const placed: SizeLine[] = [];
   const height = size * 1.15;
-  const free = ({ at, width }: Box): boolean =>
-    at[0] - width / 2 > frame.x &&
-    at[0] + width / 2 < frame.x + frame.width &&
-    at[1] - height / 2 > frame.y &&
-    at[1] + height / 2 < frame.y + frame.height &&
-    placed.every((other) => Math.abs(other.at[0] - at[0]) > (other.width + width) / 2 || Math.abs(other.at[1] - at[1]) > height);
-  const put = (line: Omit<SizeLine, keyof Box>, places: readonly (readonly [share: number, off: number])[]): void => {
+  const inside = ({ at, width }: Box): boolean =>
+    at[0] - width / 2 > frame.x && at[0] + width / 2 < frame.x + frame.width && at[1] - height / 2 > frame.y && at[1] + height / 2 < frame.y + frame.height;
+  /** 重なる寸法の数。枠からはみ出すのは、重なるよりはよい */
+  const trouble = (box: Box): number =>
+    placed.filter((other) => Math.abs(other.at[0] - box.at[0]) <= (other.width + box.width) / 2 && Math.abs(other.at[1] - box.at[1]) <= height).length + (inside(box) ? 0 : 0.5);
+  const put = (line: Omit<SizeLine, keyof Box>, places: (typeof BESIDE)[keyof typeof BESIDE]): void => {
     const { from, to, text } = line;
     const length = Math.hypot(to[0] - from[0], to[1] - from[1]) || 1;
     const width = widthOf(text) * size;
     // 線に直角な向きへ、文字の枠が線から離れるまでずらす
     const normal: Point = [-(to[1] - from[1]) / length, (to[0] - from[0]) / length];
     const clear = (Math.abs(normal[0]) * width + Math.abs(normal[1]) * height) / 2 + size * 0.2;
-    const boxes = places.map(([share, off]): Box => ({
-      at: [from[0] + (to[0] - from[0]) * share + normal[0] * off * clear, from[1] + (to[1] - from[1]) * share + normal[1] * off * clear],
-      width,
-      height,
-    }));
-    const box = boxes.find(free) ?? boxes[0];
-    if (box !== undefined) placed.push({ ...line, ...box });
+    let best: Box | null = null;
+    let least = Infinity;
+    for (const away of AWAY) {
+      for (const [share, side] of places) {
+        const off = side * (clear + away * height);
+        const box = { at: [from[0] + (to[0] - from[0]) * share + normal[0] * off, from[1] + (to[1] - from[1]) * share + normal[1] * off], width, height } as const;
+        const found = trouble(box);
+        if (found >= least) continue;
+        [best, least] = [box, found];
+      }
+      if (least === 0) break;
+    }
+    if (best !== null) placed.push({ ...line, ...best });
   };
   const levelOf = (wheel: string): number => (stack.wheels.get(wheel) ?? 0) * gap;
   if (diameter !== null) {
     const { center, radius, text, wheel } = diameter;
     const reach: Point = [radius * lens.level[0], radius * lens.level[1]];
     const [from, to] = [-1, 1].map((sign) => project(lens, [center[0] + sign * reach[0], center[1] + sign * reach[1]], levelOf(wheel)));
-    put({ key: 'diameter', text, from: from ?? center, to: to ?? center }, [[0.75, 1], [0.75, -1], [0.25, 1], [0.25, -1], [0.5, 1], [0.5, -1]]);
+    put({ key: 'diameter', text, from: from ?? center, to: to ?? center }, BESIDE.diameter);
   }
   for (const { wheel, from, to, text } of distances) {
     const z = levelOf(wheel);
-    put({ key: wheel + text, text, from: project(lens, from, z), to: project(lens, to, z) }, [[0.62, -1], [0.62, 1], [0.8, -1], [0.8, 1], [0.4, -1], [0.4, 1]]);
+    put({ key: wheel + text, text, from: project(lens, from, z), to: project(lens, to, z) }, BESIDE.distance);
   }
   return placed;
 }

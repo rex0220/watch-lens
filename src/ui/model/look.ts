@@ -18,6 +18,12 @@ export const STANCES = ['front', 'solid', 'spread'] as const;
 export type Stance = (typeof STANCES)[number];
 /** 「分解」の層は、別に持つ。離すと重ならず、時針につながる道が見えるので、初めは日の裏も出す */
 export const SPREAD_LAYERS: Layers = { ...INITIAL_LAYERS, motion: true };
+export interface LayerSets {
+  readonly usual: Layers;
+  readonly spread: Layers;
+}
+/** いまの見方で使う層は、どちらか */
+export const layerSide = (stance: Stance): keyof LayerSets => (stance === 'spread' ? 'spread' : 'usual');
 
 /** 「眺める」の見え方（UI-11） */
 export const ENJOY_VIEWS = [...VIEWS, 'escapement', 'both'] as const;
@@ -46,8 +52,9 @@ function layersOf({ path, escapeBody }: Movement, key: PartKey): readonly Layer[
   return [path.some((index) => bodyKey(index) === key) ? 'main' : 'motion'];
 }
 
-/** 選んだ部品が見えるように、その層を出す。 */
-export function revealing(movement: Movement, layers: Layers, key: PartKey): Layers {
-  const hidden = layersOf(movement, key).filter((layer) => !layers[layer]);
-  return hidden.length === 0 ? layers : { ...layers, ...Object.fromEntries(hidden.map((layer) => [layer, true])) };
+/** 選んだ部品が見えるように、いま見ている側の、その層を出す。もう片方は変えない。 */
+export function revealing(movement: Movement, sets: LayerSets, stance: Stance, key: PartKey): LayerSets {
+  const side = layerSide(stance);
+  const hidden = layersOf(movement, key).filter((layer) => !sets[side][layer]);
+  return hidden.length === 0 ? sets : { ...sets, [side]: { ...sets[side], ...Object.fromEntries(hidden.map((layer) => [layer, true])) } };
 }

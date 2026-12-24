@@ -13,6 +13,11 @@ const add = ([a, b]: Point, [c, d]: Point): Point => [a + c, b + d];
 const text = ([x, y]: Point): string => `${x.toFixed(2)} ${y.toFixed(2)}`;
 const line = (points: readonly Point[]): string => `M${points.map(text).join('L')}`;
 const outline = (points: readonly Point[]): string => `${line(points)}Z`;
+/** 原点のまわりに回す */
+const spin = ([x, y]: Point, degrees: number): Point => {
+  const [sin, cos] = [Math.sin(degrees * DEG), Math.cos(degrees * DEG)];
+  return [x * cos - y * sin, x * sin + y * cos];
+};
 
 /** 歯車の輪郭（歯形は、台形に見立てたもの）。spokes なら、5 本の腕を残して抜く。 */
 export function gearPath({ teeth, module }: Gear, spokes: boolean): string {
@@ -64,8 +69,9 @@ export function toothPhases({ meshes }: Movement): ReadonlyMap<string, number> {
   return phases;
 }
 
-/** 図の原点から、いちばん遠い歯先（かテンプの縁）までの距離。 */
+/** 図の原点から、いちばん遠い歯先（かテンプの縁、角穴車、コハゼ）までの距離。 */
 export function extentOf(movement: Movement): number {
+  const { springBody, winding } = movement;
   const reaches = movement.bodies.flatMap(({ position, parts }) => {
     if (position === null) return [];
     const far = Math.hypot(position.x, position.y) * SCALE;
@@ -76,6 +82,15 @@ export function extentOf(movement: Movement): number {
   });
   const balance = balanceCenter(movement);
   if (balance !== null) reaches.push(Math.hypot(...balance) + BALANCE_RADIUS * escapementScale(movement.escapement));
+  const barrel = bodyCenter(movement, springBody);
+  if (barrel !== null) {
+    reaches.push(Math.hypot(...barrel) + ratchetRadius(winding));
+    const { pivot, points, head } = clickShape(winding);
+    const from = (point: Point): number => Math.hypot(...add(barrel, spin(point, winding.direction)));
+    reaches.push(from(pivot) + head);
+    // 歯の谷にいるときと、いちばん押し上げられたとき
+    for (const lift of [0, clickLift(winding, 1 - RATCHET_STEEP)]) reaches.push(...points.map((point) => from(add(pivot, spin(point, lift)))));
+  }
   return Math.max(...reaches);
 }
 
@@ -177,8 +192,10 @@ export function ratchetPath(winding: Winding): string {
 export interface ClickShape {
   /** 支点と、支点を原点とした輪郭。歯にかかる先は、角穴車の 12 時の谷にある */
   readonly pivot: Point;
+  readonly points: readonly Point[];
   readonly path: string;
-  readonly size: number;
+  /** 支点の、丸い頭の半径 */
+  readonly head: number;
 }
 
 /** コハゼ。先が谷に入り、切り立った面を受け止める。 */
@@ -192,8 +209,8 @@ export function clickShape(winding: Winding): ClickShape {
   const at = (along: number, height: number): Point => [sense * tip * (CLICK_ARM + along), tip * (level - height)];
   // 先の下側は、歯の斜面より急に立ち上げる。残りは、歯先の外を通す
   const slant = Math.min(0.09, (0.6 * 2 * Math.PI) / ratchet.teeth);
-  const path = outline([[0, -size], at(-0.14, 1.16), at(0, 1.03), at(0, 1 - RATCHET_DEPTH), at(-slant, 1.04), at(-0.7, 0.9), [0, size]]);
-  return { pivot: [-sense * tip * CLICK_ARM, -tip * level], path, size };
+  const points: readonly Point[] = [[0, -size], at(-0.14, 1.16), at(0, 1.03), at(0, 1 - RATCHET_DEPTH), at(-slant, 1.04), at(-0.7, 0.9), [0, size]];
+  return { pivot: [-sense * tip * CLICK_ARM, -tip * level], points, path: outline(points), head: size * 1.25 };
 }
 
 /** コハゼが歯の斜面に押し上げられて傾く角度（度）。wound は、巻いた歯の数で、途中なら整数でない。 */
@@ -211,6 +228,8 @@ export const BALANCE_RADIUS = 82;
 /** アンクルの軸からテンプの軸までと、テンプの軸から振り石まで */
 const FORK_TO_BALANCE = 71;
 export const ROLLER_JEWEL = 12;
+/** 立体の図での、振り石の半径 */
+export const JEWEL_RADIUS = 3.8;
 /** アンクルの、振り石を受ける先の形。原点はアンクルの軸 */
 export const FORK_HORNS = 'M-9 -64L-4 -52L-4 -49L4 -49L4 -52L9 -64L7 -44L-7 -44Z';
 
@@ -230,6 +249,19 @@ export interface Pallet {
 
 /** 脱進機の模式図を、輪列の図に重ねるときの縮尺。 */
 export const escapementScale = ({ wheel }: Escapement): number => (wheel.diameter * SCALE) / 200;
+
+/** ガンギ車が時計回りなら 1、反時計回りなら -1。模式図は時計回りで作ってあるので、-1 なら左右を反転する。 */
+export const senseOf = ({ bodies, escapeBody }: Movement): 1 | -1 => ((bodies[escapeBody]?.rate.num ?? 0n) < 0n ? -1 : 1);
+
+/** テンプが balance 度のときの、図での振り石の中心。ガンギ車の位置が決まらなければ null */
+export function jewelCenter(movement: Movement, balance: number): Point | null {
+  const { escapeBody, escapement } = movement;
+  const center = bodyCenter(movement, escapeBody);
+  if (center === null) return null;
+  const [x, y] = add([0, escapementShape(escapement).balanceY], spin([0, ROLLER_JEWEL], balance));
+  const scale = escapementScale(escapement);
+  return add(center, spin([x * scale * senseOf(movement), y * scale], escapement.direction));
+}
 
 export function escapementShape({ wheel, fork }: Escapement): EscapementShape {
   const half = 180 / wheel.teeth;

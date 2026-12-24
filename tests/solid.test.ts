@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Movement } from '../src/engine';
 import { SAMPLE_IDS, sampleMovement } from '../src/samples';
 import { dialOf } from '../src/ui/model/dial';
-import { balanceCenter, BALANCE_RADIUS, bodyCenter, escapementScale, extentOf, type Point, SCALE } from '../src/ui/model/geometry';
+import { balanceCenter, BALANCE_RADIUS, bodyCenter, clickLift, clickShape, escapementScale, escapementShape, extentOf, JEWEL_RADIUS, jewelCenter, type Point, ROLLER_JEWEL, SCALE, senseOf } from '../src/ui/model/geometry';
 import { INITIAL_LAYERS, type Layers } from '../src/ui/model/look';
 import { between, bounded, discFrame, FACING, FIRST_ORBITS, GAPS, lensOf, LIMIT, type Orbit, planeAt, project, sweptFrame, THICKNESS, THINNEST } from '../src/ui/model/orbit';
 import { bodyKey } from '../src/ui/model/parts';
@@ -234,5 +234,52 @@ describe('斜めから見る向き（UI-12・AD-21）', () => {
         expect(own.y + own.height).toBeLessThan(frame.y + frame.height);
       }
     }
+  });
+
+  it('角穴車が大きい機構でも、角穴車とコハゼが枠に入る。見本の図の大きさは変わらない', () => {
+    const extents = SAMPLE_IDS.map((id) => extentOf(sampleMovement(id)));
+    for (const [i, id] of SAMPLE_IDS.entries()) {
+      const movement = sampleMovement(id);
+      const { ratchet } = movement.winding;
+      const smaller = { ...movement, winding: { ...movement.winding, ratchet: { ...ratchet, teeth: 8 } } };
+      expect(extentOf(smaller)).toBe(extents[i]); // 見本では、角穴車が図の大きさを決めていない
+      // コハゼの置く向きによって、いちばん遠いところが、角穴車・支点・先のどれかに替わる
+      for (const [teeth, direction] of [60, 120, 240].flatMap((count) => Array.from({ length: 12 }, (_, k) => [count, k * 30] as const))) {
+        const large = { ...movement, winding: { ...movement.winding, direction, ratchet: { ...ratchet, teeth } } };
+        const extent = extentOf(large);
+        const barrel = bodyCenter(large, large.springBody)!;
+        expect(extent).toBeGreaterThanOrEqual(Math.hypot(...barrel) + (teeth * ratchet.module * SCALE) / 2);
+        const { pivot, points, head } = clickShape(large.winding);
+        const turn = ([x, y]: Point, degrees: number): Point => [x * Math.cos(degrees * DEG) - y * Math.sin(degrees * DEG), x * Math.sin(degrees * DEG) + y * Math.cos(degrees * DEG)];
+        const reach = (x: number, y: number): number => {
+          const [across, down] = turn([x, y], direction);
+          return Math.hypot(barrel[0] + across, barrel[1] + down);
+        };
+        expect(extent).toBeGreaterThanOrEqual(reach(...pivot) + head);
+        for (let wound = 0; wound < 1; wound += 1 / 32) {
+          for (const point of points) {
+            const [x, y] = turn(point, clickLift(large.winding, wound));
+            expect(extent * 1.0001).toBeGreaterThan(reach(pivot[0] + x, pivot[1] + y));
+          }
+        }
+      }
+    }
+  });
+
+  it.each(MOVEMENTS)('%s: 振り石は、テンプの振れに合わせて動き、アンクルの箱の中を通る', (_, movement) => {
+    const { escapement } = movement;
+    const scale = escapementScale(escapement);
+    const { balanceY } = escapementShape(escapement);
+    const center = balanceCenter(movement)!;
+    const escape = bodyCenter(movement, movement.escapeBody)!;
+    expect(balanceY).toBeLessThan(0);
+    for (const angle of [-200, -20, 0, 20, 90, 200]) {
+      const jewel = jewelCenter(movement, angle)!;
+      expect(distance(jewel, center)).toBeCloseTo(ROLLER_JEWEL * scale, 9);
+      // 0 度では、テンプからガンギ車へ向かう線の上にある
+      const toward = Math.atan2(jewel[1] - center[1], jewel[0] - center[0]) - Math.atan2(escape[1] - center[1], escape[0] - center[0]);
+      expect(Math.cos(toward - senseOf(movement) * angle * DEG)).toBeCloseTo(1, 9);
+    }
+    expect(JEWEL_RADIUS).toBeLessThan(5);
   });
 });

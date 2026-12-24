@@ -8,7 +8,7 @@ import { useTurn } from './hooks/use-orbit';
 import { PoseContext, usePlayer } from './hooks/use-player';
 import { clearAddress, readAddress, useAddressChange } from './hooks/use-shared';
 import { useLayout } from './hooks/use-layout';
-import { type EnjoyView, type Figure, INITIAL_LAYERS, type Layers, LAYOUTS, revealing, SPREAD_LAYERS, type Values, type View } from './model/look';
+import { type EnjoyView, type Figure, INITIAL_LAYERS, type Layers, type LayerSets, layerSide, LAYOUTS, revealing, SPREAD_LAYERS, type Values, type View } from './model/look';
 import type { PartKey } from './model/parts';
 import { AllScreen } from './panels/AllScreen';
 import { Segments } from './panels/Button';
@@ -17,7 +17,6 @@ import { EnjoyScreen } from './panels/EnjoyScreen';
 import { FitScreen } from './panels/FitScreen';
 import { Header, type Mode } from './panels/Header';
 import { ShareButton } from './panels/ShareButton';
-import type { LayerSets } from './panels/WatchView';
 
 const FIRST: SampleId = 'small-second-1';
 
@@ -46,9 +45,10 @@ export function App() {
     (key: PartKey): void => {
       setSelected((before) => (before === key ? null : key));
       setValues('part');
-      setLayers(({ usual, spread }) => ({ usual: revealing(movement, usual, key), spread: revealing(movement, spread, key) }));
+      const { stance } = turn.table.shown;
+      setLayers((before) => revealing(movement, before, stance, key));
     },
-    [movement],
+    [movement, turn],
   );
   const choose = (id: SampleId): void => {
     if (player.behind) return; // 追い付いている間は、Pause だけを受け付ける（5.4）
@@ -108,7 +108,7 @@ export function App() {
 
   const reading = inspect(movement, player.record.state);
   const energy = player.beat === null ? null : energyOf(movement, player.beat);
-  const changeLayers = (next: Layers): void => setLayers((before) => ({ ...before, [turn.table.shown.stance === 'spread' ? 'spread' : 'usual']: next }));
+  const changeLayers = (next: Layers): void => setLayers((before) => ({ ...before, [layerSide(turn.table.shown.stance)]: next }));
   const learn = { handle, reading, energy, look: { view, onView: setView, layers, onLayers: changeLayers, turn }, text, selected, onSelect: select };
   const fit = layout === 'fit';
   return (

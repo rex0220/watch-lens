@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { beatFrom, initialState } from '../src/engine';
+import { beatFrom, initialState, type State } from '../src/engine';
 import { sampleMovement } from '../src/samples';
 import { createPlayer, type Player } from '../src/ui/model/player';
 import { STRIKES } from '../src/ui/sound/schedule';
@@ -124,27 +124,28 @@ const pending = ({ log }: Box) => log.booked.filter(({ at, stopped }) => at > lo
 const later = (box: Box) => pending(box).filter(({ at }) => at > box.log.now + EDGE);
 
 /** 満巻きから続けて動かしたときに、図で 3 つの音が起きる時刻（秒）。通し番号の順 */
-const shown: readonly { readonly voice: string; readonly at: number }[] = (() => {
+const strikesFrom = (first: State): readonly { readonly voice: string; readonly at: number }[] => {
   const found = [];
-  let state = initialState(small);
+  let state = first;
   let from = 0;
   for (let count = 0; count < 100; count += 1) {
     const beat = beatFrom(small, state);
     if (typeof beat === 'string') throw new Error('止まりました');
-    for (const kind of STRIKES) found.push({ voice: `${count % 2}/${kind}`, at: from + beat.segments.find(({ phase }) => phase === kind)!.from });
+    for (const kind of STRIKES) found.push({ voice: `${state.beat % 2}/${kind}`, at: from + beat.segments.find(({ phase }) => phase === kind)!.from });
     from += beat.seconds;
     state = beat.next;
   }
   return found;
-})();
+};
+const shown = strikesFrom(initialState(small));
 /** 鳴った音が、何番目の音か。同じ音は 0.25 秒おきなので、鳴った時刻にいちばん近いものと決まる。late は、図とのずれ */
-function numbered({ voice, at }: Booked, delay: number, inWatch = (heard: number): number => heard) {
+function numbered({ voice, at }: Booked, delay: number, inWatch = (heard: number): number => heard, strikes = shown) {
   const heard = inWatch(at - 1 + delay);
   let best = -1;
-  for (const [i, each] of shown.entries()) {
-    if (each.voice === voice && (best < 0 || Math.abs(each.at - heard) < Math.abs(shown[best]!.at - heard))) best = i;
+  for (const [i, each] of strikes.entries()) {
+    if (each.voice === voice && (best < 0 || Math.abs(each.at - heard) < Math.abs(strikes[best]!.at - heard))) best = i;
   }
-  return { order: best, late: heard - shown[best]!.at };
+  return { order: best, late: heard - strikes[best]!.at };
 }
 
 describe('音の予約と取り消し（UI-11・AD-20）', () => {
@@ -227,6 +228,89 @@ describe('音の予約と取り消し（UI-11・AD-20）', () => {
       expect(orders).toEqual(orders.map((_, i) => first + i)); // 抜けも重なりも無い
       expect(orders.length).toBeGreaterThan(before);
     }
+  });
+
+  it('止めてから続きを動かしても、鳴らし始めた音をもう一度鳴らさず、抜けも無い', () => {
+    for (const delay of [0, 0.3]) {
+      // 1 回の「チク」の前後で、描画と描画の間に止める
+      for (const [frames, into] of Array.from({ length: 64 }, (_, i) => [Math.floor(i / 4), (i % 4) / 4] as const)) {
+        const box = start(delay);
+        const { log, ticker } = box;
+        const player = running();
+        play(player, box, 2 + frames / 60);
+        player.advance(into / 60, () => true);
+        log.now += into / 60;
+        player.pause();
+        ticker.follow(player, true);
+        const stopped = log.now;
+        expect(later(box)).toEqual([]);
+        log.now += 0.5;
+        const before = log.booked.filter((entry) => !entry.stopped).length;
+        for (const entry of log.booked) entry.ended?.();
+        for (const entry of log.booked) entry.ended = null;
+        player.run();
+        ticker.follow(player, true);
+        play(player, box, 1);
+        // 止めていた 0.5 秒は、図の時間が進んでいない
+        const heard = log.booked.filter(({ at, stopped: halted }) => !halted && at <= log.now);
+        const orders = heard.map((entry, i) => numbered(entry, delay, (time) => (i < before ? time : time - 0.5)).order);
+        expect([delay, frames, into, orders]).toEqual([delay, frames, into, orders.map((_, i) => orders[0]! + i)]);
+        expect(heard.length - before).toBeGreaterThan(delay === 0 ? 20 : 12);
+        for (const { at, made } of heard.slice(0, before)) expect([made <= stopped, at <= stopped + EDGE]).toEqual([true, true]);
+      }
+    }
+  });
+
+  it('遅れの大きい出力先で、巻けるところで巻き、速さを落としても、鳴らし始めた音をもう一度鳴らさない', () => {
+    const first = { ...initialState(small), beat: 100_000 };
+    const strikes = strikesFrom(first);
+    for (const paused of [true, false]) {
+      for (let frames = 0; frames < 16; frames += 1) {
+        const box = start(0.3);
+        const { log, ticker } = box;
+        const player = createPlayer(small, { opening: { state: first, place: { stage: 0, part: 0 } } });
+        player.setSpeed(1);
+        player.run();
+        const seconds = 2 + frames / 60;
+        play(player, box, seconds);
+        const act = (change: () => void): void => {
+          change();
+          ticker.follow(player, true);
+        };
+        if (paused) act(() => player.pause());
+        act(() => player.wind());
+        expect(player.record.state.wound).toBeGreaterThan(first.wound); // 満巻きではないので、巻ける
+        act(() => player.setSpeed(0.1));
+        const before = log.booked.filter(({ at, stopped }) => !stopped && at <= log.now + EDGE).length;
+        if (paused) act(() => player.run());
+        play(player, box, 6);
+        const heard = log.booked.filter(({ at, stopped }) => !stopped && at <= log.now);
+        const orders = heard.map((entry, i) => numbered(entry, 0.3, (time) => (i < before ? time : seconds + (time - seconds) * 0.1), strikes).order);
+        expect([paused, frames, orders]).toEqual([paused, frames, orders.map((_, i) => orders[0]! + i)]);
+        expect(heard.length).toBeGreaterThan(before);
+      }
+    }
+  });
+
+  it('前のビートへ戻したら、同じ音をまた鳴らす', () => {
+    const box = start(0);
+    const player = running();
+    player.setAnimated(false);
+    play(player, box, 2);
+    player.pause();
+    box.ticker.follow(player, true);
+    const known = box.log.booked.length;
+    for (let i = 0; i < 5; i += 1) {
+      player.stepBack();
+      box.ticker.follow(player, true);
+    }
+    player.run();
+    box.ticker.follow(player, true);
+    play(player, box, 0.5);
+    // 5 ビート戻したので、鳴ったことのある音から始まる
+    const again = box.log.booked.slice(known).filter(({ stopped }) => !stopped);
+    expect(again.length).toBeGreaterThan(5);
+    expect(again[0]!.at - box.log.now + 0.5).toBeLessThan(0.21);
   });
 
   /** 鳴らした波形が、その種類のものか */
@@ -340,13 +424,14 @@ describe('音の予約と取り消し（UI-11・AD-20）', () => {
     player.pause();
     box.ticker.follow(player, true);
     const known = box.log.booked.length;
+    const last = box.log.booked.filter(({ stopped }) => !stopped).at(-1)!;
     player.run();
     box.ticker.follow(player, true);
     play(player, box, 1);
     const again = box.log.booked.slice(known).find(({ stopped }) => !stopped)!;
-    // 図はまだ 2 秒のところ。音の時計は 1 秒進めてあるので、間に合う初めの音は 2.3 秒より後
+    // 図はまだ 2 秒のところ。間に合う音は 2.3 秒より後で、そのうち、止める前に鳴らし始めたものの次から続く
     expect(shown[numbered(again, 0.3).order]!.at).toBeGreaterThanOrEqual(2.3 - 1e-6);
-    expect(shown[numbered(again, 0.3).order]!.at).toBeLessThan(2.3 + 0.125);
+    expect(numbered(again, 0.3).order).toBe(numbered(last, 0.3).order + 1);
     player.reset();
     box.ticker.follow(player, true);
     const reset = box.log.booked.length;

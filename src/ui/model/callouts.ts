@@ -51,6 +51,19 @@ const through = (a: Point, b: Point, { at: [x, y], width, height }: Box): boolea
   return crosses(a, b, [x - w, y - h], [x + w, y + h]) || crosses(a, b, [x - w, y + h], [x + w, y - h]);
 };
 
+/** 名前の長さの上限（図の幅に対する比） */
+const LONGEST = 0.45;
+/** 長すぎる名前は、途中で切る。most は、字の大きさに対する比 */
+export function clipped(text: string, most: number): string {
+  if (widthOf(text) <= most) return text;
+  let short = '';
+  for (const char of text) {
+    if (widthOf(`${short}${char}…`) > most) break;
+    short += char;
+  }
+  return `${short}…`;
+}
+
 interface PlaceOptions {
   readonly lens: Lens;
   /** 文字を置ける範囲 */
@@ -70,7 +83,8 @@ export function placeCallouts(tags: readonly Tag[], discs: readonly Disc[], { le
   /** 面が、どれだけ縮んで見えるか */
   const squeeze = Math.abs(lens.a * lens.d);
   const height = size * 1.15;
-  const candidates = tags.map(({ key, text }) => {
+  const candidates = tags.map(({ key, text: full }) => {
+    const text = clipped(full, (LONGEST * frame.width) / size);
     const own = discs.find((disc) => disc.key === key);
     if (own === undefined) return [];
     const nearer = discs.filter(({ z }) => (lens.back ? z < own.z : z > own.z));

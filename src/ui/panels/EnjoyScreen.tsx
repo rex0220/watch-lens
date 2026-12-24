@@ -5,7 +5,7 @@ import type { PlayerHandle } from '../hooks/use-player';
 import { useTicker } from '../hooks/use-ticker';
 import { ENJOY_LAYERS, ENJOY_SPREAD_LAYERS, ENJOY_VIEWS, type EnjoyView } from '../model/look';
 import { type Voice, VOICES } from '../sound/voices';
-import { Button, Segments } from './Button';
+import { Button, Choices } from './Button';
 import { EscapementFigure } from './EscapementFigure';
 import { FigurePair } from './FigurePair';
 import { FigureNote, OrbitControls, StanceChoice } from './OrbitControls';
@@ -82,7 +82,7 @@ export function EnjoyScreen({ player, act, sync, watch, view, onView, turn, text
           {t.wind}
         </Button>
         <SpeedSelect player={player} act={act} text={text} />
-        <Segments toggle label={text.watch.view} current={view} choices={ENJOY_VIEWS.map((key) => ({ key, label: text.watch.views[key] }))} onChoose={onView} />
+        <Choices label={text.watch.view} current={view} choices={ENJOY_VIEWS.map((key) => ({ key, label: text.watch.views[key] }))} onChoose={onView} />
         <StanceChoice turn={turn} flat={flat} text={text} />
         {solid ? (
           <button type="button" aria-expanded={turning} onClick={() => setTurning(!turning)} className="rounded border border-line px-3 py-1.5 text-sm font-semibold text-ink hover:bg-raised">

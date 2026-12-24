@@ -6,7 +6,7 @@ import { span } from '../src/text/format';
 import { dialOf, handAngle } from '../src/ui/model/dial';
 import { dimensionsOf } from '../src/ui/model/dimensions';
 import { clickLift, clickShape, extentOf, type Point, ratchetPath, SCALE } from '../src/ui/model/geometry';
-import { INITIAL_LAYERS, revealing } from '../src/ui/model/look';
+import { INITIAL_LAYERS, type Layers, revealing, SPREAD_LAYERS } from '../src/ui/model/look';
 import { fastest, partDetails } from '../src/ui/model/part-details';
 import { bodyKey, bodyOf, type PartKey, partColor, partKeys, partName } from '../src/ui/model/parts';
 import { createPlayer } from '../src/ui/model/player';
@@ -106,7 +106,7 @@ describe('巻く動き（MOV-12）', () => {
     for (const each of [...SAMPLE_IDS.map((id) => sampleMovement(id).winding), ...windings]) {
       const { teeth, module } = each.ratchet;
       const wheel = pointsOf(ratchetPath(each));
-      const { pivot, path, size } = clickShape(each);
+      const { pivot, path, head } = clickShape(each);
       const click = pointsOf(path);
       // 先は、谷に落ちているときに、角穴車の中心にいちばん近い点
       const reach = ([x, y]: Point): number => Math.hypot(x + pivot[0], y + pivot[1]);
@@ -129,7 +129,7 @@ describe('巻く動き（MOV-12）', () => {
         expect(outside(place(nose), wheel)).toBeLessThan(loose * radius);
       }
       // 支点の丸も、歯先の外にある
-      expect(Math.hypot(...pivot) - 1.25 * size).toBeGreaterThan(radius);
+      expect(Math.hypot(...pivot) - head).toBeGreaterThan(radius);
     }
   });
 
@@ -188,12 +188,18 @@ describe('部品を選ぶ（UI-08）', () => {
 
   it('選んだ部品の層を出す。ほかの層は変えない', () => {
     const hidden = { ...INITIAL_LAYERS, main: false, escapement: false, motion: false, winding: false };
-    const shown = (key: PartKey, layers = hidden) => Object.entries(revealing(small, layers, key)).filter(([layer, on]) => on !== layers[layer as keyof typeof layers]).map(([layer]) => layer);
+    const shown = (key: PartKey, layers = hidden) => Object.entries(revealing(small, { usual: layers, spread: SPREAD_LAYERS }, 'solid', key).usual).filter(([layer, on]) => on !== layers[layer as keyof typeof layers]).map(([layer]) => layer);
     expect((['ratchet', 'click', 'fork', 'balance'] as const).map((key) => shown(key))).toEqual([['winding'], ['winding'], ['escapement'], ['escapement']]);
     expect(['香箱', '四番車', 'ガンギ車', '日の裏車'].map((name) => shown(keyNamed(small, name)))).toEqual([['main'], ['main'], ['main', 'escapement'], ['motion']]);
     // ガンギ車は、カナだけが見えていても、本体の層を出す
     expect(shown(keyNamed(small, 'ガンギ車'), { ...INITIAL_LAYERS, escapement: false })).toEqual(['escapement']);
-    expect(revealing(small, INITIAL_LAYERS, 'ratchet')).toBe(INITIAL_LAYERS);
+    // 「分解」と、ほかの見方とで、別に持つ。変えるのは、いま見ている側だけ（UI-12）
+    const none: Layers = { ...hidden };
+    const sets = { usual: none, spread: none };
+    expect(revealing(small, sets, 'spread', keyNamed(small, '日の裏車'))).toEqual({ usual: none, spread: { ...none, motion: true } });
+    for (const stance of ['front', 'solid'] as const) expect(revealing(small, sets, stance, keyNamed(small, '日の裏車'))).toEqual({ usual: { ...none, motion: true }, spread: none });
+    const initial = { usual: INITIAL_LAYERS, spread: SPREAD_LAYERS };
+    expect(revealing(small, initial, 'front', 'ratchet')).toBe(initial);
   });
 });
 

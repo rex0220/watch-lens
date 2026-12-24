@@ -1,12 +1,12 @@
 import type { Movement } from '../../engine';
 import type { Text } from '../../text';
 import { type Turn, useShown } from '../hooks/use-orbit';
-import { type Layer, LAYERS, type Layers, type View, VIEWS } from '../model/look';
-import { Pick, Segments } from './Button';
+import { type Layer, LAYERS, type Layers, type LayerSets, layerSide, type View, VIEWS } from '../model/look';
+import { Choices } from './Button';
 import { FigureNote, OrbitControls, StanceChoice } from './OrbitControls';
 import { Panel } from './Panel';
 import type { Selecting } from './Selectable';
-import { type LayerSets, WatchView } from './WatchView';
+import { WatchView } from './WatchView';
 
 /** 時計の図の見え方。「学ぶ」の 2 つの配置で、同じものを使う */
 export interface Look {
@@ -32,7 +32,7 @@ interface LayerChoicesProps {
 
 /** 図に出す層を選ぶ欄。文字盤だけのときは、選べない。 */
 export function LayerChoices({ look: { view, layers: sets, onLayers, turn }, text: { watch: t } }: LayerChoicesProps) {
-  const layers = sets[useShown(turn, ({ stance }) => stance) === 'spread' ? 'spread' : 'usual'];
+  const layers = sets[layerSide(useShown(turn, ({ stance }) => stance))];
   const toggle = (key: Layer) => (
     <label key={key} className="flex items-center gap-1.5 text-sm text-muted">
       <input
@@ -52,17 +52,9 @@ export function LayerChoices({ look: { view, layers: sets, onLayers, turn }, tex
   );
 }
 
-/** 見え方（重ねる・輪列・文字盤）。スマートフォンの幅では、選ぶ欄にする。tight なら、広い窓でだけボタンを並べる（「1 画面」。見出しが 2 段になると、図が小さくなる） */
+/** 見え方（重ねる・輪列・文字盤） */
 export function ViewChoice({ look: { view, onView }, text: { watch: t }, tight = false }: LayerChoicesProps & { readonly tight?: boolean }) {
-  const shared = { label: t.view, current: view, choices: VIEWS.map((key) => ({ key, label: t.views[key] })), onChoose: onView };
-  return (
-    <>
-      <div className={`contents ${tight ? 'max-[90rem]:hidden' : 'max-md:hidden'}`}>
-        <Segments toggle {...shared} />
-      </div>
-      <Pick {...shared} className={tight ? 'min-[90rem]:hidden' : 'md:hidden'} />
-    </>
-  );
+  return <Choices label={t.view} current={view} choices={VIEWS.map((key) => ({ key, label: t.views[key] }))} onChoose={onView} tight={tight} />;
 }
 
 /** 時計の図と、見え方の切り替え（UI-03・UI-09・UI-12）。 */

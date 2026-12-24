@@ -25,24 +25,37 @@ function createTurn(): Turn {
   const tell = (): void => {
     for (const listener of listeners) listener();
   };
+  /** 動いていて、使う部品があるときだけ、次の描画を予約する。予約は 1 つまで */
+  const book = (): void => {
+    if (frame === 0 && table.moving && listeners.size > 0) frame = requestAnimationFrame(next);
+  };
+  const start = (): void => {
+    if (frame === 0) before = performance.now();
+    book();
+  };
   const next = (now: number): void => {
+    frame = 0;
     table.advance(Math.min(Math.max(now - before, 0) / 1000, MAX_FRAME));
     before = now;
     tell();
-    frame = table.moving ? requestAnimationFrame(next) : 0;
+    book();
   };
   return {
     table,
     act(change) {
       change(table);
       tell();
-      if (frame !== 0 || !table.moving) return;
-      before = performance.now();
-      frame = requestAnimationFrame(next);
+      start();
     },
     subscribe(listener) {
       listeners.add(listener);
-      return () => listeners.delete(listener);
+      start();
+      return () => {
+        listeners.delete(listener);
+        if (listeners.size > 0) return;
+        cancelAnimationFrame(frame);
+        frame = 0;
+      };
     },
   };
 }
@@ -60,25 +73,28 @@ const partAt = (target: EventTarget): string | null => (target instanceof Elemen
 
 /**
  * 図を引いて回す。upright なら、タッチでは左右だけを受け付け、上下はページの送りに残す。
- * 引いた後の click は、部品を選ぶ操作にしない。押している間に少し動いて、部品の面と側面をまたいだら、押し始めた部品を選ぶ。
+ * 2 本目からの指と、引いている間のほかの操作は、数えない。引いた後の click は、部品を選ぶ操作にしない。押している間に少し動いて、部品の面と側面をまたいだら、押し始めた部品を選ぶ。
  */
 export function useDrag({ act }: Turn, upright: boolean, onSelect: Selecting['onSelect']) {
   const held = useRef<{ readonly id: number; x: number; y: number; pulling: boolean } | null>(null);
   const pulled = useRef(false);
   const pressed = useRef<string | null>(null);
-  const release = useCallback(() => {
-    held.current = null;
+  const release = useCallback(({ pointerId }: PointerEvent) => {
+    if (held.current?.id === pointerId) held.current = null;
   }, []);
   return {
     onPointerDown: ({ button, isPrimary, pointerId: id, clientX: x, clientY: y, target }: PointerEvent) => {
+      // 引いている間は、離したことが必ず届く（setPointerCapture）ので、ほかの操作は受け付けない
+      if (!isPrimary || (held.current?.pulling && held.current.id !== id)) return;
       pulled.current = false;
       pressed.current = partAt(target);
-      held.current = button === 0 && isPrimary ? { id, x, y, pulling: false } : null;
+      held.current = button === 0 ? { id, x, y, pulling: false } : null;
     },
-    onPointerMove: ({ pointerId, pointerType, buttons, clientX: x, clientY: y, currentTarget }: PointerEvent) => {
+    onPointerMove: (event: PointerEvent) => {
+      const { pointerId, pointerType, buttons, clientX: x, clientY: y, currentTarget } = event;
       const from = held.current;
       if (from === null || from.id !== pointerId) return;
-      if (buttons === 0) return release(); // 図の外で離した
+      if (buttons === 0) return release(event); // 図の外で離した
       const [right, down] = [x - from.x, y - from.y];
       if (!from.pulling) {
         if (Math.hypot(right, down) <= SLOP) return;

@@ -11,17 +11,21 @@ import {
   escapeWheelPath,
   FORK_HORNS,
   gearPath,
+  JEWEL_RADIUS,
+  jewelCenter,
   mainspringPath,
   type Point,
   polar,
   ratchetPath,
   ROLLER_JEWEL,
+  senseOf,
   toothPhases,
 } from '../model/geometry';
+import { type Lens, project } from '../model/orbit';
 import { bodyKey, partColor, type PartKey } from '../model/parts';
 import type { Slab } from '../model/stack';
 import { DialFace, Hand } from './DialParts';
-import { Hairspring, senseOf } from './EscapementParts';
+import { Hairspring } from './EscapementParts';
 import { Moving } from './Moving';
 import { Selectable, type Selecting } from './Selectable';
 import type { Text } from '../../text';
@@ -43,6 +47,27 @@ function paint(layer: Layer, color: string, edge: number) {
 /** 太い線で描く形（腕と輪）の見せ方 */
 const bar = (layer: Layer, color: string, width: number) =>
   ({ fill: 'none', stroke: layer === 'side' ? shade(color, 42) : shade(color, 80), strokeWidth: width, strokeLinecap: 'round', strokeLinejoin: 'round' }) as const;
+
+interface PinProps {
+  readonly movement: Movement;
+  readonly lens: Lens;
+  /** 両端の高さ（図の長さ） */
+  readonly from: number;
+  readonly to: number;
+  readonly onSelect: Selecting['onSelect'];
+}
+
+/** 振り石の側面。高さの向きは面の行列では写せないので、写した後の図に、太い線で描く。 */
+export function JewelPin({ movement, lens, from, to, onSelect }: PinProps) {
+  const [p, q] = [project(lens, [0, 0], from), project(lens, [0, 0], to)];
+  return (
+    <Moving place={({ balance }) => `translate(${project(lens, jewelCenter(movement, balance) ?? [0, 0], 0).join(' ')})`}>
+      <Selectable part="balance" onSelect={onSelect}>
+        <line data-pin="" x1={p[0]} y1={p[1]} x2={q[0]} y2={q[1]} stroke={shade('var(--color-jewel)', 42)} strokeWidth={2 * JEWEL_RADIUS * escapementScale(movement.escapement)} />
+      </Selectable>
+    </Moving>
+  );
+}
 
 interface SlabPartsProps {
   readonly movement: Movement;
@@ -121,7 +146,7 @@ export const SlabParts = memo(function SlabParts({ movement, shape, layer, dial,
           <Moving place={({ balance }) => `translate(0 ${escape.balanceY}) rotate(${balance})`}>
             <Selectable part="balance" onSelect={onSelect}>
               {shape.kind === 'jewel' ? (
-                <circle cy={ROLLER_JEWEL} r={3.8} {...paint(layer, 'var(--color-jewel)', 0.8)} />
+                <circle cy={ROLLER_JEWEL} r={JEWEL_RADIUS} {...paint(layer, 'var(--color-jewel)', 0.8)} />
               ) : shape.kind === 'roller' ? (
                 <circle r={17} {...paint(layer, color, 1.5)} />
               ) : layer === 'outline' ? (
@@ -146,7 +171,7 @@ export const SlabParts = memo(function SlabParts({ movement, shape, layer, dial,
         </g>
       );
     case 'ratchet': {
-      const { pivot, path, size } = clickShape(winding);
+      const { pivot, path, head } = clickShape(winding);
       const look = paint(layer, 'var(--color-winding)', 0.35);
       return (
         <g transform={`${at(bodyCenter(movement, springBody))} rotate(${winding.direction})`}>
@@ -161,7 +186,7 @@ export const SlabParts = memo(function SlabParts({ movement, shape, layer, dial,
             <Moving place={(_, { woundShown }) => `translate(${pivot[0]} ${pivot[1]}) rotate(${clickLift(winding, woundShown)})`}>
               <Selectable part="click" onSelect={onSelect}>
                 <path d={path} {...look} />
-                <circle r={size * 1.25} {...look} />
+                <circle r={head} {...look} />
               </Selectable>
             </Moving>
           )}

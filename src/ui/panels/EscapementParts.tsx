@@ -1,13 +1,10 @@
 import { memo, useCallback, useMemo, useRef } from 'react';
 import type { Movement, Pose } from '../../engine';
 import { usePose } from '../hooks/use-player';
-import { BALANCE_RADIUS, escapementShape, FORK_HORNS, escapeWheelPath, hairspringPath, polar, ROLLER_JEWEL } from '../model/geometry';
+import { BALANCE_RADIUS, escapementShape, FORK_HORNS, escapeWheelPath, hairspringPath, polar, ROLLER_JEWEL, senseOf } from '../model/geometry';
 import { bodyKey, type PartKey } from '../model/parts';
 import { Moving } from './Moving';
 import { Selectable, type Selecting } from './Selectable';
-
-/** ガンギ車が時計回りなら 1、反時計回りなら -1。模式図は時計回りで作ってあるので、-1 なら左右を反転する。 */
-export const senseOf = ({ bodies, escapeBody }: Movement): 1 | -1 => ((bodies[escapeBody]?.rate.num ?? 0n) < 0n ? -1 : 1);
 
 const ARM = { fill: 'none', stroke: 'var(--color-fork)', strokeWidth: 9, strokeLinecap: 'round', strokeLinejoin: 'round', opacity: 0.8 } as const;
 const JEWEL = { fill: 'var(--color-jewel)', stroke: '#ffb3b3', strokeWidth: 0.8 } as const;

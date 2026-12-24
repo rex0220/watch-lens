@@ -1,16 +1,10 @@
 import { type Turn, useShown } from '../hooks/use-orbit';
-import type { Layers, View } from '../model/look';
+import { type LayerSets, layerSide, type View } from '../model/look';
 import type { Movement } from '../../engine';
 import type { Text } from '../../text';
 import type { Selecting } from './Selectable';
 import { SolidFigure } from './SolidFigure';
 import { WatchFigure } from './WatchFigure';
-
-/** 「分解」だけ、出す層を別に持つ（5.15） */
-export interface LayerSets {
-  readonly usual: Layers;
-  readonly spread: Layers;
-}
 
 interface WatchViewProps extends Selecting {
   readonly movement: Movement;
@@ -28,5 +22,5 @@ interface WatchViewProps extends Selecting {
 export function WatchView({ view, layers, turn, upright, ...shared }: WatchViewProps) {
   const stance = useShown(turn, (shown) => shown.stance);
   if (stance === 'front' || view === 'dial') return <WatchFigure {...shared} view={view} layers={layers.usual} />;
-  return <SolidFigure {...shared} view={view} layers={stance === 'spread' ? layers.spread : layers.usual} turn={turn} upright={upright} />;
+  return <SolidFigure {...shared} view={view} layers={layers[layerSide(stance)]} turn={turn} upright={upright} />;
 }

@@ -45,6 +45,8 @@ export function createTicker(open: () => AudioContext = () => new AudioContext()
   /** 鳴らし始めた、最後の音の通し番号。遅れの大きい出力先では、図より先に鳴らし始めるので、予約し直すときに二度鳴らさない */
   let started = -1;
   let followed: Player | null = null;
+  /** 前の描画でのビート数 */
+  let reached = 0;
   /** 予約を始めたときの、スピーカーまでの遅れ（秒）。出し始めの少しの間は 0 と読める */
   let assumed = 0;
 
@@ -104,8 +106,10 @@ export function createTicker(open: () => AudioContext = () => new AudioContext()
       const silent = audio === null || audio.state !== 'running';
       const changed = player !== followed;
       if (operated || changed || !running || behind) cancel();
-      // 止めた後や、時計を作り直した後は、同じところをもう一度鳴らしてよい
-      if (!running || changed) started = -1;
+      // 前のビートへ戻した後や、時計を作り直した後は、同じところをもう一度鳴らしてよい。止めただけなら、鳴らし始めた音はもう鳴らさない。
+      // ビートの中の割合は見ない。巻くとビートの長さが変わり、戻していなくても少し減ることがある
+      if (changed || record.state.beat < reached) started = -1;
+      reached = record.state.beat;
       followed = player;
       if (!running || behind || silent || audio.currentTime < 0.1) return; // 初めの 0.1 秒は、音の時計の進みがそろわない
       const delay = audio.outputLatency || 0;

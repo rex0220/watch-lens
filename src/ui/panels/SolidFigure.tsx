@@ -11,15 +11,13 @@ import { bodyKey, partColor, type PartKey } from '../model/parts';
 import { type Floor, floorsOf, type Rod, type Slab, type Stack, stackOf } from '../model/stack';
 import type { Selecting } from './Selectable';
 import { SolidMarks } from './SolidMarks';
-import { shade, SlabParts } from './SolidParts';
+import { JewelPin, shade, SlabParts } from './SolidParts';
 
 // 時計の図の「立体」と「分解」（UI-12・docs/architecture.md 5.15）。
 // 平たい部品を、高さごとの行列で写し、奥から順に描く。動く部品は transform だけを書き換える（AD-14）。
 
 /** 側面を、何枚に分けて描くか */
 const SLICES = 5;
-/** 振り石は、分解で離すと長く伸びるので、細かく分ける */
-const PIN_SLICES = 14;
 /** 部品の厚み（歯車に対する比）。書いていないものは、厚みを描かない */
 const THICK: Partial<Record<Slab['shape']['kind'], number>> = { gear: 1, 'escape-wheel': 0.7, fork: 0.7, roller: 0.7, balance: 0.85, ratchet: 0.6 };
 
@@ -49,6 +47,12 @@ function Rods({ turn, movement, rods }: { readonly turn: Turn; readonly movement
       })}
     </g>
   );
+}
+
+/** 振り石の側面。振り座から、アンクルの層まで伸びる */
+function Pin({ turn, movement, stack: { roller, fork }, onSelect }: { readonly turn: Turn; readonly movement: Movement; readonly stack: Stack; readonly onSelect: Selecting['onSelect'] }) {
+  const { lens, orbit } = useShown(turn, (shown) => shown);
+  return <JewelPin movement={movement} lens={lens} from={roller * orbit.gap} to={fork * orbit.gap} onSelect={onSelect} />;
 }
 
 /** 選んだ部品の輪郭を描く部品か */
@@ -91,17 +95,11 @@ export const SolidFigure = memo(function SolidFigure({ movement, turn, view, lay
 
   const floorParts = ({ level, slabs, rods }: Floor): ReactNode => {
     const shared = { movement, dial, text, onSelect };
-    const jewel = slabs.some(({ shape }) => shape.kind === 'jewel');
+    const pin = slabs.some(({ shape }) => shape.kind === 'jewel') ? <Pin turn={turn} movement={movement} stack={stack} onSelect={onSelect} /> : null;
     return (
       <g data-level={level}>
-        {/* 振り石は、振り座から、アンクルの層まで伸びる */}
-        {jewel
-          ? Array.from({ length: PIN_SLICES }, (_, i) => (back ? PIN_SLICES - 1 - i : i)).map((i) => (
-              <Plane key={`jewel-${i}`} turn={turn} level={stack.roller + ((stack.fork - stack.roller) * i) / PIN_SLICES}>
-                <SlabParts {...shared} shape={{ kind: 'jewel' }} layer="side" />
-              </Plane>
-            ))
-          : null}
+        {/* 振り石は、アンクルより奥の振り座から伸びる。裏からは、アンクルの手前に見える */}
+        {back ? null : pin}
         {/* 層の側面をすべて描いてから、表の面を描く。噛み合う相手の側面が、手前の歯車の面にかからない */}
         <g data-layer="side">
           {Array.from({ length: SLICES }, (_, i) =>
@@ -119,10 +117,12 @@ export const SolidFigure = memo(function SolidFigure({ movement, turn, view, lay
         <g data-layer="face">
           {slabs.map(({ key, shape }) => (
             <Plane key={key} turn={turn} level={level} lift={(near * (THICK[shape.kind] ?? 0) * THICKNESS) / 2}>
-              <SlabParts {...shared} shape={shape} layer="face" />
+              {/* 裏から見えるのは、振り石の先ではなく、側面の端 */}
+              <SlabParts {...shared} shape={shape} layer={back && shape.kind === 'jewel' ? 'side' : 'face'} />
             </Plane>
           ))}
         </g>
+        {back ? pin : null}
       </g>
     );
   };

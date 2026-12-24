@@ -44,8 +44,8 @@ interface SegmentsProps<T> {
   readonly onChoose: (key: T) => void;
 }
 
-/** 選ぶ欄。狭い窓で、Segments の代わりに使う */
-export function Pick<T extends string>({ label, choices, current, disabled = false, onChoose, className = '' }: Omit<SegmentsProps<T>, 'toggle' | 'current'> & { readonly current: T; readonly className?: string }) {
+/** 選ぶ欄 */
+function Pick<T extends string>({ label, choices, current, disabled = false, onChoose, className = '' }: Omit<SegmentsProps<T>, 'toggle' | 'current'> & { readonly current: T; readonly className?: string }) {
   return (
     <select
       aria-label={label}
@@ -85,5 +85,17 @@ export function Segments<T extends string | number>({ label, choices, current, t
         </button>
       ))}
     </div>
+  );
+}
+
+/** 選んで切り替える列。スマートフォンの幅では、選ぶ欄にする。tight なら、広い窓でだけボタンを並べる（「1 画面」。見出しが 2 段になると、図が小さくなる） */
+export function Choices<T extends string>({ tight = false, ...shared }: Omit<SegmentsProps<T>, 'toggle' | 'current'> & { readonly current: T; readonly tight?: boolean }) {
+  return (
+    <>
+      <div className={`contents ${tight ? 'max-[90rem]:hidden' : 'max-md:hidden'}`}>
+        <Segments toggle {...shared} />
+      </div>
+      <Pick {...shared} className={tight ? 'min-[90rem]:hidden' : 'md:hidden'} />
+    </>
   );
 }

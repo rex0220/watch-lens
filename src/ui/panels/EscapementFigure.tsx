@@ -1,8 +1,8 @@
 import { memo } from 'react';
 import type { Movement } from '../../engine';
 import type { Text } from '../../text';
-import { BALANCE_RADIUS, escapementShape } from '../model/geometry';
-import { EscapementParts, senseOf } from './EscapementParts';
+import { BALANCE_RADIUS, escapementShape, senseOf } from '../model/geometry';
+import { EscapementParts } from './EscapementParts';
 import type { Selecting } from './Selectable';
 
 /** 図の文字。まわりを地の色で縁取り、線の上でも読めるようにする。 */

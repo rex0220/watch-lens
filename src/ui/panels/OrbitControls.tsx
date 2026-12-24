@@ -2,7 +2,7 @@ import type { Text } from '../../text';
 import { animated, type Turn, useShown } from '../hooks/use-orbit';
 import { STANCES } from '../model/look';
 import { GAPS, LIMIT } from '../model/orbit';
-import { Pick, Segments } from './Button';
+import { Choices } from './Button';
 
 interface StanceChoiceProps {
   readonly turn: Turn;
@@ -11,23 +11,17 @@ interface StanceChoiceProps {
   readonly text: Text;
 }
 
-/** 「正面・立体・分解」（UI-12）。スマートフォンの幅では、選ぶ欄にする。 */
+/** 「正面・立体・分解」（UI-12） */
 export function StanceChoice({ turn, flat, text: { watch: t } }: StanceChoiceProps) {
   const stance = useShown(turn, (shown) => shown.stance);
-  const shared = {
-    label: t.stance,
-    current: flat ? ('front' as const) : stance,
-    choices: STANCES.map((key) => ({ key, label: t.stances[key] })),
-    disabled: flat,
-    onChoose: (next: (typeof STANCES)[number]) => turn.act((table) => table.enter(next, animated())),
-  };
   return (
-    <>
-      <div className="contents max-md:hidden">
-        <Segments toggle {...shared} />
-      </div>
-      <Pick {...shared} className="md:hidden" />
-    </>
+    <Choices
+      label={t.stance}
+      current={flat ? 'front' : stance}
+      choices={STANCES.map((key) => ({ key, label: t.stances[key] }))}
+      disabled={flat}
+      onChoose={(next) => turn.act((table) => table.enter(next, animated()))}
+    />
   );
 }
 

@@ -2,15 +2,16 @@ import { describe, expect, it } from 'vitest';
 import type { Movement } from '../src/engine';
 import { SAMPLE_IDS, sampleMovement } from '../src/samples';
 import { LANGUAGES, type Language, TEXTS } from '../src/text';
-import { type Box, placeCallouts } from '../src/ui/model/callouts';
+import { type Box, clipped, placeCallouts } from '../src/ui/model/callouts';
 import { dimensionsOf } from '../src/ui/model/dimensions';
-import { balanceCenter, bodyCenter, type Point } from '../src/ui/model/geometry';
+import { balanceCenter, bodyCenter, type Point, widthOf } from '../src/ui/model/geometry';
 import { INITIAL_LAYERS, type Layers, SPREAD_LAYERS } from '../src/ui/model/look';
 import { forceRoute, frameOf, letteringOf, namedDiscs, routePaths, type Size, sizeLines } from '../src/ui/model/marks';
-import { bounded, FACING, FIRST_ORBITS, GAPS, type Lens, lensOf, LIMIT, type Orbit, project } from '../src/ui/model/orbit';
+import { bounded, FACING, FIRST_ORBITS, type Frame, GAPS, type Lens, lensOf, LIMIT, type Orbit, project } from '../src/ui/model/orbit';
 import { partKeys, type PartKey, partName } from '../src/ui/model/parts';
 import { floorsOf, stackOf } from '../src/ui/model/stack';
 import { createTurntable, PULL, SETTLE, SWING, type Turntable } from '../src/ui/model/turntable';
+import { randomNumbers } from './helpers';
 
 // 図の向きの操作と、図に重ねる力の道・寸法・名前（UI-12・5.15）
 
@@ -149,6 +150,8 @@ describe('図の向き（UI-12）', () => {
 const VIEWS = (['solid', 'spread'] as const).flatMap((stance) =>
   [false, true].map((back) => ({ stance, back, orbit: FIRST_ORBITS[stance], lens: lensOf(FIRST_ORBITS[stance], back), layers: stance === 'solid' ? INITIAL_LAYERS : SPREAD_LAYERS })),
 );
+const within = ({ at: [x, y], width, height }: Box, frame: Frame): boolean =>
+  x - width / 2 >= frame.x && x + width / 2 <= frame.x + frame.width && y - height / 2 >= frame.y && y + height / 2 <= frame.y + frame.height;
 const apart = (p: Box, q: Box): boolean => Math.abs(p.at[0] - q.at[0]) >= (p.width + q.width) / 2 || Math.abs(p.at[1] - q.at[1]) >= (p.height + q.height) / 2;
 
 describe('図に重ねるもの（UI-12）', () => {
@@ -208,6 +211,29 @@ describe('図に重ねるもの（UI-12）', () => {
     expect(count).toBe(4 * 2 * movement.meshes.length);
   });
 
+  it.each(MOVEMENTS)('%s: どの向きでも、寸法の文字は重ならず、枠からはみ出さない', (_, movement) => {
+    const stack = stackOf(movement);
+    const next = randomNumbers(17);
+    const extremes = [-LIMIT, 0, LIMIT].flatMap((yaw) => [-LIMIT, 0, LIMIT].flatMap((pitch) => [GAPS.least, GAPS.most].map((gap) => ({ yaw, pitch, gap }))));
+    const others = Array.from({ length: 300 }, () => ({ yaw: (next() * 2 - 1) * 90, pitch: (next() * 2 - 1) * 90, gap: GAPS.least + next() * (GAPS.most - GAPS.least) }));
+    const problems: string[] = [];
+    for (const [i, orbit] of [{ yaw: 30, pitch: -40, gap: 24 }, ...extremes, ...others].map(bounded).entries()) {
+      const lens = lensOf(orbit, i % 2 === 1);
+      for (const size of SIZES) {
+        const { seen, letter } = letteringOf(movement, frameOf(movement, stack, true, lens, orbit.gap), size);
+        for (const key of partKeys(movement)) {
+          const lines = sizeLines(dimensionsOf(movement, key, SPREAD_LAYERS), stack, lens, orbit.gap, seen, letter);
+          const where = `${key} ${JSON.stringify(orbit)} ${lens.back} ${size.width}×${size.height}`;
+          for (const [k, p] of lines.entries()) {
+            if (!within(p, seen)) problems.push(`${where}: ${p.text} が枠の外`);
+            for (const q of lines.slice(k + 1)) if (!apart(p, q)) problems.push(`${where}: ${p.text} と ${q.text}`);
+          }
+        }
+      }
+    }
+    expect(problems).toEqual([]);
+  });
+
   /** 図を置く場所の大きさ: 「1 画面」（1440 × 900、1280 × 720）、「全部並べる」、スマートフォン（390 × 844、390 × 667） */
   const SIZES: readonly Size[] = [{ width: 885, height: 572 }, { width: 737, height: 380 }, { width: 655, height: 655 }, { width: 340, height: 340 }, { width: 340, height: 230 }];
   const named = (movement: Movement, view: { orbit: Orbit; lens: Lens; layers: Layers }, language: Language, size: Size, selected: PartKey | null = null) => {
@@ -229,8 +255,8 @@ describe('図に重ねるもの（UI-12）', () => {
           expect(callouts).toHaveLength(tags.length);
           const where = `${view.stance}${view.back ? '・裏' : ''} ${language} ${size.width}×${size.height}`;
           for (const [i, p] of callouts.entries()) {
-            const inside = p.at[0] - p.width / 2 >= seen.x && p.at[0] + p.width / 2 <= seen.x + seen.width && p.at[1] - p.height / 2 >= seen.y && p.at[1] + p.height / 2 <= seen.y + seen.height;
-            if (!inside) problems.push(`${where}: ${p.text} が枠の外`);
+            expect(p.text).not.toContain('…');
+            if (!within(p, seen)) problems.push(`${where}: ${p.text} が枠の外`);
             for (const q of callouts.slice(i + 1)) if (!apart(p, q)) problems.push(`${where}: ${p.text} と ${q.text} が重なる`);
             const disc = discs.find(({ key }) => key === p.key)!;
             const reach = Math.hypot(p.rim[0] - project(view.lens, disc.center, disc.z)[0], p.rim[1] - project(view.lens, disc.center, disc.z)[1]);
@@ -253,6 +279,24 @@ describe('図に重ねるもの（UI-12）', () => {
       }
     }
     expect(problems).toEqual([]);
+  });
+
+  it('長い名前は、途中で切って枠に収める', () => {
+    expect(clipped('香箱', 2)).toBe('香箱');
+    expect(clipped('あいうえお', 4)).toBe('あいう…');
+    expect(clipped('Center wheel', 4)).toBe('Cente…');
+    const movement = sampleMovement('small-second-1');
+    const long = { ...movement, bodies: movement.bodies.map((body) => ({ ...body, name: `${'長い名前'.repeat(8)}${body.index}` })) };
+    for (const view of VIEWS) {
+      for (const size of SIZES) {
+        const { callouts, seen, letter } = named(long, view, 'ja', size);
+        for (const callout of callouts) {
+          expect(callout.width).toBeCloseTo(widthOf(callout.text) * letter);
+          expect([callout.text, within(callout, seen)]).toEqual([callout.text, true]);
+        }
+        expect(callouts.filter(({ text }) => text.endsWith('…')).length).toBeGreaterThan(4);
+      }
+    }
   });
 
   it('名前は、図に出している部品だけに付ける。字は、画面の上で 11〜18 ピクセル', () => {
