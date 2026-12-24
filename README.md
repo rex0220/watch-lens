@@ -2,16 +2,34 @@
 
 **See inside every tick.** — [日本語](README.ja.md)
 
-A browser-based learning tool for building a mechanical watch from parts, then stepping it forward and backward one beat at a time to see how force travels through it. It is a sibling of [Z80 Lens](https://github.com/rex0220/z80-lens), which does the same for a Z80 CPU, one instruction at a time.
+Watch Lens is a mechanical watch that runs in your browser. Step it forward one beat at a time, step it back, and see how force travels from the mainspring to the balance. It is a sibling of [Z80 Lens](https://github.com/rex0220/z80-lens), which does the same for a Z80 CPU, one instruction at a time.
 
-> **Work in progress.** The project is in Phase 2 (a complete watch). Four sample watches run on screen, forward and backward, one beat at a time, in English or Japanese. The physical values are placeholders, not measurements of a real watch.
+**Try it:** <https://rex0220.github.io/watch-lens/>
 
-## Goals
+![The Learn screen: controls, an explanation of the current stage, the gear train with the hands on top, and the values of the selected third wheel](docs/images/learn-en.png)
 
-- Combine gears, a mainspring and an escapement freely, defined as parts and connections in JSON
-- Move one beat forward with `Step` and one beat back with `Step Back`
-- See the path the torque takes, with an explanation of what just happened
-- Try faults such as a missing part or dried-out oil, and share them by URL
+## What you can do
+
+- **Go forward and back.** `Step` moves one beat and `Step Back` undoes it. It also undoes winding and setting the hands, and from the middle of a beat it goes back to the start of that beat. The history slider jumps to any of the last 100,000 records.
+- **Look inside a beat.** A beat has five stages: rest, unlocking, impulse, drop and rest. Move through them with the stage buttons or the slider, and read what happens in each one.
+- **Follow the force.** The drawing shows its path from the barrel to the balance. Select a part to see the values that apply to it, such as speed, torque, gear ratio and center distances.
+- **Advance time.** Jump ahead by up to a day at once and watch the mainspring run down, the amplitude drop and the rate change. Wind it, one turn at a time, and they gradually recover.
+- **Switch watches.** There are four samples: small seconds, center seconds, a low-beat watch and an 8-day watch.
+- **Just watch.** The *Watch* mode sets the hands to your local time and fills the window with the dial, the gear train or the escapement. Ticking and full screen are optional.
+- **Share a moment.** `Copy URL` makes a link that opens the same watch at the same point of the same beat.
+
+The interface is in English and Japanese.
+
+![The Watch mode: the dial next to a close-up of the escapement](docs/images/enjoy-en.png)
+
+## What is real and what is not
+
+- The motion and the numbers on screen are calculated: gear ratios as exact fractions, and each beat from the balance, the hairspring and the torque of the mainspring.
+- The dimensions and physical values of the samples are **placeholders** of a realistic order of magnitude. They are not measurements of a real watch, and no sample reproduces an existing caliber.
+- The drawing of the escapement is schematic, and the ticking is synthesized.
+- You cannot build your own watch or break parts on screen yet. Both are planned.
+
+Everything runs in the browser. The state of the watch and your settings are not sent to a server; your language and sound preferences are stored locally. It has been tested in Chrome on macOS.
 
 ## Development
 
@@ -26,8 +44,10 @@ npm test
 npm run build
 ```
 
-Requirements are in [docs/requirements.md](docs/requirements.md) and the design is in [docs/architecture.md](docs/architecture.md), both in Japanese.
+The engine in `src/engine/` is plain TypeScript with no DOM, and also runs in Node.js. A watch is defined as parts and connections in JSON; see [`src/samples/`](src/samples/).
+
+The [requirements](docs/requirements.md) and the [design](docs/architecture.md) are written in Japanese.
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The licenses of the bundled libraries are published with the site: [React](https://rex0220.github.io/watch-lens/third-party-licenses.md) and [Tailwind CSS](https://rex0220.github.io/watch-lens/tailwindcss-license.txt).

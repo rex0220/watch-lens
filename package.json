@@ -1,7 +1,7 @@
 {
   "name": "watch-lens",
-  "version": "0.0.0",
-  "description": "See inside every tick. A mechanical watch construction and debugging simulator that runs in the browser, written in TypeScript.",
+  "version": "1.0.0",
+  "description": "See inside every tick. A mechanical watch in the browser that you can step forward and backward, one beat at a time, written in TypeScript.",
   "private": true,
   "license": "MIT",
   "type": "module",
