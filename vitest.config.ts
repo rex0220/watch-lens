@@ -5,5 +5,7 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['tests/**/*.test.ts'],
+    // 多くの値を試すテストがあり、GitHub の機械では、手元の何倍もかかる
+    testTimeout: 30_000,
   },
 });
