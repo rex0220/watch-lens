@@ -1,0 +1,18 @@
+// エンジンの公開 API（docs/architecture.md 3 章）。
+//
+// 純粋な TypeScript だけを置く。React・DOM・ブラウザーの API・時計・乱数を使わない（要件 ENG-01・ENG-02）。
+export { type Ratio, ratio, toNumber } from './ratio';
+export type * from './movement/types';
+export { FORMAT, parseMovement, type ParseResult, VERSION } from './movement/parse';
+export {
+  type Body,
+  centerDistance,
+  compileMovement,
+  type CompileResult,
+  type MeshLink,
+  type Movement,
+  type Position,
+} from './movement/compile';
+export { initialState, nextBeat, remainingTurns, type State, type StopReason, stopReason, windMainspring } from './state';
+export { type BodyReading, type HandReading, inspect, type Reading } from './inspect';
+export { type Cause, createSession, DEFAULT_HISTORY_LIMIT, type HistoryRecord, type Session } from './session';

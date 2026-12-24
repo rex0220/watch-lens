@@ -1,0 +1,670 @@
+<!doctype html>
+<!-- Phase 0 の画面の試作（使い捨て。製品のコードではない）。構造は viewer-presets.js、計算は viewer-model.js。ブラウザーで直接開ける。 -->
+<html lang="ja">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="color-scheme" content="dark" />
+<title>Watch Lens 試作</title>
+<style>
+  :root {
+    --base: #282a36; --panel: #21222c; --line: #44475a; --text: #f8f8f2; --muted: #a9b0cc;
+    --barrel: #bd93f9; --extra: #ff9e80; --center: #8be9fd; --third: #50fa7b; --fourth: #ffb86c; --escape: #ff79c6;
+    --fork: #f1fa8c; --balance: #f8f8f2; --motion: #97a0c8;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--base); color: var(--text); font: 15px/1.7 system-ui, "Hiragino Sans", sans-serif; }
+  .page { max-width: 1240px; margin: 0 auto; padding: 16px; display: grid; gap: 12px; }
+  header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
+  h1 { margin: 0; font-size: 22px; color: var(--barrel); }
+  h2 { margin: 0; font-size: 14px; color: var(--muted); font-weight: 600; }
+  p { margin: 0; }
+  .note { color: var(--muted); font-size: 13px; font-weight: 400; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; min-width: 0; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .bar + .note, .bar + svg { margin-top: 8px; }
+  button, select { font: inherit; color: var(--text); background: var(--base); border: 1px solid var(--line); border-radius: 6px; padding: 5px 12px; cursor: pointer; }
+  button:hover, select:hover { border-color: var(--muted); }
+  button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--center); outline-offset: 2px; }
+  button.main { border-color: var(--barrel); font-weight: 600; }
+  button:disabled { opacity: .45; cursor: default; }
+  button[aria-pressed=true] { background: #3a3358; border-color: var(--barrel); font-weight: 600; }
+  .sep { width: 1px; align-self: stretch; background: var(--line); }
+  .slider { display: grid; grid-template-columns: 7.5em 1fr 21em; gap: 10px; align-items: center; margin-top: 10px; font-size: 13px; }
+  .slider output { color: var(--muted); font-variant-numeric: tabular-nums; }
+  input[type=range] { width: 100%; accent-color: var(--barrel); }
+  .phases { margin-bottom: 8px; gap: 6px; }
+  .phases button { padding: 2px 12px; font-size: 13px; color: var(--muted); }
+  .phases button[aria-current=true] { color: var(--panel); background: var(--fork); border-color: var(--fork); font-weight: 700; }
+  #explain { min-height: 3.4em; }
+  .views { display: grid; grid-template-columns: 1.25fr 1fr; gap: 12px; align-items: start; }
+  .side { display: grid; gap: 12px; min-width: 0; }
+  svg { display: block; width: 100%; height: auto; }
+  svg [data-key] { cursor: pointer; }
+  #watch { --ink: #f8f8f2; --hand: #f8f8f2; }
+  #watch.dial { --ink: #23252f; --hand: #1f3470; }
+  #watch .disc { display: none; }
+  #watch.dial .disc { display: inline; }
+  #watch.dial .gears, #watch.dial .plate, #watch.dial .dims { display: none; }
+  #watch.train .face, #watch.train .hands { display: none; }
+  #watch.skeleton .brand { display: none; }
+  .selected > path:first-child { stroke: #fff; stroke-width: 0.7; }
+  #watch.dial .selected > path:first-child { stroke: #ff9e80; stroke-width: 1.4; }
+  .path { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; margin-top: 6px; }
+  .path button { padding: 2px 9px; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+  .path b { font-weight: 600; color: var(--text); }
+  .path button.push { border-color: var(--fork); }
+  .path button.move { background: #4d4a2c; border-color: var(--fork); color: var(--text); }
+  .path i { color: var(--muted); font-style: normal; }
+  #part { display: grid; gap: 8px; margin-top: 8px; font-size: 14px; }
+  #part table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+  #part th { text-align: right; color: var(--muted); font-weight: 400; font-size: 12px; }
+  #part td { text-align: right; border-top: 1px solid var(--line); padding: 2px 0; }
+  #part th:first-child, #part td:first-child { text-align: left; }
+  #part dl { display: grid; grid-template-columns: 7em 1fr; gap: 2px 10px; margin: 0; }
+  #part dt { color: var(--muted); font-size: 13px; }
+  #part dd { margin: 0; font-variant-numeric: tabular-nums; }
+  .swatch { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px 18px; margin: 6px 0 0; }
+  .grid div { border-left: 3px solid var(--line); padding-left: 10px; }
+  .grid dt { color: var(--muted); font-size: 12px; }
+  .grid dd { margin: 0; font-size: 18px; font-variant-numeric: tabular-nums; }
+  .grid small { font-size: 12px; color: var(--muted); display: block; min-height: 1.7em; }
+  label.check { font-size: 13px; color: var(--muted); display: inline-flex; gap: 5px; align-items: center; }
+  @media (max-width: 860px) { .views { grid-template-columns: 1fr; } .slider { grid-template-columns: 1fr; gap: 2px; } }
+</style>
+</head>
+<body>
+<div class="page">
+  <header>
+    <h1>Watch Lens</h1><span>See inside every tick.</span>
+    <span class="note">Phase 0 の画面の試作。寸法と物理の値は仮の値です。</span>
+  </header>
+
+  <section class="panel" aria-label="時計の構造">
+    <div class="bar"><h2>時計の構造</h2><span class="bar" id="presets"></span></div>
+    <p class="note" id="presetNote"></p>
+  </section>
+
+  <section class="panel" aria-label="操作">
+    <div class="bar">
+      <button id="back">◀ Step Back</button>
+      <button id="step" class="main">Step ▶</button>
+      <button id="run">Run</button>
+      <button id="reset">Reset</button>
+      <select id="speed" aria-label="Run の速さ">
+        <option value="1">実際の速さ</option>
+        <option value="0.1" selected>1/10 の速さ</option>
+        <option value="0.02">1/50 の速さ</option>
+      </select>
+      <span class="sep"></span>
+      <button data-skip="60">1 分進める</button>
+      <button data-skip="3600">1 時間進める</button>
+      <button data-skip="21600">6 時間進める</button>
+      <button data-skip="86400">1 日進める</button>
+      <button id="wind">1 巻き巻く</button>
+    </div>
+    <div class="slider">
+      <label for="history">履歴</label><input id="history" type="range" min="0" max="0" value="0" /><output id="historyText"></output>
+    </div>
+    <div class="slider">
+      <label for="within">1 ビートの中</label><input id="within" type="range" min="0" max="1000" value="0" /><output id="withinText"></output>
+    </div>
+  </section>
+
+  <section class="panel" aria-label="いま起きていること">
+    <div class="bar phases" id="phases"></div>
+    <p id="explain" aria-live="polite"></p>
+  </section>
+
+  <div class="views">
+    <div class="side">
+    <section class="panel" aria-label="時計">
+      <div class="bar"><span class="bar" id="modes"></span><span class="sep"></span><span class="bar" id="layers"></span></div>
+      <svg id="watch" viewBox="-93 -93 186 186" role="img" aria-label="輪列と文字盤"></svg>
+    </section>
+  <section class="panel">
+    <h2>計測</h2>
+    <dl class="grid" id="meters"></dl>
+  </section>
+    </div>
+    <div class="side">
+      <section class="panel" aria-label="選んだ部品">
+        <div class="bar"><h2>部品</h2><select id="pick" aria-label="部品を選ぶ"></select><span class="note">図の部品を押しても選べます</span></div>
+        <div id="part"></div>
+      </section>
+      <section class="panel">
+        <h2>脱進機とテンプ</h2>
+        <svg id="escapement" viewBox="-125 -288 250 262" role="img" aria-label="ガンギ車、アンクル、テンプの拡大図"></svg>
+      </section>
+    </div>
+  </div>
+
+  <section class="panel">
+    <h2>力の通り道 <span class="note">（各軸のトルク。色の付いた部品は、いま動いている）</span></h2>
+    <div class="path" id="path"></div>
+  </section>
+</div>
+<script src="viewer-presets.js"></script>
+<script src="viewer-model.js"></script>
+<script>
+'use strict';
+const { DEG, LIFT, createMovement, createSession } = globalThis.WatchModel;
+const PRESETS = globalThis.WatchPresets;
+const MM = 10; // 図の 10 = 1 mm
+const $ = (id) => document.getElementById(id);
+const css = (name) => `var(--${name})`;
+const svg = (name, attrs = {}, parent) => {
+  const el = document.createElementNS('http://www.w3.org/2000/svg', name);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+  parent?.append(el);
+  return el;
+};
+const put = (el, html) => { if (el.dataset.html !== html) { el.dataset.html = html; el.innerHTML = html; } };
+const polar = (r, deg) => [r * Math.sin(deg * DEG), -r * Math.cos(deg * DEG)]; // 0° = 12 時、時計回り
+const plus = ([a, b], [c, d]) => [a + c, b + d];
+const points = (list) => 'M' + list.map(([x, y]) => `${x.toFixed(2)} ${y.toFixed(2)}`).join('L') + 'Z';
+
+// ---- 状態 ----
+let movement, session, watch;
+let selected = '二番車'; // 回転体の名前か、'アンクル'・'テンプ'
+let u = 0; // いまの記録から次の記録までの位置（引き伸ばした 0〜1）
+let motion = null; // { kind: 'step' | 'back' | 'run', … }
+let message = '';
+
+// ---- 歯車 ----
+const GEAR_NAMES = { barrel: '香箱の歯', 'cannon-pinion': '筒カナ', 'minute-pinion': '日の裏カナ', 'minute-wheel': '日の裏車', 'hour-wheel': '筒車', 'escape-pinion': 'ガンギカナ' };
+const gearName = (gear, body) => GEAR_NAMES[gear.id] ?? (gear.id.endsWith('-pinion') ? body.name.replace('車', 'カナ') : body.name);
+const gearPath = ({ teeth: z, module }) => {
+  const m = module * MM, root = (z * m) / 2 - 1.2 * m, tip = (z * m) / 2 + m, q = 360 / z, list = [];
+  for (let i = 0; i < z; i++) for (const [r, a] of [[root, -0.32], [tip, -0.12], [tip, 0.12], [root, 0.32]]) list.push(polar(r, q * (i + a)));
+  let d = points(list);
+  if (z >= 30 && z !== 72) { // 腕を残して抜く
+    const out = root * 0.84, inn = root * 0.24, n = 5, w = 7, wi = 22;
+    for (let k = 0; k < n; k++) {
+      const a = 72 * k + w, b = 72 * (k + 1) - w;
+      const [x1, y1] = polar(out, a), [x2, y2] = polar(out, b), [x3, y3] = polar(inn, b - wi + w), [x4, y4] = polar(inn, a + wi - w);
+      d += `M${x1} ${y1}A${out} ${out} 0 0 1 ${x2} ${y2}L${x3} ${y3}A${inn} ${inn} 0 0 0 ${x4} ${y4}Z`;
+    }
+  }
+  return d;
+};
+
+// ---- 脱進機（ガンギ車の歯先の半径を 100 とし、時計回りで描く。逆に回る構造では左右を反転する） ----
+const ROLLER = 12, BALANCE_RING = 82, FORK_TO_BALANCE = 71;
+const escapementShape = (m) => {
+  const z = m.wheel.teeth, impulse = m.wheelBeat * (7 / 9);
+  const half = ((Math.round((63 * z) / 360 - 0.5) + 0.5) * 180) / z; // アンクルがまたぐ角度の半分（n + 1/2 歯ぶん）
+  return { z, impulse, half, from: -half - impulse / 2, to: half - impulse / 2, forkY: -100 / Math.cos(half * DEG), reach: 100 * Math.tan(half * DEG) };
+};
+const buildEscapement = (parent, m, detail) => {
+  const shape = escapementShape(m), balanceY = shape.forkY - FORK_TO_BALANCE;
+  const root = svg('g', { transform: `scale(${m.escapeBody.rate[0] < 0 ? -1 : 1} 1)` }, parent);
+  const teeth = [];
+  for (let i = 0; i < shape.z; i++) {
+    const a = (360 / shape.z) * i;
+    teeth.push(polar(74, a - 13.4), polar(74, a - 9), polar(97, a - 3), polar(100, a), polar(74, a - 4.6));
+  }
+  const wheel = svg('g', { 'data-key': m.escapeBody.name }, root);
+  svg('path', { d: points(teeth) + 'M0 -62A62 62 0 1 0 0 62A62 62 0 1 0 0 -62Z', fill: css('escape'), 'fill-opacity': 0.45, stroke: css('escape'), 'stroke-width': 1, 'fill-rule': 'evenodd' }, wheel);
+  for (let k = 0; k < 4; k++) { const [x, y] = polar(64, k * 90 + 20); svg('line', { x1: 0, y1: 0, x2: x, y2: y, stroke: css('escape'), 'stroke-width': 7, opacity: 0.6 }, wheel); }
+
+  const fork = svg('g', { 'data-key': 'アンクル' }, root);
+  // ツメ: 歯の進む向きを t、外向きを r とした形を、歯先の円の上に置く
+  const lift = shape.reach * 3.85 * DEG, depth = shape.reach * 8.85 * DEG - 0.55, width = 100 * shape.impulse * DEG * 0.965;
+  const stone = (from) => {
+    const mid = (from + shape.impulse / 2) * DEG, [ox, oy] = polar(100, from);
+    const at = (t, r) => [ox + Math.cos(mid) * t + Math.sin(mid) * (r + lift), oy + Math.sin(mid) * t - Math.cos(mid) * (r + lift) - shape.forkY];
+    return { d: points([at(0, 0), at(width, -depth), at(width, 24), at(0, 24)]), hold: at(width / 2, 19) };
+  };
+  const a = stone(shape.from), b = stone(shape.to);
+  const arm = { fill: 'none', stroke: css('fork'), 'stroke-width': 9, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', opacity: 0.8 };
+  for (const { d } of [a, b]) svg('path', { d, fill: '#ff5555', 'fill-opacity': 0.85, stroke: '#ffb3b3', 'stroke-width': 0.8 }, fork);
+  svg('path', { d: `M${a.hold}L0 0L${b.hold}`, ...arm }, fork);
+  svg('path', { d: 'M0 0L0 -43', ...arm, 'stroke-width': 6 }, fork);
+  svg('path', { d: 'M-9 -64L-4 -52L-4 -49L4 -49L4 -52L9 -64L7 -44L-7 -44Z', fill: css('fork') }, fork);
+  svg('circle', { r: 4.5, fill: css('panel'), stroke: css('fork'), 'stroke-width': 2 }, fork);
+
+  const balance = svg('g', { 'data-key': 'テンプ' }, root);
+  svg('circle', { r: BALANCE_RING, fill: 'none', stroke: css('balance'), 'stroke-width': 7, opacity: 0.55 }, balance);
+  svg('path', { d: 'M-79 0L79 0', stroke: css('balance'), 'stroke-width': 6, opacity: 0.45 }, balance);
+  svg('circle', { r: 17, fill: css('panel'), stroke: css('balance'), 'stroke-width': 1.5, opacity: 0.9 }, balance);
+  svg('circle', { cx: 0, cy: ROLLER, r: 3.4, fill: '#ff5555', stroke: '#ffb3b3', 'stroke-width': 0.8 }, balance);
+  svg('circle', { cx: 0, cy: -BALANCE_RING, r: 4.5, fill: css('balance') }, balance);
+  const spring = svg('path', { fill: 'none', stroke: css('center'), 'stroke-width': detail ? 1.3 : 2.4, opacity: 0.9, 'pointer-events': 'none' }, root);
+  svg('circle', { cx: 0, cy: balanceY, r: 4, fill: css('balance') }, root);
+
+  return (beat, pose) => {
+    wheel.setAttribute('transform', `rotate(${(shape.from + m.wheelBeat * ((beat % (2 * shape.z)) + pose.wheel)) % 360})`);
+    const x = Math.max(-LIFT, Math.min(LIFT, pose.theta));
+    fork.setAttribute('transform', `translate(0 ${shape.forkY}) rotate(${(-x * 5) / LIFT})`);
+    balance.setAttribute('transform', `translate(0 ${balanceY}) rotate(${pose.theta})`);
+    const list = [];
+    for (let i = 0; i <= 150; i++) {
+      const s = i / 150, [px, py] = polar(19 + 40 * s, 360 * 5 * s + pose.theta * (1 - s));
+      list.push(`${px.toFixed(1)} ${(py + balanceY).toFixed(1)}`);
+    }
+    spring.setAttribute('d', 'M' + list.join('L'));
+  };
+};
+
+// ---- 時計の図（輪列、文字盤、針、寸法）。構造を選ぶたびに作り直す ----
+const buildWatch = (m) => {
+  const root = $('watch'), zoom = $('escapement');
+  root.replaceChildren();
+  zoom.replaceChildren();
+  svg('circle', { r: 91, fill: '#2b2d3a', stroke: css('line'), 'stroke-width': 0.6, class: 'plate' }, root);
+  const gears = svg('g', { class: 'gears' }, root);
+  const layer = { main: svg('g', {}, gears), escapement: svg('g', {}, gears), motion: svg('g', {}, gears) };
+  const at = (body) => body.at.map((v) => v * MM);
+
+  // 噛み合う歯と谷がそろう角度: z1(α − φ1)/360 + z2(α + 180 − φ2)/360 の端数を 1/2 にする
+  const phase = new Map();
+  for (const body of m.bodies) for (const { gear, other, angle, first } of body.links) {
+    if (!first) continue;
+    const phi = phase.get(gear.id) ?? 0;
+    phase.set(gear.id, phi);
+    phase.set(other.id, angle + 180 + (gear.teeth * (angle - phi)) / other.teeth - 180 / other.teeth);
+  }
+  const spinning = [];
+  const onPath = (body) => m.path.includes(body);
+  for (const body of [...m.path, ...m.bodies.filter((b) => !onPath(b))]) {
+    for (const gear of [...body.gears].sort((a, b) => b.teeth - a.teeth)) {
+      const main = onPath(body) && body.links.some((l) => l.gear === gear && onPath(l.to));
+      const g = svg('g', { 'data-key': body.name }, layer[main ? 'main' : 'motion']);
+      const color = css(main ? body.color : 'motion');
+      svg('path', { d: gearPath(gear), fill: color, 'fill-opacity': gear.teeth <= 15 ? 0.95 : 0.3, stroke: color, 'stroke-width': 0.35, 'fill-rule': 'evenodd' }, g);
+      if (body.spring && gear.teeth === 72) {
+        const spiral = [];
+        for (let a = 0; a <= 2160; a += 12) spiral.push(polar(6 + a * 0.0118, a).map((v) => v.toFixed(2)).join(' '));
+        svg('path', { d: 'M' + spiral.join('L'), fill: 'none', stroke: color, 'stroke-width': 0.6, opacity: 0.75 }, g);
+      }
+      spinning.push({ el: g, body, phase: phase.get(gear.id) ?? 0 });
+    }
+  }
+  const scale = (m.wheel.diameter * MM) / 200, shape = escapementShape(m);
+  const poseSmall = buildEscapement(svg('g', { transform: `translate(${at(m.escapeBody)}) rotate(${m.balanceAngle}) scale(${scale})` }, layer.escapement), m, false);
+  const balanceAt = plus(at(m.escapeBody), polar((FORK_TO_BALANCE - shape.forkY) * scale, m.balanceAngle));
+  const forkAt = plus(at(m.escapeBody), polar(-shape.forkY * scale, m.balanceAngle));
+
+  // 文字盤: 時針・分針の軸を中心にし、秒針の軸が別なら、そこに小さな文字盤を置く
+  const face = svg('g', { class: 'face', 'pointer-events': 'none' }, root);
+  svg('circle', { r: 91, fill: '#f2eee1', stroke: '#c9c2ab', 'stroke-width': 1.2, class: 'disc' }, face);
+  const tick = (center, r1, r2, deg, width) => { const a = plus(center, polar(r1, deg)), b = plus(center, polar(r2, deg)); svg('line', { x1: a[0], y1: a[1], x2: b[0], y2: b[1], stroke: css('ink'), 'stroke-width': width }, face); };
+  const word = (x, y, size, text, attrs = {}) => { svg('text', { x, y: y + size * 0.36, 'font-size': size, fill: css('ink'), 'text-anchor': 'middle', ...attrs }, face).textContent = text; };
+  for (let i = 0; i < 60; i++) tick([0, 0], i % 5 ? 85.5 : 82.5, 88, i * 6, i % 5 ? 0.45 : 1.5);
+  for (let i = 1; i <= 12; i++) { const [x, y] = polar(73.5, i * 30); word(x, y, 11.5, String(i), { 'font-weight': 600 }); }
+  word(0, -45, 6.4, 'WATCH LENS', { 'letter-spacing': 0.8, 'font-weight': 600, class: 'brand' });
+  word(0, -37, 4, `${m.beatsPerHour.toLocaleString('ja-JP')} 振動/時`, { class: 'brand' });
+  const secondBody = m.bodies.find((b) => b.hands.includes('second'));
+  const small = secondBody && Math.hypot(...secondBody.at) > 0.5;
+  if (small) {
+    const c = at(secondBody);
+    svg('circle', { cx: c[0], cy: c[1], r: 20, fill: css('ink'), 'fill-opacity': 0.07, stroke: css('ink'), 'stroke-width': 0.4 }, face);
+    for (let i = 0; i < 60; i++) tick(c, i % 5 ? 18.2 : 16.8, 19.4, i * 6, i % 5 ? 0.25 : 0.7);
+    for (const [deg, text] of [[0, '60'], [90, '15'], [180, '30'], [270, '45']]) { const [x, y] = plus(c, polar(12.8, deg)); word(x, y, 4.6, text); }
+  }
+  const handLayer = svg('g', { class: 'hands' }, root);
+  const start = { hour: (m.startSeconds / 43200) * 360, minute: ((m.startSeconds % 3600) / 3600) * 360, second: (m.startSeconds % 60) * 6 };
+  const SHAPES = { hour: [50, 3], minute: [77, 2.3], second: small ? [16.5, 0.7] : [80, 0.8] };
+  const hands = [];
+  for (const kind of ['hour', 'minute', 'second']) {
+    const body = m.bodies.find((b) => b.hands.includes(kind));
+    if (!body) continue;
+    const [length, w] = SHAPES[kind], tail = kind === 'second' ? length * 0.25 : length * 0.13;
+    const g = svg('g', { 'data-key': body.name }, handLayer);
+    const color = kind === 'second' ? '#ff5555' : css('hand');
+    svg('path', { d: `M${-w * 0.7} ${tail}L${-w} ${-length * 0.45}L0 ${-length}L${w} ${-length * 0.45}L${w * 0.7} ${tail}Z`, fill: color, stroke: css('panel'), 'stroke-width': 0.3 }, g);
+    svg('circle', { r: Math.max(1.6, w * 1.5), fill: color }, g);
+    hands.push({ g, body, start: start[kind] });
+  }
+
+  // 名前と寸法
+  const names = svg('g', { class: 'gears', 'pointer-events': 'none' }, root);
+  const caption = (parent, [x, y], text, color, size = 5) => { svg('text', { x, y: y + size * 0.36, fill: color, 'font-size': size, 'font-weight': 600, 'text-anchor': 'middle', stroke: '#1b1c25', 'stroke-width': 1.3, 'paint-order': 'stroke' }, parent).textContent = text; };
+  const radius = (body) => Math.max(...body.gears.map((g) => (g.teeth * g.module * MM) / 2), body.escape ? (body.escape.diameter * MM) / 2 : 0);
+  for (const body of m.path) caption(names, plus(at(body), polar(radius(body) * 0.68, body.label)), body.name, css(body.color));
+  caption(names, plus(balanceAt, polar(12, 180)), 'テンプ', css('balance'), 4.4);
+  const dims = svg('g', { class: 'dims', 'pointer-events': 'none' }, root);
+
+  const poseLarge = buildEscapement(zoom, m, true);
+  for (const [x, y, text, color] of [[-118, -268, 'テンプ', 'balance'], [58, -268, 'ヒゲゼンマイ', 'center'], [-118, shape.forkY + 5, 'アンクル', 'fork'], [-21, -44, 'ガンギ車', 'escape']]) {
+    svg('text', { x, y, fill: css(color), 'font-size': 10.5, stroke: css('panel'), 'stroke-width': 3, 'paint-order': 'stroke', 'pointer-events': 'none' }, zoom).textContent = text;
+  }
+
+  return {
+    layer, names, dims,
+    pose(beat, pose) {
+      for (const w of spinning) w.el.setAttribute('transform', `translate(${at(w.body)}) rotate(${m.angleOf(w.body, beat, pose.wheel) + w.phase})`);
+      for (const h of hands) h.g.setAttribute('transform', `translate(${at(h.body)}) rotate(${h.start + m.angleOf(h.body, beat, pose.wheel)})`);
+      poseSmall(beat, pose);
+      poseLarge(beat, pose);
+    },
+    /** 選んだ部品を縁取り、直径と中心距離を書き込む。 */
+    select(key) {
+      for (const el of document.querySelectorAll('[data-key]')) el.classList.toggle('selected', el.dataset.key === key);
+      dims.replaceChildren();
+      const line = (a, b, attrs = {}) => svg('line', { x1: a[0], y1: a[1], x2: b[0], y2: b[1], stroke: '#fff', 'stroke-width': 0.6, ...attrs }, dims);
+      const across = (c, r, text) => {
+        svg('circle', { cx: c[0], cy: c[1], r, fill: 'none', stroke: '#fff', 'stroke-width': 0.5, 'stroke-dasharray': '2 1.4' }, dims);
+        const a = plus(c, [-r, 0]), b = plus(c, [r, 0]);
+        line(a, b);
+        for (const [p, s] of [[a, 1], [b, -1]]) svg('path', { d: points([p, plus(p, [3.2 * s, 1.1]), plus(p, [3.2 * s, -1.1])]), fill: '#fff' }, dims);
+        caption(dims, plus(c, [0, r < 25 ? r + 5 : 4.6]), text, '#fff', 4.6); // 小さい部品では、外に書く
+      };
+      const body = m.bodies.find((b) => b.name === key);
+      if (body) {
+        const c = at(body), r = radius(body);
+        for (const link of body.links) {
+          if (link.distance === 0 || (!shown.motion && !(onPath(body) && onPath(link.to)))) continue;
+          const to = at(link.to);
+          line(c, to, { 'stroke-dasharray': '0.6 1.6', 'stroke-linecap': 'round', 'stroke-width': 0.9 });
+          caption(dims, [c[0] + (to[0] - c[0]) * 0.62, c[1] + (to[1] - c[1]) * 0.62 - 3], `${link.distance.toFixed(2)} mm`, css('fork'), 4.2);
+        }
+        across(c, r, `⌀ ${((2 * r) / MM).toFixed(2)} mm`);
+      } else if (key === 'テンプ') across(balanceAt, BALANCE_RING * scale, `⌀ ${((2 * BALANCE_RING * scale) / MM).toFixed(2)} mm`);
+      else svg('circle', { cx: forkAt[0], cy: forkAt[1], r: 14, fill: 'none', stroke: '#fff', 'stroke-width': 0.5, 'stroke-dasharray': '2 1.4' }, dims);
+    },
+    balanceDiameter: (2 * BALANCE_RING * scale) / MM,
+  };
+};
+
+// ---- 表示の切り替え ----
+const MODES = [['skeleton', '重ねる'], ['train', '輪列'], ['dial', '文字盤']];
+let mode = 'skeleton';
+const setMode = (next) => {
+  mode = next;
+  $('watch').setAttribute('class', mode);
+  $('layers').style.visibility = mode === 'dial' ? 'hidden' : '';
+  [...$('modes').children].forEach((b, i) => b.setAttribute('aria-pressed', String(MODES[i][0] === mode)));
+};
+for (const [key, text] of MODES) {
+  const button = Object.assign(document.createElement('button'), { textContent: text });
+  button.addEventListener('click', () => setMode(key));
+  $('modes').append(button);
+}
+const shown = { main: true, escapement: true, motion: false, names: true, dims: true };
+const applyLayers = () => {
+  for (const key of ['main', 'escapement', 'motion']) watch.layer[key].style.display = shown[key] ? '' : 'none';
+  watch.names.style.visibility = shown.names ? '' : 'hidden';
+  watch.dims.style.visibility = shown.dims ? '' : 'hidden';
+};
+for (const [key, text] of [['main', '表輪列'], ['escapement', '脱進機'], ['motion', '日の裏'], ['names', '名前'], ['dims', '寸法']]) {
+  const label = Object.assign(document.createElement('label'), { className: 'check' });
+  const box = Object.assign(document.createElement('input'), { type: 'checkbox', checked: shown[key] });
+  box.addEventListener('change', () => { shown[key] = box.checked; applyLayers(); watch.select(selected); });
+  box.dataset.layer = key;
+  label.append(box, text);
+  $('layers').append(label);
+}
+
+// ---- 1 ビートの中の見せ方: 速すぎる区間を引き伸ばす ----
+const PHASES = [['rest', '静止'], ['unlock', '解放'], ['impulse', '衝撃'], ['drop', '落下'], ['hold', '静止']];
+const SHARE = [0.2, 0.16, 0.3, 0.12, 0.22];
+const STARTS = SHARE.map((_, i) => SHARE.slice(0, i).reduce((a, b) => a + b, 0));
+const locate = (v) => { // 引き伸ばした位置 0〜1 → 区間と割合
+  let i = SHARE.length - 1;
+  while (i > 0 && v < STARTS[i]) i--;
+  return [i, Math.min(1, (v - STARTS[i]) / SHARE[i])];
+};
+const stretched = (beat, seconds) => { // 実際の時間 → 引き伸ばした位置
+  let i = beat.segments.length - 1;
+  while (i > 0 && seconds < beat.segments[i].t) i--;
+  return STARTS[i] + SHARE[i] * Math.min(1, (seconds - beat.segments[i].t) / beat.segments[i].seconds);
+};
+PHASES.forEach(([, text], i) => {
+  const button = Object.assign(document.createElement('button'), { textContent: text });
+  button.addEventListener('click', () => { halt(); u = STARTS[i] + SHARE[i] * 0.5; draw(); });
+  $('phases').append(button);
+});
+
+// ---- 数値の書き方 ----
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const digits = (v, n = 3) => Number(v.toPrecision(n)).toLocaleString('ja-JP', { maximumFractionDigits: 8 });
+const fixed = (v, n) => { const t = v.toFixed(n); return Number(t) === 0 ? t.replace('-', '') : t; }; // 「-0.0」を出さない
+const nano = (j) => `${fixed(j * 1e9, 1)} nJ`;
+const newton = (t) => (t === 0 ? '0' : t >= 1e-3 ? `${(t * 1e3).toFixed(2)} mN·m` : t >= 1e-6 ? `${(t * 1e6).toFixed(2)} µN·m` : `${(t * 1e9).toFixed(0)} nN·m`);
+const clock = (seconds) => [(seconds / 3600) % 24, (seconds / 60) % 60, seconds % 60].map((v) => String(Math.floor(v)).padStart(2, '0')).join(':');
+const span = (seconds) => {
+  const h = Math.floor(seconds / 3600), m = Math.floor((seconds % 3600) / 60), s = seconds % 60;
+  return [h && `${h} 時間`, m && `${m} 分`, s && `${digits(s)} 秒`].filter(Boolean).join(' ');
+};
+const speed = (body) => {
+  const perSecond = (Math.abs(body.rate[0]) / body.rate[1]) * movement.beatsPerSecond;
+  const [value, unit] = perSecond * 60 >= 0.1 ? [perSecond * 60, '分'] : perSecond * 3600 >= 0.1 ? [perSecond * 3600, '時'] : [perSecond * 86400, '日'];
+  return { period: span(1 / perSecond), rate: `${digits(value)} 回転/${unit}` };
+};
+
+// ---- 選んだ部品 ----
+const rows = (list) => `<dl>${list.filter(Boolean).map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
+const partInfo = (state, beat, pose) => {
+  const m = movement;
+  if (selected === 'アンクル') {
+    const x = Math.max(-LIFT, Math.min(LIFT, pose.theta));
+    return rows([['動き', `1 ビートに 1 回、左右に倒れる（1 秒に ${digits(m.beatsPerSecond)} 回）`], ['振れる角度', '±5°'], ['またぐ歯', `${(escapementShape(m).half * m.wheel.teeth) / 180} 枚ぶん`], ['ツメ', '2 つ（入りヅメ・出ヅメ）'], ['いまの角度', `${fixed((-x * 5) / LIFT, 1)}°`]]);
+  }
+  if (selected === 'テンプ') {
+    const amplitude = Math.abs(state.theta);
+    return rows([
+      ['振動数', `${m.beatsPerHour.toLocaleString('ja-JP')} 振動/時（1 往復 ${digits(2 / m.beatsPerSecond)} 秒、${digits(m.beatsPerSecond / 2)} Hz）`],
+      ['振り角', `${(amplitude / DEG).toFixed(1)}°`],
+      ['最大の速さ', `約 ${digits((m.omega0 * amplitude * 60) / (2 * Math.PI))} 回転/分（中心を通るとき）`],
+      ['直径', `${watch.balanceDiameter.toFixed(2)} mm`],
+      ['慣性モーメント', `${digits(m.balance.inertia * 1e10)} mg·cm²`],
+      ['ヒゲゼンマイ', `ばね定数 ${digits(m.stiffness * 1e9)} nN·m/rad`],
+      ['いまの角度', `${fixed(pose.theta, 1)}°`],
+    ]);
+  }
+  const body = m.bodies.find((b) => b.name === selected);
+  const table = [...body.gears.map((g) => [gearName(g, body), g.teeth, g.module.toFixed(3), (g.teeth * g.module).toFixed(2), ((g.teeth + 2) * g.module).toFixed(2)]),
+    ...(body.escape ? [['ガンギ車', body.escape.teeth, '—', '—', body.escape.diameter.toFixed(2)]] : [])];
+  const { period, rate } = speed(body);
+  const turned = (((m.angleOf(body, state.beat, pose.wheel) % 360) + 360) % 360).toFixed(2);
+  const angle = turned === '360.00' ? '0.00' : turned;
+  const HAND = { hour: '時針', minute: '分針', second: '秒針' };
+  return `<table><tr><th></th><th>歯数</th><th>モジュール</th><th>ピッチ円 mm</th><th>歯先円 mm</th></tr>${table.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</table>` + rows([
+    ['回転', `${period}で 1 回転、${body.rate[0] > 0 ? '時計回り' : '反時計回り'}`],
+    ['速さ', `${rate}（1 ビートに ${digits((Math.abs(body.rate[0]) / body.rate[1]) * 360)}°）`],
+    ['噛み合う相手', body.links.map((l) => `${l.to.name}（${l.gear.teeth} : ${l.other.teeth}、中心距離 ${l.distance.toFixed(2)} mm）`).join('<br>')],
+    ['トルク', body.gain === undefined ? '力の通り道の外（針を回すだけ）' : beat.stop ? '0' : newton(m.torqueOf(state, body))],
+    body.hands.length > 0 && ['付いている針', body.hands.map((k) => HAND[k]).join('・')],
+    body.spring && ['ゼンマイ', `満巻き ${m.spring.turns} 巻き、${span(m.reserveSeconds)}動く`],
+    ['いまの角度', `${angle}°`],
+  ]);
+};
+const showMotion = () => { shown.motion = true; $('layers').querySelector('[data-layer=motion]').checked = true; applyLayers(); };
+const select = (key) => {
+  selected = key;
+  const body = movement.bodies.find((b) => b.name === key);
+  if (body && !movement.path.includes(body)) showMotion(); // 日の裏の部品を選んだら、その層を出す
+  $('pick').value = key; watch.select(key); draw();
+};
+$('pick').addEventListener('change', (e) => select(e.target.value));
+for (const id of ['watch', 'escapement']) $(id).addEventListener('click', (e) => { const el = e.target.closest('[data-key]'); if (el) select(el.dataset.key); });
+$('path').addEventListener('click', (e) => { const el = e.target.closest('button'); if (el) select(el.dataset.part); });
+
+// ---- 解説 ----
+const explain = (state, beat, phase, atStart) => {
+  if (message) return message;
+  if (beat.stop) return `${beat.stop}で止まっています。${beat.stop === 'ゼンマイ切れ' ? '「1 巻き巻く」で、また動きます。' : ''}`;
+  const energy = movement.energyOf(state, beat);
+  const [inside, other] = state.beat % 2 === 0 ? ['入りヅメ', '出ヅメ'] : ['出ヅメ', '入りヅメ'];
+  const from = Math.abs(state.theta / DEG).toFixed(1), to = Math.abs(beat.next.theta / DEG).toFixed(1);
+  if (atStart) {
+    const cause = session.record.cause;
+    if (cause === 'wind') return 'ゼンマイを巻きました。時間は進まず、残量だけが増えました。Step Back で、巻く前に戻れます。';
+    if (cause === 'start') return `テンプが ${from}° まで振れて、折り返すところです。ガンギ車は${inside}に止められています。Step で 1 ビート（約 ${digits(movement.nominal)} 秒）進みます。`;
+    const before = session.position > session.oldest ? session.at(session.position - 1).state : null;
+    const done = before && movement.beatOf(before);
+    if (!done || done.stop) return `テンプが ${from}° で折り返すところです。`;
+    const e = movement.energyOf(before, done);
+    const second = 360 / (60 * movement.beatsPerSecond);
+    return `1 ビート終わりました。テンプはガンギ車から ${nano(e.impulse)} もらい、解放に ${nano(e.unlock)}、摩擦に ${nano(e.friction)} 使いました（差は ${nano(e.change)}）。秒針は ${digits(second)}° 進み、テンプは ${from}° で折り返すところです。`;
+  }
+  switch (phase) {
+    case 'rest': return `テンプが ${from}° の折り返しから戻ってきます。ガンギ車は${inside}に止められたままです。ゼンマイの力は歯車を伝わってガンギ車まで来て、そこで待っています。`;
+    case 'unlock': return `テンプの振り石がアンクルを押し、${inside}をガンギ車の歯から外します。この仕事はテンプの持ち出しで、${nano(energy.unlock)} 使います。`;
+    case 'impulse': return `外れた歯が${inside}の斜面を押し、アンクルを通してテンプを押します。テンプは ${nano(energy.impulse)} もらいます。輪列と針が動くのは、この衝撃と次の落下の間だけで、実際には ${((beat.segments[2].seconds + beat.segments[3].seconds) * 1000).toFixed(1)} ミリ秒です。`;
+    case 'drop': return `歯が${inside}を離れました。ガンギ車は、次の歯が${other}に当たるまで少しだけ空回りします。当たって止まる音が、チクタクの一部です。`;
+    default: return `${other}が次の歯を受け止め、輪列は止まりました。テンプだけがそのまま振れ続け、${to}° でヒゲゼンマイに引き戻されます。`;
+  }
+};
+
+const draw = () => {
+  const m = movement, state = session.record.state, beat = m.beatOf(state);
+  if (beat.stop) u = 0;
+  const [index, ratio] = locate(u);
+  const pose = beat.stop ? { phase: 'rest', theta: state.theta / DEG, wheel: 0 } : m.poseAt(beat, index, ratio);
+  watch.pose(state.beat, pose);
+
+  [...$('phases').children].forEach((el, i) => el.setAttribute('aria-current', String(!beat.stop && i === index)));
+  const text = explain(state, beat, pose.phase, u === 0);
+  if ($('explain').textContent !== text) $('explain').textContent = text;
+  put($('part'), partInfo(state, beat, pose));
+
+  const turning = pose.phase === 'impulse' || pose.phase === 'drop';
+  const items = [
+    ...m.path.map((b) => ({ name: b.name, value: newton(beat.stop ? 0 : m.torqueOf(state, b)), move: turning, push: true })),
+    { name: 'アンクル', value: '', move: pose.phase === 'impulse' || pose.phase === 'unlock', push: pose.phase !== 'drop' },
+    { name: 'テンプ', value: pose.phase === 'impulse' ? newton(m.impulseTorque(state)) : '0', move: u > 0, push: false },
+  ];
+  put($('path'), items.map((x) => `<button data-part="${x.name}" class="${beat.stop ? '' : x.move ? 'move' : x.push ? 'push' : ''}"><b>${x.name}</b> ${x.value}</button>`).join('<i>→</i>'));
+
+  // 日差: 直近の 1 分まで（操作の記録をまたいでもよいように、ビート数と時刻の差で求める）
+  const past = session.at(Math.max(session.oldest, session.position - 60 * m.beatsPerSecond)).state;
+  const beats = state.beat - past.beat;
+  const rate = beats > 0 ? ((beats * m.nominal) / (state.t - past.t) - 1) * 86400 : null;
+  const left = m.remaining(state);
+  const meters = [
+    ['針の示す時刻', clock(m.startSeconds + state.beat * m.nominal), `動き始めから ${Math.floor((state.beat * m.nominal) / 3600)} 時間 ${Math.floor(((state.beat * m.nominal) / 60) % 60)} 分`],
+    ['ゼンマイの残量', `${((left / m.spring.turns) * 100).toFixed(1)}%`, `${left.toFixed(2)} 巻き / ${m.spring.turns} 巻き`],
+    ['テンプの振り角', `${Math.abs(state.theta / DEG).toFixed(1)}°`, ''],
+    ['日差', rate === null ? '—' : `${rate >= 0.05 ? '+' : ''}${fixed(rate, 1)} 秒/日`, rate === null ? '' : `直近 ${beats} ビート`],
+    ['ビート数', state.beat.toLocaleString('ja-JP'), `1 秒に ${m.beatsPerSecond} ビート`],
+    ['満巻きで動く時間', span(m.reserveSeconds), ''],
+  ];
+  put($('meters'), meters.map(([k, v, s]) => `<div><dt>${k}</dt><dd>${v} <small>${s}</small></dd></div>`).join(''));
+
+  const history = $('history');
+  history.min = session.oldest; history.max = session.latest; history.value = session.position;
+  $('historyText').textContent = `記録 ${session.position.toLocaleString('ja-JP')}（${session.oldest.toLocaleString('ja-JP')}〜${session.latest.toLocaleString('ja-JP')}）`;
+  $('within').value = Math.round(u * 1000);
+  const seconds = beat.stop ? 0 : beat.segments[index].t + beat.segments[index].seconds * ratio;
+  $('withinText').textContent = `${(seconds * 1000).toFixed(1)} ms${beat.stop ? '' : ` / ${(beat.seconds * 1000).toFixed(1)} ms`}`;
+  $('back').disabled = session.position === session.oldest && u === 0;
+  $('run').textContent = motion?.kind === 'run' ? 'Pause' : 'Run';
+};
+
+// ---- 構造を選ぶ ----
+const choose = (preset) => {
+  halt();
+  u = 0;
+  movement = createMovement(preset);
+  session = createSession(movement);
+  watch = buildWatch(movement);
+  applyLayers();
+  [...$('presets').children].forEach((b, i) => b.setAttribute('aria-pressed', String(PRESETS[i] === preset)));
+  $('presetNote').textContent = preset.note;
+  const names = [...movement.path, ...movement.bodies.filter((b) => !movement.path.includes(b))].map((b) => b.name);
+  names.splice(movement.path.length, 0, 'アンクル', 'テンプ');
+  $('pick').replaceChildren(...names.map((name) => Object.assign(document.createElement('option'), { value: name, textContent: name })));
+  select(names.includes(selected) ? selected : '二番車');
+};
+for (const preset of PRESETS) {
+  const button = Object.assign(document.createElement('button'), { textContent: preset.name });
+  button.addEventListener('click', () => choose(preset));
+  $('presets').append(button);
+}
+
+// ---- 動き ----
+const nextIsWind = () => session.position < session.latest && session.at(session.position + 1).cause === 'wind';
+const halt = () => { motion = null; message = ''; };
+const advance = () => { const stop = session.step(); u = 0; if (stop) motion = null; return stop; };
+const tick = (now) => {
+  if (motion) {
+    const dt = Math.min(0.1, Math.max(0, (now - motion.last) / 1000));
+    motion.last = Math.max(now, motion.last);
+    if (motion.kind === 'step') {
+      u += dt / 2.4;
+      if (u >= 1) { advance(); motion = null; }
+    } else if (motion.kind === 'back') {
+      u -= dt / 1.6;
+      if (u <= 0) { u = 0; motion = null; }
+    } else {
+      motion.seconds += dt * Number($('speed').value);
+      for (;;) {
+        if (nextIsWind()) { advance(); continue; }
+        const beat = movement.beatOf(session.record.state);
+        if (beat.stop) { u = 0; motion = null; break; }
+        if (motion.seconds < beat.seconds) { u = stretched(beat, motion.seconds); break; }
+        motion.seconds -= beat.seconds;
+        if (advance()) break;
+      }
+    }
+    draw();
+  }
+  requestAnimationFrame(tick);
+};
+const start = (kind, extra) => { message = ''; motion = { kind, last: performance.now(), ...extra }; };
+const doStep = () => {
+  if (motion?.kind === 'step') { advance(); motion = null; draw(); return; } // もう一度押したら、すぐ終わりまで
+  halt();
+  if (calm || nextIsWind() || movement.beatOf(session.record.state).stop) { advance(); draw(); return; }
+  start('step');
+};
+const doBack = () => {
+  if (motion?.kind === 'back') { u = 0; motion = null; draw(); return; }
+  halt();
+  if (u > 0) { if (calm) u = 0; else start('back'); draw(); return; }
+  const cause = session.record.cause;
+  if (session.stepBack() && cause === 'beat' && !calm) { u = 1; start('back'); }
+  draw();
+};
+const doRun = () => {
+  if (motion?.kind === 'run') { halt(); draw(); return; }
+  halt();
+  const beat = movement.beatOf(session.record.state);
+  if (beat.stop) { draw(); return; }
+  const [i, r] = locate(u);
+  start('run', { seconds: beat.segments[i].t + beat.segments[i].seconds * r });
+};
+$('step').addEventListener('click', doStep);
+$('back').addEventListener('click', doBack);
+$('run').addEventListener('click', doRun);
+$('reset').addEventListener('click', () => { halt(); u = 0; session.reset(); draw(); });
+$('wind').addEventListener('click', () => { halt(); u = 0; if (movement.remaining(session.record.state) > movement.spring.turns - 0.01 || !session.wind(1)) message = 'ほぼ満巻きなので、これ以上は巻けません。「6 時間進める」で少しほどいてから試してください。'; draw(); });
+$('history').addEventListener('input', (e) => { halt(); u = 0; session.seek(Number(e.target.value)); draw(); });
+$('within').addEventListener('input', (e) => { halt(); u = Number(e.target.value) / 1000; draw(); });
+for (const button of document.querySelectorAll('[data-skip]')) {
+  button.addEventListener('click', () => {
+    halt(); u = 0;
+    $('explain').textContent = '計算しています…';
+    setTimeout(() => { // 上の文を先に見せる
+      session.seek(session.latest); // 記録のある範囲は、最後まで飛ばす
+      session.step(Number(button.dataset.skip) * movement.beatsPerSecond);
+      draw();
+    }, 30);
+  });
+}
+document.addEventListener('keydown', (e) => {
+  const on = e.target instanceof Element ? e.target : document.body;
+  if (on.matches('input, select') || (on.matches('button') && e.key === ' ')) return;
+  if (e.key === 'ArrowRight') doStep(); else if (e.key === 'ArrowLeft') doBack(); else if (e.key === ' ') doRun(); else return;
+  e.preventDefault();
+});
+
+// 確かめ用: #m=sweep&beats=480&u=0.5&mode=dial&part=四番車 で、その位置から開く
+{
+  const params = new URLSearchParams(location.hash.slice(1));
+  selected = params.get('part') ?? selected;
+  setMode(MODES.some(([key]) => key === params.get('mode')) ? params.get('mode') : mode);
+  if (params.get('motion')) shown.motion = $('layers').querySelector('[data-layer=motion]').checked = true;
+  choose(PRESETS.find((p) => p.id === params.get('m')) ?? PRESETS[0]);
+  if (params.has('beats')) session.step(Math.min(1_300_000, Math.max(0, Number(params.get('beats')) || 0)));
+  if (params.has('u')) u = Math.min(1, Math.max(0, Number(params.get('u')) || 0));
+}
+draw();
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

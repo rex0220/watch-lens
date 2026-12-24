@@ -1,0 +1,41 @@
+{
+  "format": "watch-lens-movement",
+  "version": 1,
+  "name": "スモールセコンド",
+  "beatsPerHour": 28800,
+  "start": "10:08:00",
+  "parts": [
+    { "id": "spring", "type": "mainspring", "turns": 7, "torqueFull": 0.008, "torqueEmpty": 0.004 },
+    { "id": "barrel", "type": "gear", "teeth": 72, "module": 0.1 },
+    { "id": "center-pinion", "type": "gear", "teeth": 12, "module": 0.1 },
+    { "id": "center-wheel", "type": "gear", "teeth": 80, "module": 0.1 },
+    { "id": "third-pinion", "type": "gear", "teeth": 10, "module": 0.1 },
+    { "id": "third-wheel", "type": "gear", "teeth": 75, "module": 0.1 },
+    { "id": "fourth-pinion", "type": "gear", "teeth": 10, "module": 0.1 },
+    { "id": "fourth-wheel", "type": "gear", "teeth": 84, "module": 0.1 },
+    { "id": "escape-pinion", "type": "gear", "teeth": 7, "module": 0.1 },
+    { "id": "second-hand", "type": "hand", "kind": "second" },
+    { "id": "escape-wheel", "type": "escapement_wheel", "teeth": 20, "diameter": 4.4 },
+    { "id": "cannon-pinion", "type": "gear", "teeth": 10, "module": 0.1 },
+    { "id": "minute-wheel", "type": "gear", "teeth": 30, "module": 0.1 },
+    { "id": "minute-pinion", "type": "gear", "teeth": 8, "module": 0.1 },
+    { "id": "hour-wheel", "type": "gear", "teeth": 32, "module": 0.1 },
+    { "id": "minute-hand", "type": "hand", "kind": "minute" },
+    { "id": "hour-hand", "type": "hand", "kind": "hour" }
+  ],
+  "connections": [
+    { "type": "fixed", "name": "香箱", "parts": ["spring", "barrel"] },
+    { "type": "mesh", "parts": ["barrel", "center-pinion"], "angle": 170 },
+    { "type": "fixed", "name": "二番車", "parts": ["center-pinion", "center-wheel", "cannon-pinion", "minute-hand"] },
+    { "type": "mesh", "parts": ["center-wheel", "third-pinion"], "angle": 123 },
+    { "type": "fixed", "name": "三番車", "parts": ["third-pinion", "third-wheel"] },
+    { "type": "mesh", "parts": ["third-wheel", "fourth-pinion"], "angle": 242.7 },
+    { "type": "fixed", "name": "四番車", "parts": ["fourth-pinion", "fourth-wheel", "second-hand"] },
+    { "type": "mesh", "parts": ["fourth-wheel", "escape-pinion"], "angle": 270 },
+    { "type": "fixed", "name": "ガンギ車", "parts": ["escape-pinion", "escape-wheel"] },
+    { "type": "mesh", "parts": ["cannon-pinion", "minute-wheel"], "angle": 60 },
+    { "type": "fixed", "name": "日の裏車", "parts": ["minute-wheel", "minute-pinion"] },
+    { "type": "mesh", "parts": ["minute-pinion", "hour-wheel"], "angle": 240 },
+    { "type": "fixed", "name": "筒車", "parts": ["hour-wheel", "hour-hand"] }
+  ]
+}

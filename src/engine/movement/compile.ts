@@ -1,0 +1,288 @@
+import { absolute, equals, multiply, negate, type Ratio, ratio, ZERO } from '../ratio';
+import type {
+  Diagnostic,
+  DiagnosticCode,
+  EscapeWheel,
+  Fixed,
+  Gear,
+  HandKind,
+  Mainspring,
+  Mesh,
+  MovementDefinition,
+  Part,
+} from './types';
+
+/** 図の上の位置（mm）。x は右、y は下が正。 */
+export interface Position {
+  readonly x: number;
+  readonly y: number;
+}
+
+/** 同軸に固定され、一緒に回る部品のまとまり（軸）。 */
+export interface Body {
+  readonly index: number;
+  readonly name: string;
+  readonly parts: readonly Part[];
+  /** 1 ビートに回る量（回転）。時計回りが正。力の届かない軸は 0 */
+  readonly rate: Ratio;
+  /** 香箱のトルクを 1 としたときの、この軸のトルク。力の道の外では null */
+  readonly torqueRatio: number | null;
+  /** 分針の軸（無ければガンギ車の軸）を原点とした位置。力の届かない軸は null */
+  readonly position: Position | null;
+}
+
+export interface MeshLink {
+  readonly gears: readonly [Gear, Gear];
+  /** gears のそれぞれが付いている軸の番号 */
+  readonly bodies: readonly [number, number];
+  readonly angle: number;
+  readonly efficiency: number;
+  /** 中心距離（mm） */
+  readonly distance: number;
+}
+
+/** 計算の済んだ機構。変わらない。 */
+export interface Movement {
+  readonly name: string;
+  readonly beatsPerHour: number;
+  readonly startSeconds: number;
+  readonly bodies: readonly Body[];
+  readonly meshes: readonly MeshLink[];
+  /** ゼンマイの軸からガンギ車の軸までの、力の通る軸の番号 */
+  readonly path: readonly number[];
+  readonly spring: Mainspring;
+  readonly springBody: number;
+  readonly escapeWheel: EscapeWheel;
+  readonly escapeBody: number;
+  /** ゼンマイが 1 ビートにほどける量（回転） */
+  readonly unwindPerBeat: Ratio;
+}
+
+export type CompileResult =
+  | { readonly ok: true; readonly movement: Movement; readonly warnings: readonly Diagnostic[] }
+  | { readonly ok: false; readonly diagnostics: readonly Diagnostic[] };
+
+/** 位置のずれをここまで許す（mm）。向きを、丸めた度で書けるようにするため。 */
+const PLACEMENT_TOLERANCE = 0.01;
+
+/** 中心距離（MOV-06）。 */
+export const centerDistance = (a: Gear, b: Gear): number => (a.module * (a.teeth + b.teeth)) / 2;
+
+// 環境の言語で順が変わらないように、localeCompare は使わない
+const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+const pairKey = (mesh: Mesh): string => JSON.stringify([...mesh.parts].sort(byText));
+
+/** 機構の定義から、軸ごとの回転・トルク・位置を求める（docs/architecture.md 3.3）。 */
+export function compileMovement(definition: MovementDefinition): CompileResult {
+  const diagnostics: Diagnostic[] = [];
+  const report = (severity: Diagnostic['severity'], code: DiagnosticCode, ids: Iterable<string>, message: string) => {
+    diagnostics.push({ severity, code, where: [...ids].join(', '), message });
+  };
+
+  // 書いた順で結果が変わらないように、並べ替えてから計算する（AD-11）
+  const parts = [...definition.parts].sort((a, b) => byText(a.id, b.id));
+  const partById = new Map(parts.map((part) => [part.id, part]));
+  const fixed = definition.connections.filter((c): c is Fixed => c.type === 'fixed');
+  const meshes = definition.connections
+    .filter((c): c is Mesh => c.type === 'mesh')
+    .sort((a, b) => byText(pairKey(a), pairKey(b)));
+
+  // 1. 同軸の部品を、1 つの軸にまとめる
+  const parent = new Map(parts.map((part) => [part.id, part.id]));
+  const rootOf = (id: string): string => {
+    let root = id;
+    for (let next = parent.get(root); next !== undefined && next !== root; next = parent.get(root)) root = next;
+    return root;
+  };
+  for (const { parts: ids } of fixed) {
+    for (const id of ids) parent.set(rootOf(id), rootOf(ids[0] ?? id));
+  }
+  const groups = new Map<string, Part[]>();
+  for (const part of parts) {
+    const group = groups.get(rootOf(part.id));
+    if (group === undefined) groups.set(rootOf(part.id), [part]);
+    else group.push(part);
+  }
+  const bodyParts = [...groups.values()];
+  const bodyOf = new Map(bodyParts.flatMap((group, index) => group.map((part) => [part.id, index] as const)));
+  const namesOf = bodyParts.map(() => new Set<string>());
+  for (const { name, parts: ids } of fixed) {
+    if (name !== undefined) namesOf[bodyOf.get(ids[0] ?? '') ?? -1]?.add(name);
+  }
+  const names = bodyParts.map((group, index) => {
+    const given = [...(namesOf[index] ?? [])].sort(byText);
+    if (given.length > 1) {
+      report('error', 'two-names', group.map((p) => p.id), `1 つの軸に、名前が ${given.length} つあります（${given.join('、')}）。`);
+    }
+    return given[0] ?? group[0]?.id ?? '';
+  });
+
+  const links = meshes.map((mesh): MeshLink => {
+    const [a, b] = mesh.parts.map((id) => partById.get(id)) as [Gear, Gear];
+    return {
+      gears: [a, b],
+      bodies: [bodyOf.get(a.id) ?? -1, bodyOf.get(b.id) ?? -1],
+      angle: mesh.angle,
+      efficiency: mesh.efficiency,
+      distance: centerDistance(a, b),
+    };
+  });
+  /** 軸から出る噛み合い。[番号, こちら側が gears の何番目か] */
+  const linksOf = bodyParts.map((): (readonly [link: number, side: 0 | 1])[] => []);
+  for (const [index, link] of links.entries()) {
+    linksOf[link.bodies[0]]?.push([index, 0]);
+    linksOf[link.bodies[1]]?.push([index, 1]);
+  }
+
+  /**
+   * start から噛み合いをたどる。`except` の噛み合いは通らない。
+   * 初めて着いた軸では reach を、もう着いている軸に別の噛み合いから着いたら again を呼ぶ。着いた軸を返す。
+   */
+  type Visit = (link: MeshLink, side: 0 | 1, from: number, to: number) => void;
+  const walk = (start: number, reach?: Visit, again?: Visit, except = -1): Set<number> => {
+    const reached = new Set([start]);
+    const used = new Set([except]);
+    for (const from of reached) {
+      for (const [index, side] of linksOf[from] ?? []) {
+        const link = links[index];
+        if (link === undefined || used.has(index)) continue;
+        used.add(index);
+        const to = link.bodies[side === 0 ? 1 : 0];
+        if (reached.has(to)) again?.(link, side, from, to);
+        else {
+          reached.add(to);
+          reach?.(link, side, from, to);
+        }
+      }
+    }
+    return reached;
+  };
+
+  const spring = parts.find((part): part is Mainspring => part.type === 'mainspring');
+  const escapeWheel = parts.find((part): part is EscapeWheel => part.type === 'escapement_wheel');
+  if (spring === undefined || escapeWheel === undefined) {
+    throw new Error('ゼンマイとガンギ車が要ります（parseMovement が確かめる）');
+  }
+  const springBody = bodyOf.get(spring.id) ?? -1;
+  const escapeBody = bodyOf.get(escapeWheel.id) ?? -1;
+  const handBody = (kind: HandKind): number | undefined => {
+    const hand = parts.find((part) => part.type === 'hand' && part.kind === kind);
+    return hand === undefined ? undefined : bodyOf.get(hand.id);
+  };
+
+  // 2〜4. まとまりごとに回転の比を決め、2 通りに決まるところを探す（MOV-07）
+  const rates = new Map<number, Ratio>();
+  const other = (side: 0 | 1): 0 | 1 => (side === 0 ? 1 : 0);
+  const passed = (link: MeshLink, side: 0 | 1, from: number): Ratio =>
+    multiply(rates.get(from) ?? ZERO, ratio(-link.gears[side].teeth, link.gears[other(side)].teeth));
+  const solveRates = (start: number, rate: Ratio): Set<number> => {
+    rates.set(start, rate);
+    return walk(
+      start,
+      (link, side, from, to) => rates.set(to, passed(link, side, from)),
+      (link, side, from, to) => {
+        if (equals(passed(link, side, from), rates.get(to) ?? ZERO)) return;
+        report('error', 'locked', link.gears.map((g) => g.id), '回らない機構です。この噛み合いで、回転の比か向きが、ほかの道と食い違います。');
+      },
+    );
+  };
+  const main = solveRates(escapeBody, ratio(1, 2 * escapeWheel.teeth));
+  const seen = new Set(main);
+  const idsOf = (bodies: Iterable<number>): string[] =>
+    [...bodies].flatMap((index) => (bodyParts[index] ?? []).map((part) => part.id)).sort(byText);
+
+  // 5. ゼンマイとガンギ車がつながっているか。力の届かないまとまりは、回らない
+  if (!main.has(springBody)) {
+    report('error', 'not-driven', [spring.id, escapeWheel.id], 'ゼンマイとガンギ車が、つながっていません。');
+  }
+  for (const index of bodyParts.keys()) {
+    if (seen.has(index)) continue;
+    const group = solveRates(index, ratio(1));
+    for (const body of group) {
+      seen.add(body);
+      rates.set(body, ZERO);
+    }
+    if (!group.has(springBody)) report('warning', 'unreached', idsOf(group), '力が届かない部品です。');
+  }
+
+  // 全体の向きは、分針（無ければ秒針、どちらも無ければガンギ車）が時計回りになるように決める
+  const guide = [handBody('minute'), handBody('second')].find((body) => body !== undefined && main.has(body)) ?? escapeBody;
+  if ((rates.get(guide)?.num ?? 0n) < 0n) for (const [body, rate] of rates) rates.set(body, negate(rate));
+
+  // 8. 位置（MOV-11）
+  const minuteBody = handBody('minute');
+  const origin = minuteBody !== undefined && main.has(minuteBody) ? minuteBody : escapeBody;
+  const positions = new Map<number, Position>([[origin, { x: 0, y: 0 }]]);
+  const placed = (link: MeshLink, side: 0 | 1, from: number): Position => {
+    const base = positions.get(from) ?? { x: 0, y: 0 };
+    const angle = (link.angle * Math.PI) / 180;
+    const distance = side === 0 ? link.distance : -link.distance;
+    return { x: base.x + distance * Math.sin(angle), y: base.y - distance * Math.cos(angle) };
+  };
+  walk(
+    origin,
+    (link, side, from, to) => positions.set(to, placed(link, side, from)),
+    (link, side, from, to) => {
+      const [a, b] = [placed(link, side, from), positions.get(to)];
+      if (from === to || b === undefined) return; // 同じ軸の中の噛み合いは、上で「回らない機構」になっている
+      const gap = Math.hypot(a.x - b.x, a.y - b.y);
+      if (gap <= PLACEMENT_TOLERANCE) return;
+      report('error', 'misplaced', link.gears.map((g) => g.id), `軸の位置が合いません。この噛み合いの置く向きでは、ほかの道で決まる位置と ${gap.toFixed(2)} mm 離れます。`);
+    },
+  );
+
+  const finish = (): CompileResult => ({ ok: false, diagnostics });
+  if (diagnostics.some((d) => d.severity === 'error')) return finish();
+
+  // 6. ゼンマイからガンギ車までの道。どれか 1 つの噛み合いを外してもつながるなら、道が 2 本以上ある（MOV-09）
+  const cameBy = new Map<number, readonly [link: MeshLink, side: 0 | 1, from: number]>();
+  walk(springBody, (link, side, from, to) => cameBy.set(to, [link, side, from]));
+  const steps: { link: MeshLink; side: 0 | 1; to: number }[] = [];
+  for (let at = escapeBody; at !== springBody; ) {
+    const came = cameBy.get(at);
+    if (came === undefined) throw new Error('道が見つかりません');
+    steps.unshift({ link: came[0], side: came[1], to: at });
+    at = came[2];
+  }
+  const shared = steps.find(({ link }) => walk(springBody, undefined, undefined, links.indexOf(link)).has(escapeBody));
+  if (shared !== undefined) {
+    report('unsupported', 'multiple-paths', shared.link.gears.map((g) => g.id), '未対応の機構です。ゼンマイからガンギ車へ力の伝わる道が 2 本以上あり、負荷の分かれ方が決まりません。');
+    return finish();
+  }
+
+  // 7. 道に沿ったトルク（MOV-05）
+  const torqueRatios = new Map([[springBody, 1]]);
+  let torque = 1;
+  for (const { link, side, to } of steps) {
+    torque *= (link.gears[other(side)].teeth / link.gears[side].teeth) * link.efficiency;
+    torqueRatios.set(to, torque);
+  }
+
+  const bodies = bodyParts.map(
+    (group, index): Body => ({
+      index,
+      name: names[index] ?? '',
+      parts: group,
+      rate: rates.get(index) ?? ZERO,
+      torqueRatio: torqueRatios.get(index) ?? null,
+      position: positions.get(index) ?? null,
+    }),
+  );
+  return {
+    ok: true,
+    warnings: diagnostics,
+    movement: {
+      name: definition.name,
+      beatsPerHour: definition.beatsPerHour,
+      startSeconds: definition.startSeconds,
+      bodies,
+      meshes: links,
+      path: [springBody, ...steps.map((step) => step.to)],
+      spring,
+      springBody,
+      escapeWheel,
+      escapeBody,
+      unwindPerBeat: absolute(rates.get(springBody) ?? ZERO),
+    },
+  };
+}

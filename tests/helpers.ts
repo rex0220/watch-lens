@@ -1,0 +1,75 @@
+import { readFileSync } from 'node:fs';
+import { type Body, compileMovement, type Diagnostic, type Movement, parseMovement } from '../src/engine';
+
+/** 見本の機構 JSON を読む。呼ぶたびに新しい値なので、書き換えてよい。 */
+// oxlint-disable-next-line typescript/no-explicit-any -- テストで、JSON をわざと壊すため
+export const sample = (name: 'small-second' | 'sweep-second'): any =>
+  JSON.parse(readFileSync(new URL(`../src/samples/${name}.json`, import.meta.url), 'utf8'));
+
+// oxlint-disable-next-line typescript/no-explicit-any -- 同上
+type Json = any;
+
+export const gear = (id: string, teeth: number, module = 0.1): Json => ({ id, type: 'gear', teeth, module });
+export const mesh = (a: string, b: string, angle = 90, efficiency?: number): Json => ({
+  type: 'mesh',
+  parts: [a, b],
+  angle,
+  ...(efficiency === undefined ? {} : { efficiency }),
+});
+export const fixed = (...parts: string[]): Json => ({ type: 'fixed', parts });
+
+/** ゼンマイ（10 巻き、2 → 1 N·m）とガンギ車（15 歯）に、部品と接続を足した機構。 */
+export const machine = (parts: Json[], connections: Json[]): Json => ({
+  format: 'watch-lens-movement',
+  version: 1,
+  name: 'テスト',
+  beatsPerHour: 18000,
+  start: '00:00:00',
+  parts: [
+    { id: 'spring', type: 'mainspring', turns: 10, torqueFull: 2, torqueEmpty: 1 },
+    { id: 'escape', type: 'escapement_wheel', teeth: 15, diameter: 4 },
+    ...parts,
+  ],
+  connections,
+});
+
+export function compiled(json: Json): { movement: Movement; warnings: readonly Diagnostic[] } {
+  const parsed = parseMovement(json);
+  if (!parsed.ok) throw new Error(JSON.stringify(parsed.diagnostics));
+  const result = compileMovement(parsed.definition);
+  if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+  return result;
+}
+
+/** 動かせない機構の診断。形の検査は通ること。 */
+export function rejected(json: Json): readonly Diagnostic[] {
+  const parsed = parseMovement(json);
+  if (!parsed.ok) throw new Error(JSON.stringify(parsed.diagnostics));
+  const result = compileMovement(parsed.definition);
+  if (result.ok) throw new Error('通ってしまいました');
+  return result.diagnostics;
+}
+
+export function bodyWith(movement: Movement, partId: string): Body {
+  const body = movement.bodies.find(({ parts }) => parts.some(({ id }) => id === partId));
+  if (body === undefined) throw new Error(`${partId} がありません`);
+  return body;
+}
+
+/** 決まった順のでたらめな数（0 以上 1 未満）。 */
+export function randomNumbers(seed: number): () => number {
+  let a = seed;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export function shuffled<T>(list: readonly T[], random: () => number): T[] {
+  return list
+    .map((item) => [random(), item] as const)
+    .sort((a, b) => a[0] - b[0])
+    .map(([, item]) => item);
+}
