@@ -72,7 +72,7 @@ export const helpEn: HelpTexts = {
       enjoyViews: ['[Overlay], [Gear train], [Dial], [Escapement], [Dial and escapement]', 'Choose what to look at.'],
       stances: ['[Front], [3D], [Exploded]', '[3D] shows the watch at an angle, and [Exploded] pulls its layers apart. Drag the drawing to turn it; you can look from behind too. Available with [Overlay] and [Gear train].'],
       layers: [{ fit: '[What to show]', all: '[Path of force], [Names], [Sizes] and others' }, 'Show or hide the path of force (yellow dashed arrows), the names of the parts, their sizes and more in the drawing.'],
-      clock: ['[Time on the watch], [Ahead of real time]', 'The time the hands show. While the watch is running in [Real time], you also see how much it has gained (+) or lost (−) since the hands were set.'],
+      clock: ['[Time on the watch], [Ahead of real time]', 'The time the hands show (while they are still turning into place, the time they are being set to). While the watch is running in [Real time], you also see how much it has gained (+) or lost (−) since the hands were set.'],
       meters: ['[Amplitude], [Rate], [Mainspring], [Beats]', 'Figures that tell you how the watch is doing. [Watch terms] explains amplitude and rate.'],
       timing: ['[Measured time], [Time the balance ran], [Difference]', 'What the hands show, how long the stopwatch really ran, and the difference. The difference is split into the part from the 1/5-second steps of the hand and the part from the rate of the balance.'],
       part: [{ fit: '[Part]', all: '[Part details]' }, 'Click a part in the drawing, or its name, to see its teeth, diameter, speed, torque and more.'],
@@ -118,7 +118,7 @@ export const helpEn: HelpTexts = {
       heading: 'Winding, setting and starting over',
       rows: [
         ['[Wind 1 turn]', 'Winds the mainspring. The time on the watch does not move.'],
-        ['[Real time]', 'Sets the hands to the current time and runs at real speed. Choosing [Watch] with a watch does the same. The stopwatch does not have this.'],
+        ['[Real time]', 'Sets the hands to the current time and runs at real speed. The motion work turns with the hands. To see it, choose [Exploded] in [Overlay], or show [Motion work], before you press the button. Choosing [Watch] with a watch also sets the hands. The stopwatch does not have this.'],
         ['[Reset]', 'Returns the watch to the state it started in: fully wound, or as in the shared URL if you opened one. The history is lost.'],
       ],
     },
@@ -181,7 +181,7 @@ export const helpEn: HelpTexts = {
       heading: 'Passing the force on (gear train)',
       rows: [
         ['[Intermediate wheel]', 'In the [8-day] model, it sits between the barrel and the center wheel and makes the barrel turn slowly. The stopwatch has a different one, described below.'],
-        ['[Center wheel]', 'Turns once an hour. In the watches, it carries the minute hand.'],
+        ['[Center wheel]', 'Turns once an hour. In the watches, it drives the minute hand through the cannon pinion fitted on its arbor.'],
         ['[Third wheel]', 'Steps up the speed between the center wheel and the fourth wheel. It turns once in 7.5 minutes and carries no hand.'],
         ['[Fourth wheel]', 'Turns once a minute, so it can carry the seconds hand. It passes the force to the escape wheel.'],
       ],
@@ -230,6 +230,7 @@ export const helpEn: HelpTexts = {
         ['Gear train', 'The row of gears that carries the force from the barrel to the escape wheel. Each one turns faster than the one before.'],
         ['Escapement', 'The escape wheel and the pallet fork together. It lets the gear train move on a little with each beat and pushes the balance each time.'],
         ['Motion work', 'The gears that branch off from the center wheel to move the hour hand.'],
+        ['Cannon pinion', 'A small gear held on the arbor of the center wheel by friction. It normally turns with the arbor and drives the minute hand and the minute wheel. When the hands are set, it slips on the arbor, so the gear train does not have to turn with the hands.'],
       ],
     },
     {

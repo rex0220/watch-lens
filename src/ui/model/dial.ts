@@ -1,4 +1,4 @@
-import { DIAL_SECONDS, dialSeconds, type HandKind, type Movement, type State } from '../../engine';
+import { DIAL_SECONDS, dialSeconds, type HandKind, type Movement } from '../../engine';
 import { DIAL_MARKS, extentOf, type Point, SCALE } from './geometry';
 
 // 文字盤と針（docs/architecture.md 5.6）。位置は、機構の軸の位置から決める。
@@ -87,8 +87,8 @@ export function dialOf(movement: Movement): Dial {
   return { radius, scale: HOURS, hands, small };
 }
 
-/** 針の角度（度、12 時が 0°）。turned は、いまの軸の角度。軸の回転に、初めの時刻と、針だけを進めた時間を足す（5.3）。 */
-export function handAngle({ startSeconds }: Movement, kind: HandKind, { hands }: State, turned: number): number {
+/** 針の角度（度、12 時が 0°）。turned は、いまの軸の角度。軸の回転に、初めの時刻と、針だけを進めた時間 hands（ミリ秒）を足す（5.3）。 */
+export function handAngle({ startSeconds }: Movement, kind: HandKind, hands: number, turned: number): number {
   const around = DIAL_SECONDS[kind] * 1000;
   return (((startSeconds * 1000 + hands) % around) / around) * 360 + turned;
 }

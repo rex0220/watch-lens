@@ -1,5 +1,6 @@
 import type { Reading } from '../../engine';
 import { digits, fixed, withUnit } from '../../text/format';
+import { settingAngle } from './look';
 import type { Player } from './player';
 import type { Text } from '../../text';
 import { bodyKey, isRemoved, outsideBodies, type PartKey, shownName, slippingBodies } from './parts';
@@ -22,7 +23,7 @@ export interface PartRow {
 const NONE = '—';
 
 /** 力の通る順に並べた、部品ごとの値（UI-05）。日の裏（ストップウォッチでは、30 分計と針の軸）は、その後に並べる。reading は、いまの記録のもの。 */
-export function partRows({ movement, beat, stopped, pose, stage, record }: Player, reading: Reading, t: Text): readonly PartRow[] {
+export function partRows({ movement, beat, stopped, pose, stage, record, handsShown, setting }: Player, reading: Reading, t: Text): readonly PartRow[] {
   const { phase } = pose;
   const { faults } = record.state;
   /** アンクルかコハゼを外した後の、衝撃の無い 1 件か */
@@ -38,13 +39,15 @@ export function partRows({ movement, beat, stopped, pose, stage, record }: Playe
   const body = (index: number): PartRow => {
     const { name = '', rate } = movement.bodies[index] ?? {};
     const { torque = null, turnsPerSecond = 0 } = reading.bodies[index] ?? {};
+    const outside = !movement.path.includes(index);
     return {
       key: bodyKey(index),
       name: t.name(name),
-      outside: !movement.path.includes(index),
-      state: running && rate?.num !== 0n ? 'turning' : torque !== null && torque > 0 ? 'pushing' : 'still',
+      outside,
+      // 日の裏は、針を合わせる動きでも回る（5.20）
+      state: (running || (setting && outside)) && rate?.num !== 0n ? 'turning' : torque !== null && torque > 0 ? 'pushing' : 'still',
       torque: torque === null ? NONE : torqueText(torque),
-      angle: angleText(pose.bodies[index] ?? 0),
+      angle: angleText((pose.bodies[index] ?? 0) + (outside ? settingAngle(movement, index, handsShown) : 0)),
       speed: t.parts.perMinute(digits((free ? Math.sign(rate === undefined ? 1 : Number(rate.num)) * spinningAt(movement, index, pose) : turnsPerSecond) * 60)),
     };
   };

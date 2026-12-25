@@ -31,6 +31,7 @@ export {
   remainingTurns,
   roomTeeth,
   setHands,
+  settingTurns,
   springTorque,
   type Held,
   type State,

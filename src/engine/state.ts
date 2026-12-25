@@ -139,6 +139,17 @@ export function setHands(state: State, milliseconds: number): State {
 /** 分針の軸の番号。無ければ -1 */
 const minuteBody = ({ bodies }: Movement): number => bodies.findIndex(({ parts }) => parts.some((part) => part.type === 'hand' && part.kind === 'minute'));
 
+/**
+ * 針を milliseconds だけ進めたときに、軸 index の日の裏の歯車が、輪列とは別に回る量（回転、時計回りが正）。
+ * 分針の軸に摩擦ではまっている筒カナが、軸の上で滑って 1 時間に 1 回転し、その先へは輪列の送りと同じ比で伝わる（5.20）。
+ * 図に使うので、合わせる途中の、整数でない値も受け取る。
+ */
+export function settingTurns(movement: Movement, index: number, milliseconds: number): number {
+  const [rate, minute] = [movement.bodies[index]?.rate, movement.bodies[minuteBody(movement)]?.rate];
+  if (rate === undefined || minute === undefined || minute.num === 0n) return 0;
+  return ((milliseconds / 3_600_000) * toNumber(rate)) / toNumber(minute);
+}
+
 /** 歯が飛んだぶん、分針の余分に進んだ時間（秒）。飛ぶのが分針より先（ガンギ車の側）でなければ 0（LAB-08）。 */
 export function clockJumped(movement: Movement, state: State, turned = turnedAt(state)): number {
   const { gap } = worksOf(movement, state.faults);

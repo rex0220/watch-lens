@@ -6,7 +6,7 @@ import { dialOf } from '../model/dial';
 import { dimensionsOf } from '../model/dimensions';
 import { controlLabels } from '../model/control';
 import { balanceCenter, bodyCenter, escapementScale, extentOf, gearPath, labelPlaces, LABEL_SIZE, mainspringPath, MARGIN, missingTooth, type Point, radiusOf, RIM, toothPhases, topMargin } from '../model/geometry';
-import { layerOfGear, type Layers, type View } from '../model/look';
+import { layerOfGear, type Layers, slippedAngle, slips, type View } from '../model/look';
 import { bodyKey, bodyOf, carriesForce, gearsOf, partColor } from '../model/parts';
 import { ControlPart, ControlParts } from './ControlParts';
 import { DialFace, Hands } from './DialParts';
@@ -90,9 +90,9 @@ export const WatchFigure = memo(function WatchFigure({ movement, view, layers, f
             // 香箱は、中のゼンマイを見せるので抜かない
             const shape = pathOf(gear, spring);
             return (
-              <Moving key={gear.id} place={(pose) => `translate(${center[0]} ${center[1]}) rotate(${(pose.bodies[index] ?? 0) + (phases.get(gear.id) ?? 0)})`}>
+              <Moving key={gear.id} place={(pose, { handsShown }) => `translate(${center[0]} ${center[1]}) rotate(${(pose.bodies[index] ?? 0) + slippedAngle(movement, gear, index, handsShown) + (phases.get(gear.id) ?? 0)})`}>
                 <Selectable part={bodyKey(index)} onSelect={onSelect}>
-                  <Whirling blurred={(pose, player) => teethBlurred(movement, index, gear.teeth, pose, player)} instead={<Ring {...ringOf(gear)} color={color} />}>
+                  <Whirling blurred={(pose, player) => teethBlurred(movement, index, gear.teeth, pose, player, slips(movement, gear))} instead={<Ring {...ringOf(gear)} color={color} />}>
                     <path d={shape} fill={color} fillOpacity={gear.teeth > 15 ? 0.3 : 0.95} fillRule="evenodd" stroke={color} strokeWidth={0.35} />
                     {spring ? <path d={mainspringPath(gear)} fill="none" stroke={color} strokeWidth={0.6} opacity={0.75} /> : null}
                     {layers.names && missing?.gear === gear.id ? <GapMark gear={gear} index={missing.index} /> : null}
@@ -116,7 +116,7 @@ export const WatchFigure = memo(function WatchFigure({ movement, view, layers, f
           {wheels
             .filter(({ index, layer }) => index === chosen?.index && layers[layer])
             .map(({ gear, index, center, spring }) => (
-              <Moving key={gear.id} place={(pose) => `translate(${center[0]} ${center[1]}) rotate(${(pose.bodies[index] ?? 0) + (phases.get(gear.id) ?? 0)})`}>
+              <Moving key={gear.id} place={(pose, { handsShown }) => `translate(${center[0]} ${center[1]}) rotate(${(pose.bodies[index] ?? 0) + slippedAngle(movement, gear, index, handsShown) + (phases.get(gear.id) ?? 0)})`}>
                 <path data-outline={gear.id} pointerEvents="none" d={pathOf(gear, spring)} fill="none" stroke="var(--color-ink)" strokeWidth={0.9} />
               </Moving>
             ))}

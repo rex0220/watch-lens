@@ -62,7 +62,7 @@ describe('文字盤と針（UI-09）', () => {
     const { hands } = inspect(movement, state);
     expect(hands).toHaveLength(3);
     for (const { kind, body, angle } of hands) {
-      const shown = handAngle(movement, kind, state, player.pose.bodies[body]!);
+      const shown = handAngle(movement, kind, state.hands, player.pose.bodies[body]!);
       expect(Math.abs(((shown - angle + 540) % 360) - 180)).toBeLessThan(1e-9);
     }
   });

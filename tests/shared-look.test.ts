@@ -4,6 +4,7 @@ import { SAMPLE_IDS, type SampleId, sampleMovement } from '../src/samples';
 import { decodeShare, encodeShare } from '../src/share';
 import { isSampleId } from '../src/samples';
 import { ENJOY_VIEWS, type Figure, FIGURES, FIRST_LAYERS, LAB_VALUES, LAYERS, type Layers, layersIn, LAYOUTS, STANCES, VALUES, VIEWS } from '../src/ui/model/look';
+import { dialOf, handAngle } from '../src/ui/model/dial';
 import { comparison } from '../src/ui/model/lab';
 import { bounded, FIRST_ORBITS, GAPS, LIMIT } from '../src/ui/model/orbit';
 import { partKeys } from '../src/ui/model/parts';
@@ -95,6 +96,25 @@ describe('版（SHR-01）', () => {
     expect(count === 1).toBe(opening!.clean === undefined);
     const player = createPlayer(sampleMovement(sample), { opening });
     expect(write(player, look, sample)).toBe(text);
+  });
+
+  // v1.5.1 のプログラムで作った URL と、そこで求めた時針・分針・秒針の向き（°）と時刻（秒）。針を合わせるしくみを替えても、変えない（5.20）
+  it.each([
+    ['v=4&m=small-second-1&beat=14&wound=336&hands=42004200&swing=4.956383861887412&elapsed=1.7500917665618065&stage=4&part=0.7388398827873585&pick=body-2', [294.050625, 288.6075, 36.45], 78486.05990246977],
+    ['v=4&m=sweep-second-1&beat=15&wound=336&hands=85918060&swing=-4.956360966814513&elapsed=1.8750983219902455&stage=4&part=0.9981859024524766&pick=body-2', [300.0005, 360.006, 360.36], 36000.059895128],
+    ['v=4&m=low-beat-1&beat=10&wound=336&hands=62264598&swing=5.061916979054531&elapsed=2.000101801378946&stage=4&part=0.35205882565034313&pick=body-2', [102.889983, 154.6798, 280.788], 12346.737891079087],
+    ['v=4&m=eight-day-1&beat=18&wound=384&hands=49978781&swing=4.956295337038843&elapsed=2.2501179890527703&stage=0&part=0.5071556497456406&pick=body-2', [0.508592, 6.1031, 366.186], 61.06088044383796],
+  ] as const)('針を合わせた後の、前からの URL は、同じ時刻と針の向きで開く: %s', (text, angles, time) => {
+    const { sample, opening, look, problem: why } = openShared(text, 'both');
+    const movement = sampleMovement(sample);
+    const player = createPlayer(movement, { opening });
+    expect([why, look.selected, player.setting, player.handsShown]).toEqual([null, 'body-2', false, opening!.state.hands]);
+    expect(player.clock).toBeCloseTo(time, 6);
+    dialOf(movement).hands.forEach(({ kind, body }, i) => expect(handAngle(movement, kind, player.handsShown, player.pose.bodies[body] ?? 0)).toBeCloseTo(angles[i]!, 5));
+    const part = /part=([^&]*)/;
+    const again = write(player, look, sample);
+    expect(again.replace(part, '')).toBe(text.replace(part, ''));
+    expect(Number(part.exec(again)![1])).toBeCloseTo(Number(part.exec(text)![1]), 9);
   });
 });
 

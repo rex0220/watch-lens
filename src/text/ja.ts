@@ -123,7 +123,7 @@ export const ja = {
     wind: (teeth: number, turns: string, reserve: readonly [string, string], torque: readonly [string, string]) =>
       `角穴車を ${teeth} 歯（${turns} 巻き）回して、ゼンマイを巻きました。残量は ${reserve[0]} → ${reserve[1]} 巻き、トルクは ${torque[0]} → ${torque[1]} です。時計の時間は進みません。コハゼが角穴車の歯にかかり、ゼンマイが逆にほどけるのを止めています。`,
     hands: (time: string) =>
-      `針を ${time} に合わせました。動かしたのは針だけで、歯車は回していません（実物では、筒カナが滑って日の裏の歯車ごと回り、秒針は動かせません）。`,
+      `針を ${time} に合わせました。合わせるときは、筒カナが滑り、日の裏の歯車も針と一緒に回ります（「重ねる」の「分解」で見えます）。秒針も合わせますが、実物のこのしくみではできません。`,
     start: (angle: string, energy: string, first: string) =>
       `レバーが離れるときに、${angle}° のところで止まっていたテンプをはじきました。はじいたエネルギーは ${energy}、最初の振り角は ${first}° です（はじく強さは仮の値です）。`,
     softened: 'そのままの強さでは振れすぎるので、はじく強さを弱めています。',
@@ -330,6 +330,8 @@ export const ja = {
     gearNote: '直径は、歯の噛み合うところで測ったもの（歯数 × モジュール）です。',
     direction: (clockwise: boolean): string => (clockwise ? '時計回り' : '反時計回り'),
     hands: { hour: '時針', minute: '分針', second: '秒針' },
+    /** 二番車の軸にはまった筒カナに付く針（5.20） */
+    onCannon: (hand: string) => `${hand}（筒カナに付く）`,
     and: '、',
     labels: {
       turn: '1 回転',

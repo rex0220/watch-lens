@@ -101,7 +101,7 @@ export function usePlayer(first: () => { readonly movement: Movement; readonly o
       made.setSpeed(player.speed);
       made.setTimed(timed);
       const now = Date.now();
-      if (live) made.sync(timeOfDay(now));
+      if (live) made.sync(timeOfDay(now), false); // 前の時計の続きなので、合わせる動きは見せない
       setPlaying({ player: made, pace: createPace(made, now) });
     },
     [player],

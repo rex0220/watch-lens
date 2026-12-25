@@ -75,12 +75,14 @@ interface HandProps {
 /** 針 1 本。軸の角度に、初めの時刻と、針だけを進めた時間を足して回す（5.3）。ストップウォッチでは、どちらも 0。 */
 export function Hand({ hand, movement, solid }: HandProps) {
   const { kind, body, center, width } = hand;
+  /** 針を合わせるとき、筒カナや筒車と一緒に回る針か。秒針は、押したときに合わせ終わっている（5.20） */
+  const slipping = kind !== 'second';
   const color = kind === 'second' ? 'var(--color-second-hand)' : solid ? 'var(--color-dial-hand)' : 'var(--color-ink)';
   return (
-    <Moving place={({ bodies }, { record }) => `translate(${center[0]} ${center[1]}) rotate(${handAngle(movement, kind, record.state, bodies[body] ?? 0)})`}>
+    <Moving place={({ bodies }, { record, handsShown }) => `translate(${center[0]} ${center[1]}) rotate(${handAngle(movement, kind, slipping ? handsShown : record.state.hands, bodies[body] ?? 0)})`}>
       <g data-hand={kind} fill={color}>
         {/* 速く回りすぎて針が止まって見えないように、通るところを薄い円で描く */}
-        <Whirling blurred={(pose, player) => handBlurred(movement, body, pose, player)} instead={<circle r={hand.length} stroke="none" fillOpacity={0.22} />}>
+        <Whirling blurred={(pose, player) => handBlurred(movement, body, pose, player, slipping)} instead={<circle r={hand.length} stroke="none" fillOpacity={0.22} />}>
           <path d={handPath(hand)} />
         </Whirling>
         <circle r={Math.max(1.4, width * 1.5)} />

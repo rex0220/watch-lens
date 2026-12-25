@@ -2,6 +2,7 @@ import { type Beat, beatsLeft, type Movement, poseAt, type Ratio, ratio, type Re
 import type { Text } from '../../text';
 import { controlShape, hammerLifted, leverLifted } from './control';
 import { digits, fixed, orLess, span, withUnit } from '../../text/format';
+import { slips } from './look';
 import { bodyOf, gearsOf, isRemoved, type PartKey, shownName } from './parts';
 import { spinningAt } from './whirl';
 import type { Player } from './player';
@@ -144,7 +145,9 @@ export function partDetails({ movement, beat, record, pose }: Player, reading: R
   const { index, rate, parts, slipsOn } = body;
   const perBeat = Math.abs(toNumber(rate));
   const now = reading.bodies[index];
-  const hands = parts.flatMap((part) => (part.type === 'hand' ? [t.hands[part.kind]] : []));
+  // 二番車の軸には、分針でなく、分針の付いた筒カナがはまっている（5.20）
+  const cannon = movement.path.includes(index) && gearsOf(body).some((gear) => slips(movement, gear));
+  const hands = parts.flatMap((part) => (part.type === 'hand' ? [cannon && part.kind === 'minute' ? t.onCannon(t.hands.minute) : t.hands[part.kind]] : []));
   const remaining = toNumber(reading.remaining);
   /** 部品を外してからの、衝撃の無い 1 件か。平均でなく、いまの速さを出す */
   const free = beat !== null && beat.spin !== null;

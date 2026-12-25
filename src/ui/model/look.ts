@@ -1,4 +1,4 @@
-import type { Gear, Movement } from '../../engine';
+import { type Gear, type Movement, settingTurns } from '../../engine';
 import { bodyKey, carriesForce, isControlKey, type PartKey } from './parts';
 
 // 画面の見え方（docs/architecture.md 5.6・5.14・5.17）。見本を替えても保つ。
@@ -75,6 +75,13 @@ export type LabValues = (typeof LAB_VALUES)[number];
 
 /** 歯車を描く層。力の道から分かれた歯車は、時計では日の裏、ストップウォッチでは 30 分計で、ボタンのしくみに入れる */
 export const layerOfGear = (movement: Movement, gear: Gear): Layer => (carriesForce(movement, gear) ? 'main' : movement.control === null ? 'motion' : 'control');
+
+/** 針を合わせるとき、輪列を残して滑る歯車か（5.20）。日の裏の歯車で、二番車の軸にある筒カナから先 */
+export const slips = (movement: Movement, gear: Gear): boolean => layerOfGear(movement, gear) === 'motion';
+/** 針だけを hands ミリ秒進めたぶん、滑る歯車が余分に回った角度（度） */
+export const settingAngle = (movement: Movement, index: number, hands: number): number => (settingTurns(movement, index, hands) % 1) * 360;
+/** 軸 index の歯車を描く角度に、足すぶん（度）。滑らない歯車では 0 */
+export const slippedAngle = (movement: Movement, gear: Gear, index: number, hands: number): number => (slips(movement, gear) ? settingAngle(movement, index, hands) : 0);
 
 /** 部品を描く層。ガンギ車の軸は、カナが表輪列に、本体が脱進機にある */
 function layersOf({ path, escapeBody, control }: Movement, key: PartKey): readonly Layer[] {

@@ -72,7 +72,7 @@ describe('文字盤と部品（SWT-01）', () => {
     const readings = inspect(movement, state).hands;
     expect(readings).toHaveLength(2);
     for (const { kind, body, angle } of readings) {
-      const shown = handAngle(movement, kind, state, player.pose.bodies[body]!);
+      const shown = handAngle(movement, kind, state.hands, player.pose.bodies[body]!);
       expect(Math.abs(((shown - angle + 540) % 360) - 180)).toBeLessThan(0.75 + 1e-9); // 止めたビートの中で進んだぶんまで
     }
   });

@@ -1,6 +1,6 @@
 # Watch Lens 設計書
 
-版 0.48（v1.5.1 まで公開した。v1.6.0 の設計に合意した）　2026-12-25
+版 0.49（v1.5.1 まで公開した。v1.6.0 は実装と確認まで終えた）　2026-12-25
 
 要件の正本は [requirements.md](requirements.md)。本書は作り方を決める。動きを変えるときは、先に本書を直す。
 
@@ -1661,7 +1661,7 @@ README（日本語・英語）は、「見本」と書いた 5 行ずつ（写�
 | 筒車 | 同じ求め方で、12 時間に 1 回転（時針と同じ） |
 | 二番車から先の輪列 | 0 |
 
-- エンジンに `settingAngle(movement, 軸, ミリ秒)` を 1 つ足す。比は、軸の既約分数（3.3）から求める。整数でないミリ秒も受け取るのは、動きの途中を描くため。
+- エンジンに `settingTurns(movement, 軸, ミリ秒)` を 1 つ足す。返すのは回転の数（時計回りが正）で、図の角度に直すのは画面の側（`look.ts`）。同じ値を、歯を描けるかの判定（下）では速さとして使うので、角度にはしない。比は、軸の既約分数（3.3）から求める。整数でないミリ秒も受け取るのは、動きの途中を描くため。
 - 余分に回すのは、日の裏の層の歯車だけ（力の道から分かれた歯車。5.6 の層の分け方をそのまま使う）。二番車の軸では、筒カナだけが回り、二番車とそのカナは回らない。ストップウォッチには日の裏が無いので、何も変わらない。
 - 針と歯車が同じ値から決まるので、ずれない。噛み合う歯も、そろったままになる。
 - この求め方と、12 時間ぶんを省く回し方（下の「見せ方」）が正しいのは、次の 3 つを満たす機構だけ。いまの 4 つのモデルは満たすので、テストで守る。機構の検査（`parse`・`compile`）には足さない。自分で機構を組めるようにするとき（Phase 4）に、筒カナから噛み合いをたどって選ぶ形にするかを決める。
@@ -1732,16 +1732,16 @@ README（日本語・英語）は、「見本」と書いた 5 行ずつ（写�
 
 | ファイル | すること |
 |---|---|
-| `src/engine/state.ts`・`index.ts` | `settingAngle` |
-| `src/ui/model/look.ts` | 歯車ごとに、余分に回る角度（日の裏の層だけ） |
+| `src/engine/state.ts`・`index.ts` | `settingTurns` |
+| `src/ui/model/look.ts` | 滑る歯車か（`slips`、日の裏の層だけ）、歯車ごとに余分に回る角度（`slippedAngle`） |
 | `src/ui/model/dial.ts` | 針の角度に、状態でなく、針を進めたミリ秒を渡す |
-| `src/ui/model/player.ts`、`src/ui/hooks/use-player.ts` | 合わせる動きと `handsShown`。モデルの選び直しでは動きを見せない |
+| `src/ui/model/player.ts`、`src/ui/hooks/use-player.ts` | 合わせる動きと `handsShown`、その速さ `settingSpeed`、動いているか `setting`。モデルの選び直しでは動きを見せない |
 | `src/ui/panels/WatchFigure.tsx`・`SolidParts.tsx`・`DialParts.tsx` | 歯車・選んだ部品の輪郭・針の角度 |
 | `src/ui/model/whirl.ts` | 日の裏の歯車と時針・分針を描けるかの判定 |
 | `src/ui/model/part-rows.ts`・`part-details.ts` | 日の裏車と筒車の「角度」と「動いている」、二番車の「付いている針」（ストップウォッチは変えない） |
 | `src/text/`（辞書と案内）、`README.md`・`README.ja.md`、付録 D | 上の文 |
-| `tests/watch-parts.test.ts`・`stopwatch-view.test.ts` | 針の角度を求める関数に渡す値（1 行ずつ） |
-| `tests/`（再生の状態、図、部品の値、文、共有 URL、案内） | 下の表 |
+| `tests/watch-parts.test.ts`・`stopwatch-view.test.ts`・`lab-view.test.ts` | 針の角度と、歯を描けるかを求める関数に渡す値（1〜2 行ずつ） |
+| `tests/hand-setting.test.ts`（計算・再生の状態・部品の値・文）、`tests/ui/hand-setting.test.tsx`（画面全体）、`tests/shared-look.test.ts`（前からの URL） | 下の表 |
 
 **確かめること**
 
@@ -2825,6 +2825,24 @@ B は、付録 A.3 の「もう見せている」についても、ストップ�
 - **解説の長さ**: 文を直して測り直した。1440 と 1280 ピクセルの窓では、日本語も英語も 3 行で、いまの文と同じ。390 では日本語 4 行・英語 5 行で、いまの文より 1 行ずつ長い。欄に収まらないときは、欄の中で送って読める。
 - **テスト**: 直した写しで、前からの 930 件（2 行を直した後）と、確かめるために足した 8 件が通った。
 
+### C.25 v1.6.0 の実装の確認
+
+2026-12-25、5.20 の実装の順 1〜3 の後に行った。Chrome での確認は、公開と同じ形（`/watch-lens/` の下）でビルドしたものを、画面なしの Chrome で動かした。
+
+- **自動テスト**: 36 ファイル 1,001 件が通る（v1.5.1 では 34 ファイル 930 件）。arm64 と x64 の Node.js（同じ版。x64 は Rosetta で動かした）のどちらでも通る。型検査と lint も通る。前からのテストは、渡す値の変わった 3 ファイルの 4 行だけを直した。
+- **わざと壊す**: 写しの中で、コードを 30 通りに 1 か所ずつ壊した。初めは 6 通りでテストが落ちなかった。どれも、計算は調べていて、図や画面につなぐ所を調べていなかったもの（正面の歯車、秒針、歯や針をぼかす判定の渡し方 3 か所、モデルの選び直し）。画面のテストを足して、30 通りとも落ちるようにした。
+- **前からの URL**（SHR-01）: v1.5.1 の画面で針を合わせてコピーした、版 1・4・6 の URL 5 本と、ストップウォッチの版 2 の URL 1 本を、v1.5.1 と新しい版で開いて比べた。針の向き、選んだ部品、コピーし直した文字は同じ。画面の字で変わったのは、日の裏車と筒車の「角度」だけだった。
+- **見え方ごとの動き**（1440 × 900）: 立体、分解（ゼンマイの切れた時計）、「眺める」で、図は崩れず、例外は出なかった。描画の間隔は、立体と分解で平均 16.67・最大 16.8 ミリ秒。「眺める」では、画面の入れ替わるときに 1 回だけ 33.3 ミリ秒あき、平均は 16.73 ミリ秒。390 × 844 の窓でも、平均 16.67・最大 16.8 ミリ秒だった。
+- **取り消し**: 動きの途中で Pause し、Step Back で押す前まで戻ると、図の 147 か所の向きが、押す前とすべて同じになった。
+- **動きを減らす設定**: 初めから有効なら、結果だけが出た。動きの途中（0.5 秒）で有効にすると、次の描画で合わせ終わった姿になり、設定を戻しても動かなかった。
+- **画面を隠す**: 動き始めて 0.5 秒で窓を最小にし、4 秒後に戻した。隠している間は止まっていた。実時間のままなら、戻ったときに合わせ終わっていて、時計も 4 秒ぶん進んだ。Pause していれば、続きから回って合った。
+- **解説の長さ**: 1440 と 1280 の窓では、日本語も英語も 3 行。390 では日本語 4 行、英語 5 行。付録 C.24 の試作と同じ。英語の 1280 × 720 と 390 × 844 では欄に収まらず、欄の中で送って読む。
+- **案内**（HLP-06・07）: 4 つの「はじめに」を、日本語と英語で、書いたとおりに押し、書いたとおりになった（186 項目ずつ）。「始める前に」（108 項目ずつ）、ダイアログ（150 件ずつ）、「画面の見かた」の名前（165 か所ずつ）も通った。
+- **前の版からの検査**: 共有 URL の見え方 8 通り、窓の幅と配置をまたいで開く検査、戻すボタンの場所と幅、画面の検査、見直しの検査 20 件、立体の検査 95 件、故障とストップウォッチの検査が通った。初めは、同時に動かした 2 つの検査が、同じ番号の Chrome を取り合って落ちた。番号を分けると通った。
+- **ビルド**: JavaScript は 484 kB と 44 kB で、増えたのは合わせて 2.4 kB。
+- **README**: 文を 1 つずつ足した。写真には、変わった所が写っていないので、撮り直していない。
+- **まだ確かめていないもの**: スクリーンリーダー、Chrome のほかのブラウザー。
+
 ## 付録 D. 使い方の案内の文
 
 v1.5.0 で画面に出す文（HLP-01〜07）。作り方は 5.18。`[名前]` は、画面にある名前の印で、画面では色を付けて出す。`{Esc}` はキーの印。実装した後は、`src/text/help-ja.ts`・`help-en.ts` を正本とし、この付録は直さない。
@@ -2919,7 +2937,7 @@ v1.5.0 で画面に出す文（HLP-01〜07）。作り方は 5.18。`[名前]` �
 | `enjoyViews` | **[重ねる]・[輪列]・[文字盤]・[脱進機]・[文字盤と脱進機]**<br>見え方を選びます。 | **[Overlay], [Gear train], [Dial], [Escapement], [Dial and escapement]**<br>Choose what to look at. |
 | `stances` | **[正面]・[立体]・[分解]**<br>[立体] は斜めから見た図、[分解] は層の間を広げた図です。図を引くと回り、裏からも見られます。[重ねる] か [輪列] のときに選べます。 | **[Front], [3D], [Exploded]**<br>[3D] shows the watch at an angle, and [Exploded] pulls its layers apart. Drag the drawing to turn it; you can look from behind too. Available with [Overlay] and [Gear train]. |
 | `layers` | **[図に出すもの]（全部並べるでは [力の道]・[名前]・[寸法] など）**<br>力の道（黄色い点線の矢印）、部品の名前、寸法などを、図に出したり消したりします。 | **[What to show] (with All panels: [Path of force], [Names], [Sizes] and others)**<br>Show or hide the path of force (yellow dashed arrows), the names of the parts, their sizes and more in the drawing. |
-| `clock` | **[時計の時刻]・[実時間との差]**<br>針の指す時刻です。[実時間] で動いている間は、いまの時刻に合わせてからの、進み（＋）か遅れ（−）も出ます。 | **[Time on the watch], [Ahead of real time]**<br>The time the hands show. While the watch is running in [Real time], you also see how much it has gained (+) or lost (−) since the hands were set. |
+| `clock` | **[時計の時刻]・[実時間との差]**<br>針の指す時刻です（針が回って合うまでの間は、合わせた先の時刻）。[実時間] で動いている間は、いまの時刻に合わせてからの、進み（＋）か遅れ（−）も出ます。 | **[Time on the watch], [Ahead of real time]**<br>The time the hands show (while they are still turning into place, the time they are being set to). While the watch is running in [Real time], you also see how much it has gained (+) or lost (−) since the hands were set. |
 | `meters` | **[振り角]・[日差]・[ゼンマイの残量]・[ビート数]**<br>時計の調子を表す数です。振り角と日差の意味は、[時計のことば] にあります。 | **[Amplitude], [Rate], [Mainspring], [Beats]**<br>Figures that tell you how the watch is doing. [Watch terms] explains amplitude and rate. |
 | `timing` | **[計った時間]・[テンプの動いていた時間]・[計った時間の差]**<br>針の読みと、本当に動いていた時間と、その差です。差は、針が 1/5 秒ずつ進むぶんと、テンプの進み・遅れとに分けて出します。 | **[Measured time], [Time the balance ran], [Difference]**<br>What the hands show, how long the stopwatch really ran, and the difference. The difference is split into the part from the 1/5-second steps of the hand and the part from the rate of the balance. |
 | `part` | **[部品の値]**<br>図の部品か、その名前を押すと、歯数・直径・速さ・トルクなどが出ます。 | **[Part] (with All panels: [Part details])**<br>Click a part in the drawing, or its name, to see its teeth, diameter, speed, torque and more. |
@@ -2953,7 +2971,7 @@ v1.5.0 で画面に出す文（HLP-01〜07）。作り方は 5.18。`[名前]` �
 | **[1 ビートの中]**<br>スライダーで、1 ビートの中の好きなところへ移ります。 | **[Within the beat]**<br>Move the slider to go anywhere within the beat. |
 | **■ 巻く・合わせる・やり直す** | **■ Winding, setting and starting over** |
 | **[1 巻き巻く]**<br>ゼンマイを巻きます。時計の時間は進みません。 | **[Wind 1 turn]**<br>Winds the mainspring. The time on the watch does not move. |
-| **[実時間]**<br>針をいまの時刻に合わせて、実際の速さで動かします。時計で [眺める] を選んだときも、同じことをします。ストップウォッチには、ありません。 | **[Real time]**<br>Sets the hands to the current time and runs at real speed. Choosing [Watch] with a watch does the same. The stopwatch does not have this. |
+| **[実時間]**<br>針をいまの時刻に合わせて、実際の速さで動かします。合わせるとき、日の裏の歯車も針と一緒に回ります。見るには、[重ねる] で [分解] を選ぶか、[日の裏] を出してから押します。時計で [眺める] を選んだときも、針が合います。ストップウォッチには、ありません。 | **[Real time]**<br>Sets the hands to the current time and runs at real speed. The motion work turns with the hands. To see it, choose [Exploded] in [Overlay], or show [Motion work], before you press the button. Choosing [Watch] with a watch also sets the hands. The stopwatch does not have this. |
 | **[Reset]**<br>モデルを選んだときの状態（満巻き）に戻します。共有された URL から開いたときは、その URL の状態に戻ります。履歴も消えます。 | **[Reset]**<br>Returns the watch to the state it started in: fully wound, or as in the shared URL if you opened one. The history is lost. |
 
 ### D.5 「モデルと共有」
@@ -2984,7 +3002,7 @@ v1.5.0 で画面に出す文（HLP-01〜07）。作り方は 5.18。`[名前]` �
 | （補足）図の部品か、[部品の値] にある名前を押すと、その部品の歯数や速さなどが出ます。 | (Note) Click a part in the drawing, or its name under [Part details] or [Part], to see its teeth, speed and more. |
 | **■ 力を伝える（輪列）** | **■ Passing the force on (gear train)** |
 | **[中間車]**<br>[8 日巻き] だけにある歯車。香箱と二番車の間に入り、香箱をゆっくり回します。 | **[Intermediate wheel]**<br>In the [8-day] model, it sits between the barrel and the center wheel and makes the barrel turn slowly. The stopwatch has a different one, described below. |
-| **[二番車]**<br>1 時間で 1 回転する歯車。時計では、分針が付きます。 | **[Center wheel]**<br>Turns once an hour. In the watches, it carries the minute hand. |
+| **[二番車]**<br>1 時間で 1 回転する歯車。時計では、軸にはまった筒カナを通して、分針を動かします。 | **[Center wheel]**<br>Turns once an hour. In the watches, it drives the minute hand through the cannon pinion fitted on its arbor. |
 | **[三番車]**<br>二番車と四番車の間で、回る速さを上げる歯車。7.5 分で 1 回転します。針は付きません。 | **[Third wheel]**<br>Steps up the speed between the center wheel and the fourth wheel. It turns once in 7.5 minutes and carries no hand. |
 | **[四番車]**<br>1 分で 1 回転するので、秒針を付けられる歯車。力を、ガンギ車へ渡します。 | **[Fourth wheel]**<br>Turns once a minute, so it can carry the seconds hand. It passes the force to the escape wheel. |
 | **■ 時をきざむ（脱進機とテンプ）** | **■ Keeping time (escapement and balance)** |
@@ -3016,6 +3034,7 @@ v1.5.0 で画面に出す文（HLP-01〜07）。作り方は 5.18。`[名前]` �
 | **輪列**<br>香箱の力をガンギ車まで伝える、歯車の並び。先へ行くほど、速く回ります。 | **Gear train**<br>The row of gears that carries the force from the barrel to the escape wheel. Each one turns faster than the one before. |
 | **脱進機**<br>ガンギ車とアンクルの組。輪列を 1 ビートに少しずつ進め、そのたびにテンプを押します。 | **Escapement**<br>The escape wheel and the pallet fork together. It lets the gear train move on a little with each beat and pushes the balance each time. |
 | **日の裏**<br>二番車から分かれて、時針を動かす歯車のまとまり。 | **Motion work**<br>The gears that branch off from the center wheel to move the hour hand. |
+| **筒カナ**<br>二番車の軸に、摩擦ではまっている小さな歯車。ふだんは軸と一緒に回り、分針と日の裏車を動かします。針を合わせるときは軸の上で滑るので、輪列を針と一緒に回さずに済みます。 | **Cannon pinion**<br>A small gear held on the arbor of the center wheel by friction. It normally turns with the arbor and drives the minute hand and the minute wheel. When the hands are set, it slips on the arbor, so the gear train does not have to turn with the hands. |
 | **■ 1 ビートの段階** | **■ The stages of a beat** |
 | **[静止]**<br>ツメがガンギ車の歯を止め、輪列も針も止まっています。テンプだけが振れています。 | **[Rest]**<br>A pallet holds a tooth of the escape wheel, so the gear train and the hands are still. Only the balance is moving. |
 | **[解放]**<br>テンプがアンクルを押して、ツメを歯から外します。 | **[Unlocking]**<br>The balance pushes the pallet fork and pulls the pallet clear of the tooth. |
@@ -3080,3 +3099,4 @@ v1.5.0 で画面に出す文（HLP-01〜07）。作り方は 5.18。`[名前]` �
 | 0.46 | 2026-12-25 | v1.5.1 の公開の記録（付録 C.23） |
 | 0.47 | 2026-12-25 | オーナーの判断でりゅうずを作らないことにし、触れていた所を直した（3.2・5.1・5.2・5.3・6）。v1.6.0「針合わせで日の裏の歯車も回す」の設計（5.20、AD-36）と、試作の記録（付録 C.24）を書き、オーナーの合意を得た（P38〜P41）。要件の 0.22 に合わせた |
 | 0.48 | 2026-12-25 | Codex の、v1.6.0 の設計のレビュー（付録 B.29）を反映した: 求め方の使える条件、歯を描けるかの判定、部品の値、途中でほかの操作をしたとき、`slip` にしない理由、前からの URL、解説と案内の文、確かめること（5.20）、確かめ直した記録（付録 C.24）。要件の 0.23 に合わせた。オーナーの合意を得た |
+| 0.49 | 2026-12-25 | v1.6.0 を実装し、違った所を直した: エンジンに足すのは、角度でなく回転の数を返す `settingTurns`（5.20）、ファイルの表（5.20）。案内の文を付録 D にも入れた。確認の記録（付録 C.25）を書いた |

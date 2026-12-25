@@ -41,6 +41,7 @@ The interface is in English and Japanese.
 - The dimensions and physical values of the models are **placeholders** of a realistic order of magnitude. They are not measurements of a real watch, and no model reproduces an existing caliber. The strength of the flick that starts the stopwatch and the strength of the faults are placeholders too.
 - The drawing of the escapement is schematic, and all five ticking sounds are synthesized.
 - In *3D* and *Exploded*, the heights of the layers and the thickness of the parts are schematic too: parts are stacked in the order they mesh. The button mechanism of the stopwatch is drawn on the dial side; in most real ones it is on the case-back side.
+- *Real time* also sets the seconds hand to the current second. In a real watch of this kind, with the seconds hand on the fourth wheel, turning the hour and minute hands does not let you set the seconds hand. The friction of the cannon pinion on the gear train while the hands are being set is not calculated.
 - The stopwatch cannot have faults. A hand that jumps because of a missing tooth is assumed to do so in no time.
 - You cannot build your own watch yet. That is planned.
 

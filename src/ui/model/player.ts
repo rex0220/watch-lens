@@ -39,6 +39,13 @@ const BACK_SECONDS = 1.6;
 /** 角穴車を 1 巻き回して見せる秒数と、コハゼを外してほどけ切るまでを見せる秒数 */
 const WIND_SECONDS = 0.8;
 const UNWIND_SECONDS = 1.6;
+/** 針を合わせるとき、分針を 1 周回して見せる秒数と、いちばん短い秒数（5.20） */
+const SET_SECONDS = 0.6;
+const SHORTEST_SET = 0.8;
+/** 時針と分針が、元の姿に戻る時間（ミリ秒） */
+const HALF_DAY_MS = DAY * 500;
+/** 巻く動きと針を合わせる動きの、進み具合（0〜1）。初めと終わりは、ゆっくり */
+const eased = (share: number): number => share * share * (3 - 2 * share);
 /** 次の描画に残す、描画の間隔（秒）の範囲。毎秒 60 回より多い画面でも、歯の描き方は変えない。上限は、ほかのタブから戻った後に、長く残さないため */
 const [SHORTEST_DRAW, LONGEST_DRAW] = [1 / 60, 0.1];
 /** まとめて進めるときと追い付くときに、続けてよいかを確かめる間隔（記録の数） */
@@ -166,6 +173,12 @@ export interface Player {
   readonly ahead: number | null;
   /** 図に出す、巻いた歯の数。巻く動きの途中では、整数でない */
   readonly woundShown: number;
+  /** 図に出す、針だけを進めた時間（ミリ秒）。時針・分針と日の裏が使う。合わせる動きの途中では、状態の hands へ近づくところ */
+  readonly handsShown: number;
+  /** 合わせる動きの、いまの速さ（見せている 1 秒で、handsShown が進むミリ秒）。動きが無ければ 0 */
+  readonly settingSpeed: number;
+  /** 針を合わせる動きを見せているところか */
+  readonly setting: boolean;
   /** まとめて進めた直後なら、進める前の状態 */
   readonly skippedFrom: State | null;
   /** まとめて進めている割合（0〜1）。進めていなければ null */
@@ -223,8 +236,8 @@ export interface Player {
   restore(what: Restored): void;
   /** いまの位置までの、seconds 秒ぶんの記録。古い順で、最後がいまの記録。位置は動かない */
   recent(seconds: number): readonly HistoryRecord[];
-  /** 針をいまの時刻に合わせ、実時間で動かす。now は、現地の 0 時からのミリ秒（UI-10） */
-  sync(now: number): void;
+  /** 針をいまの時刻に合わせ、実時間で動かす。now は、現地の 0 時からのミリ秒（UI-10）。shown が偽なら、合わせる動きを見せない */
+  sync(now: number, shown?: boolean): void;
   /** 時計の中の時間で seconds 秒ぶん、まとめて進める */
   skip(seconds: number): void;
   /**
@@ -260,6 +273,8 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
   let synced = { run: 0, given: 0, at: 0 };
   /** 巻く動きと、コハゼを外してほどける動き。from と to は巻いた歯の数、share は動きの進み具合（0〜1） */
   let turning: { readonly from: number; readonly to: number; readonly share: number } | null = null;
+  /** 針を合わせる動き。from と to は、針だけを進めた時間（ミリ秒）で、to はいまの状態の hands と同じか、12 時間の倍数だけ違う */
+  let setting: { readonly from: number; readonly to: number; readonly seconds: number; readonly share: number } | null = null;
   /** 時計を進めずに続けて行った操作の、行う前の位置（秒）。Step Back で、ここへ戻す（5.3） */
   let places: number[] = [];
   let skippedFrom: State | null = null;
@@ -315,6 +330,7 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
     halt();
     skippedFrom = null;
     turning = null;
+    setting = null;
     pressing = null;
     places = [];
   };
@@ -506,7 +522,7 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
       return player.action === 'stop' && motion === IDLE && beat !== null && (paused || session.current.position === session.latest);
     },
     get moving() {
-      return motion !== IDLE || turning !== null || pressing !== null;
+      return motion !== IDLE || turning !== null || setting !== null || pressing !== null;
     },
     get behind() {
       return isBehind();
@@ -569,7 +585,16 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
     get woundShown() {
       if (turning === null) return ratchetTeeth(movement, session.current.state);
       const { from, to, share } = turning;
-      return from + (to - from) * share * share * (3 - 2 * share); // 初めと終わりは、ゆっくり
+      return from + (to - from) * eased(share);
+    },
+    get handsShown() {
+      return setting === null ? session.current.state.hands : setting.from + (setting.to - setting.from) * eased(setting.share);
+    },
+    get settingSpeed() {
+      return setting === null ? 0 : ((setting.to - setting.from) * 6 * setting.share * (1 - setting.share)) / setting.seconds; // eased を微分したもの
+    },
+    get setting() {
+      return setting !== null;
     },
     get skippedFrom() {
       // 1 ビートも進まないうちにやめたときは、出すものが無い
@@ -682,6 +707,7 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
     }),
     setAnimated(on) {
       animated = on;
+      if (!on) setting = null; // 長い動きなので、途中でも終える
     },
     wind: guarded(() => {
       const { kind } = motion;
@@ -742,6 +768,7 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
       halt();
       skippedFrom = null;
       turning = null;
+      setting = null;
       places.push(at);
       land();
       if (!going || beat === null) return;
@@ -761,15 +788,20 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
       }
       return Array.from({ length: position - at + 1 }, (_, i) => session.record(at + i));
     },
-    sync: guarded((now) => {
+    sync: guarded((now, shown = true) => {
       if (control !== null) return; // 時刻が無い
       halt();
       skippedFrom = null;
       const { hands } = session.current.state;
+      const from = player.handsShown; // 合わせる動きの途中で、また合わせたら、いまの姿から続ける
       const fast = Math.round(player.clock * 1000 - now);
       const at = seconds;
       session.setHands((((hands - fast) % DAY_MS) + DAY_MS) % DAY_MS, now / 1000);
       load(at); // 針だけを動かすので、ビートの中の時刻は変わらない
+      const to = session.current.state.hands;
+      // 時針・分針も日の裏の歯車も、12 時間で元の姿に戻る（5.20 の条件）。近いほうへ、多くても分針 6 周だけ回す
+      const way = ((((to - from) % HALF_DAY_MS) + HALF_DAY_MS * 1.5) % HALF_DAY_MS) - HALF_DAY_MS / 2;
+      setting = animated && shown && way !== 0 ? { from: to - way, to, seconds: Math.max(SHORTEST_SET, (SET_SECONDS * Math.abs(way)) / 3_600_000), share: 0 } : null;
       places.push(at);
       synced = { run: runNow(), given: 0, at: now / 1000 };
       speed = 1;
@@ -820,6 +852,10 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
       if (turning !== null) {
         const share = turning.share + elapsed / (turning.to < turning.from ? UNWIND_SECONDS : WIND_SECONDS);
         turning = share < 1 ? { ...turning, share } : null;
+      }
+      if (setting !== null) {
+        const share = setting.share + elapsed / setting.seconds;
+        setting = share < 1 ? { ...setting, share } : null;
       }
       if (pressing !== null) {
         const share = pressing.share + elapsed / PRESS_SECONDS;

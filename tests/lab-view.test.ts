@@ -489,13 +489,13 @@ describe('速く回る歯車（LAB-05・5.17）', () => {
         for (const tempo of [1, 0.1, 0.02, 0]) {
           for (const interval of [1 / 60, 1 / 30, 0.1]) {
             const teeth = spinningAt(small, index, pose) * tempo * part.teeth * interval;
-            expect(teethBlurred(small, index, part.teeth, pose, { tempo, interval })).toBe(teeth > 0.5);
+            expect(teethBlurred(small, index, part.teeth, pose, { tempo, interval, settingSpeed: 0 })).toBe(teeth > 0.5);
           }
         }
       }
     }
     const hand = bodyNamed(small, '四番車'); // 秒針の軸
-    expect([1, 0.02].map((tempo) => handBlurred(small, hand, pose, { tempo, interval: 1 / 60 }))).toEqual([true, false]);
+    expect([1, 0.02].map((tempo) => handBlurred(small, hand, pose, { tempo, interval: 1 / 60, settingSpeed: 0 }))).toEqual([true, false]);
   });
 
   it('描画が遅くても、歯を描いている歯車は、1 回の描画で歯の半分より多く回っていない', () => {

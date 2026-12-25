@@ -24,6 +24,7 @@ import {
   senseOf,
   toothPhases,
 } from '../model/geometry';
+import { slippedAngle, slips } from '../model/look';
 import { type Lens, project } from '../model/orbit';
 import { bodyKey, partColor, type PartKey } from '../model/parts';
 import type { Slab } from '../model/stack';
@@ -99,9 +100,9 @@ export const SlabParts = memo(function SlabParts({ movement, faults, shape, laye
       const turn = phases.get(gear.id) ?? 0;
       return (
         <g transform={at(bodyCenter(movement, body))}>
-          <Moving place={({ bodies }) => `rotate(${(bodies[body] ?? 0) + turn})`}>
+          <Moving place={({ bodies }, { handsShown }) => `rotate(${(bodies[body] ?? 0) + slippedAngle(movement, gear, body, handsShown) + turn})`}>
             <Selectable part={bodyKey(body)} onSelect={onSelect}>
-              <Whirling blurred={(pose, player) => teethBlurred(movement, body, gear.teeth, pose, player)} instead={<FastDisc layer={layer} {...ringOf(gear)} color={color} />}>
+              <Whirling blurred={(pose, player) => teethBlurred(movement, body, gear.teeth, pose, player, slips(movement, gear))} instead={<FastDisc layer={layer} {...ringOf(gear)} color={color} />}>
                 <path d={gearPath(gear, gear.teeth >= 30 && !spring, missing?.gear === gear.id ? missing.index : null)} fillRule="evenodd" {...paint(layer, color, 0.35)} />
                 {spring && layer === 'face' ? <path d={mainspringPath(gear)} fill="none" stroke={color} strokeWidth={0.6} opacity={0.75} /> : null}
                 {marked && layer === 'face' && missing?.gear === gear.id ? <GapMark gear={gear} index={missing.index} /> : null}

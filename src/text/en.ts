@@ -126,7 +126,7 @@ export const en: Text = {
     wind: (teeth, turns, reserve, torque) =>
       `The ratchet wheel turned by ${teeth} ${teeth === 1 ? 'tooth' : 'teeth'} (${turns} ${turns === '1' ? 'turn' : 'turns'}) and wound the mainspring from ${reserve[0]} to ${reserve[1]} turns. Its torque went from ${torque[0]} to ${torque[1]}. No time passed. The click rests in the teeth of the ratchet wheel and keeps the mainspring from unwinding backwards.`,
     hands: (time) =>
-      `The hands were set to ${time}. Only the hands moved, not the gears. (In a real watch the cannon pinion slips and the motion work turns with the hands, and the seconds hand cannot be set.)`,
+      `The hands were set to ${time}. Setting them makes the cannon pinion slip and turns the motion work too (see “Exploded” in “Overlay”). The seconds hand is set as well, which a real watch of this kind cannot do.`,
     start: (angle, energy, first) =>
       `As the lever moved away, it flicked the balance, which had been held at ${angle}°. The balance received ${energy}, and its first amplitude is ${first}° (the strength of the flick is a placeholder).`,
     softened: 'The flick was made weaker, because at full strength the balance would swing too far.',
@@ -317,6 +317,7 @@ export const en: Text = {
     gearNote: 'The diameter is measured where the teeth mesh (teeth × module).',
     direction: (clockwise) => (clockwise ? 'clockwise' : 'counterclockwise'),
     hands: { hour: 'hour hand', minute: 'minute hand', second: 'seconds hand' },
+    onCannon: (hand) => `${hand} (on the cannon pinion)`,
     and: ', ',
     labels: {
       turn: 'One turn',
