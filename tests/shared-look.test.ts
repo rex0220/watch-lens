@@ -258,7 +258,10 @@ describe('故障を入れる前の時計（LAB-10・SHR-02）', () => {
 
   it('`before` の値と、いまの時計との前後を、1 つずつ調べる', () => {
     const [, before = ''] = /&before=([^&]*)/.exec(BROKEN)!;
-    expect(before).toBe('16,336,0,4.9563383447775236,2.000104877502748,0,0.6770971965737278');
+    // 計算した値の最後の桁は、動かす機械によって違ってよい（AD-07）。ビート数・巻いた量・針・段階は、どこでも同じ
+    const values = before.split(',').map(Number);
+    expect([values.length, ...[0, 1, 2, 5].map((index) => values[index])]).toEqual([7, 16, 336, 0, 0]);
+    for (const [index, value] of [[3, 4.956338344777], [4, 2.000104877502], [6, 0.677097196573]] as const) expect(values[index]).toBeCloseTo(value, 10);
     const alter = (index: number, value: string): string => problem(swap(BROKEN, 'before', before.split(',').map((each, i) => (i === index ? value : each)).join()));
     const cases: readonly (readonly [index: number, value: string, expected: string])[] = [
       // beat: 奇数では振り角の向きが合わない。いまより後
