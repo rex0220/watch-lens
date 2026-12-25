@@ -46,6 +46,8 @@ const SHORTEST_SET = 0.8;
 const HALF_DAY_MS = DAY * 500;
 /** 巻く動きと針を合わせる動きの、進み具合（0〜1）。初めと終わりは、ゆっくり */
 const eased = (share: number): number => share * share * (3 - 2 * share);
+/** 描画のたびに割合を足すときの、丸めの誤差。決めた長さちょうどで終わらせる */
+const SHARE_ERROR = 1e-9;
 /** 次の描画に残す、描画の間隔（秒）の範囲。毎秒 60 回より多い画面でも、歯の描き方は変えない。上限は、ほかのタブから戻った後に、長く残さないため */
 const [SHORTEST_DRAW, LONGEST_DRAW] = [1 / 60, 0.1];
 /** まとめて進めるときと追い付くときに、続けてよいかを確かめる間隔（記録の数） */
@@ -175,7 +177,7 @@ export interface Player {
   readonly woundShown: number;
   /** 図に出す、針だけを進めた時間（ミリ秒）。時針・分針と日の裏が使う。合わせる動きの途中では、状態の hands へ近づくところ */
   readonly handsShown: number;
-  /** 合わせる動きの、いまの速さ（見せている 1 秒で、handsShown が進むミリ秒）。動きが無ければ 0 */
+  /** 合わせる動きの速さ（見せている 1 秒で、handsShown が進むミリ秒）。前の描画からの平均で、動きの終わった次の描画で 0 になる */
   readonly settingSpeed: number;
   /** 針を合わせる動きを見せているところか */
   readonly setting: boolean;
@@ -275,6 +277,8 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
   let turning: { readonly from: number; readonly to: number; readonly share: number } | null = null;
   /** 針を合わせる動き。from と to は、針だけを進めた時間（ミリ秒）で、to はいまの状態の hands と同じか、12 時間の倍数だけ違う */
   let setting: { readonly from: number; readonly to: number; readonly seconds: number; readonly share: number } | null = null;
+  /** 前の描画から、図の針を進めた速さ（ミリ秒/秒）。緩急があるので、いまの速さに描画の間隔を掛けると、減速しているときに足りない */
+  let settingSpeed = 0;
   /** 時計を進めずに続けて行った操作の、行う前の位置（秒）。Step Back で、ここへ戻す（5.3） */
   let places: number[] = [];
   let skippedFrom: State | null = null;
@@ -325,14 +329,23 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
     started = null;
     meddled = null;
   };
-  /** 位置を変える操作を始める。操作を取り消すための位置は、もう使えない。 */
-  const begin = (): void => {
+  /** 針を合わせる動きをやめ、合わせた先の姿にする。 */
+  const settle = (): void => {
+    setting = null;
+    settingSpeed = 0;
+  };
+  /** 再生を始める。針を合わせる動きは、合わせた先が変わらないので続ける（5.20）。操作を取り消すための位置は、もう使えない。 */
+  const resume = (): void => {
     halt();
     skippedFrom = null;
     turning = null;
-    setting = null;
     pressing = null;
     places = [];
+  };
+  /** 位置を変える操作を始める。 */
+  const begin = (): void => {
+    resume();
+    settle();
   };
   /** 移った記録のビートで、前のビート before の at 秒と同じ場面に合わせる。 */
   const carry = (before: Beat | null, at: number): void => {
@@ -522,7 +535,8 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
       return player.action === 'stop' && motion === IDLE && beat !== null && (paused || session.current.position === session.latest);
     },
     get moving() {
-      return motion !== IDLE || turning !== null || setting !== null || pressing !== null;
+      // 針を合わせる動きが終わっても、もう 1 回描いて、輪にした歯を元に戻す
+      return motion !== IDLE || turning !== null || setting !== null || settingSpeed !== 0 || pressing !== null;
     },
     get behind() {
       return isBehind();
@@ -591,7 +605,7 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
       return setting === null ? session.current.state.hands : setting.from + (setting.to - setting.from) * eased(setting.share);
     },
     get settingSpeed() {
-      return setting === null ? 0 : ((setting.to - setting.from) * 6 * setting.share * (1 - setting.share)) / setting.seconds; // eased を微分したもの
+      return settingSpeed;
     },
     get setting() {
       return setting !== null;
@@ -602,7 +616,7 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
     },
 
     run: guarded(() => {
-      begin();
+      resume();
       // 時間を進めない記録は、ここで通り過ぎる。初めの描画まで待つと、そのすぐ後の音の予約が間に合わず、ボタンの名前も古いままになる
       if (passOperations() && (stopped === null || nextCause() !== null)) play();
     }),
@@ -707,7 +721,7 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
     }),
     setAnimated(on) {
       animated = on;
-      if (!on) setting = null; // 長い動きなので、途中でも終える
+      if (!on) settle(); // 長い動きなので、途中でも終える
     },
     wind: guarded(() => {
       const { kind } = motion;
@@ -768,7 +782,7 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
       halt();
       skippedFrom = null;
       turning = null;
-      setting = null;
+      settle();
       places.push(at);
       land();
       if (!going || beat === null) return;
@@ -801,7 +815,8 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
       const to = session.current.state.hands;
       // 時針・分針も日の裏の歯車も、12 時間で元の姿に戻る（5.20 の条件）。近いほうへ、多くても分針 6 周だけ回す
       const way = ((((to - from) % HALF_DAY_MS) + HALF_DAY_MS * 1.5) % HALF_DAY_MS) - HALF_DAY_MS / 2;
-      setting = animated && shown && way !== 0 ? { from: to - way, to, seconds: Math.max(SHORTEST_SET, (SET_SECONDS * Math.abs(way)) / 3_600_000), share: 0 } : null;
+      if (animated && shown && way !== 0) setting = { from: to - way, to, seconds: Math.max(SHORTEST_SET, (SET_SECONDS * Math.abs(way)) / 3_600_000), share: 0 };
+      else settle();
       places.push(at);
       synced = { run: runNow(), given: 0, at: now / 1000 };
       speed = 1;
@@ -853,9 +868,13 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
         const share = turning.share + elapsed / (turning.to < turning.from ? UNWIND_SECONDS : WIND_SECONDS);
         turning = share < 1 ? { ...turning, share } : null;
       }
-      if (setting !== null) {
-        const share = setting.share + elapsed / setting.seconds;
-        setting = share < 1 ? { ...setting, share } : null;
+      if (elapsed > 0) {
+        const before = player.handsShown;
+        if (setting !== null) {
+          const share = setting.share + elapsed / setting.seconds;
+          setting = share < 1 - SHARE_ERROR ? { ...setting, share } : null;
+        }
+        settingSpeed = (player.handsShown - before) / elapsed;
       }
       if (pressing !== null) {
         const share = pressing.share + elapsed / PRESS_SECONDS;

@@ -1,8 +1,10 @@
 import { act, cleanup, fireEvent } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import type { SampleId } from '../../src/samples';
+import { type SampleId, sampleMovement } from '../../src/samples';
 import { TEXTS } from '../../src/text';
-import { button, choose, press, settle, shared, show } from './page';
+import { toothPhases } from '../../src/ui/model/geometry';
+import { bodyKey, gearsOf } from '../../src/ui/model/parts';
+import { button, buttonNames, choose, press, settle, shared, show } from './page';
 import { frame } from './setup';
 
 // 針を合わせるとき、日の裏の歯車も針と一緒に回る（UI-10、docs/architecture.md 5.20）。テストの「いま」は 10 時 8 分で、モデルの初めの時刻と同じ。
@@ -18,10 +20,12 @@ const apart = (to: number, from: number): number => ((((to - from + 540) % 360) 
 const hand = (kind: 'hour' | 'minute' | 'second'): number => angleOf(document.querySelector(`[data-hand="${kind}"]`)?.closest('g[transform*="rotate"]'));
 /** 正面の図で、選んだ部品の輪郭の向き */
 const outline = (gear: string): number => angleOf(document.querySelector(`[data-outline="${gear}"]`)?.parentElement);
+/** 図に出す層を替える。「1 画面」では、開いてから選ぶ */
 const layer = (name: string): void => {
-  press(watch.layersLabel);
+  const folded = buttonNames().includes(watch.layersLabel);
+  if (folded) press(watch.layersLabel);
   fireEvent.click([...document.querySelectorAll('label')].find(({ textContent }) => textContent === name)!.querySelector('input')!);
-  press(watch.layersLabel);
+  if (folded) press(watch.layersLabel);
 };
 /** 図で、回して描いている部品（歯車など）。立体と分解では、1 枚ごとに面と側面がある */
 const wheels = (): readonly Element[] => [...document.querySelectorAll('g[transform*="rotate("] > g[data-part]')].map(({ parentElement }) => parentElement!);
@@ -32,6 +36,9 @@ const later = (seconds: number): void => {
   const today = vi.mocked(Date.now).getMockImplementation()!;
   vi.mocked(Date.now).mockImplementation(() => today() + seconds * 1000);
 };
+const movement = sampleMovement('small-second-1');
+/** 歯車 gear のある軸の、部品の名前（図の要素の `data-part`） */
+const partOf = (gear: string): string => bodyKey(movement.bodies.find((body) => gearsOf(body).some(({ id }) => id === gear))!.index);
 /** 時計を hours 時間進める。いまの時刻に合わせると、同じだけ針が戻る */
 const ahead = (hours: number): void => {
   for (let i = 0; i < hours; i += 1) {
@@ -96,6 +103,7 @@ describe('「実時間」を押したときの図（UI-10・UI-12）', () => {
     press(stance);
     settle();
     if (stance !== '分解') layer(watch.layers.motion); // 「分解」では、初めから出ている
+    press('日の裏車');
     ahead(5);
     const all = wheels();
     const before = all.map(angleOf);
@@ -109,18 +117,26 @@ describe('「実時間」を押したときの図（UI-10・UI-12）', () => {
     expect(apart(hand('minute'), start.minute)).toBeCloseTo(12 * turned, 3);
     // 筒車（時針と同じ）、筒カナ（分針と同じ）、日の裏車と日の裏カナ（逆向き）が回る
     const ratios = all.map((wheel, i) => Math.round((apart(angleOf(wheel), before[i]!) / turned) * 100) / 100);
-    const like = (ratio: number): number => ratios.filter((each) => each === ratio).length;
-    expect(like(1)).toBeGreaterThan(0);
-    expect(like(12)).toBeGreaterThan(0);
-    expect(like(-4)).toBeGreaterThan(0); // 筒カナ 10 枚 → 日の裏車 30 枚
-    expect(all.some(isBlurred)).toBe(false);
+    /** その軸の歯車の、時針に対する回転の比。歯車 1 枚ごとに、描いた面の数だけある */
+    const ratiosOf = (gear: string): readonly number[] => ratios.filter((_, i) => all[i]!.querySelector(':scope > [data-part]')!.getAttribute('data-part') === partOf(gear));
+    const sides = ratiosOf('hour-wheel').length; // 筒車の軸の歯車は 1 枚
+    expect(sides).toBeGreaterThan(0);
+    expect(ratiosOf('hour-wheel')).toEqual(Array(sides).fill(1));
+    expect(ratiosOf('minute-wheel')).toEqual(Array(2 * sides).fill(-4)); // 日の裏車と日の裏カナ。筒カナ 10 枚 → 日の裏車 30 枚
+    // 二番車の軸では、筒カナだけが回る
+    expect(ratiosOf('cannon-pinion').filter((ratio) => ratio === 12)).toHaveLength(sides);
+    expect(ratiosOf('cannon-pinion').filter((ratio) => Math.abs(ratio) < 0.1)).toHaveLength(2 * sides);
+    /** 選んだ日の裏車の軸の、輪郭。日の裏車と日の裏カナの 2 枚 */
+    const outlines = (): readonly (string | null)[] => [...document.querySelectorAll('[data-outline] [data-blurred]')].map((each) => `${each.getAttribute('display')} ${each.previousElementSibling!.getAttribute('display')}`).sort();
+    expect([all.some(isBlurred), outlines()]).toEqual([false, ['none inline', 'none inline']]);
     // いちばん速いあたりを、毎秒 20 回で描く。歯の送りの速い筒カナと日の裏車だけが、輪になる
     frames(60);
     frame(50);
     frame(50);
     expect(new Set(ratios.filter((_, i) => isBlurred(all[i]!)))).toEqual(new Set([12, -4]));
+    expect(outlines()).toEqual(['inline none', 'none inline']); // 日の裏車だけ
     frames(200);
-    expect(all.some(isBlurred)).toBe(false);
+    expect([all.some(isBlurred), outlines()]).toEqual([false, ['none inline', 'none inline']]);
   });
 
   it('アンクルを外した時計で、描画も遅いと、輪列の回転と足して、分針を薄い円にする', () => {
@@ -211,18 +227,31 @@ describe('「実時間」を押したときの図（UI-10・UI-12）', () => {
     expect(apart(hand('hour'), start)).toBeCloseTo(-150, 0);
   });
 
-  it('止めた時計の「角度」は、動きの途中でも図と同じで、終わった後も残らない', () => {
+  it.each([['筒車', 'hour-wheel'], ['日の裏車', 'minute-wheel']] as const)('%s: 表の「角度」は図と同じ。止めた時計では描くたびに、実時間では毎秒 10 回まで替わる（4.7）', (name, gear) => {
     show({ layout: 'all' });
+    layer(watch.layers.motion);
+    press(name);
     ahead(5);
+    const cells = (): readonly string[] => [...[...document.querySelectorAll('tbody tr')].find((row) => row.querySelector('th[scope="row"]')?.textContent === name)!.children].map(({ textContent }) => textContent);
+    /** 図の歯車の角度。輪郭の向きから、歯をそろえるために足した向きを除く */
+    const angle = (): string => `${(((Number((outline(gear) - (toothPhases(movement).get(gear) ?? 0)).toFixed(1)) % 360) + 360) % 360).toFixed(1)}°`;
     press('実時間');
-    frames(20);
+    const seen = [angle()];
+    const written = new Set<string>();
+    for (let i = 0; i < 60; i += 1) {
+      frame();
+      seen.push(angle());
+      written.add(cells()[3]!);
+      expect(seen.slice(-8)).toContain(cells()[3]); // 遅れても、いま描いた所から 0.1 秒ぶんまで
+    }
+    expect(written.size).toBeGreaterThan(6);
     press('Pause');
-    const row = (): readonly string[] => [...[...document.querySelectorAll('tr')].find(({ textContent }) => textContent.startsWith('筒車'))!.querySelectorAll('td, th')].map(({ textContent }) => textContent);
-    const [middle] = [row()];
-    expect(middle.join()).toContain('動いている');
+    for (let i = 0; i < 30; i += 1) {
+      frame();
+      expect([cells()[1], cells()[3]]).toEqual(['動いている', angle()]);
+    }
     settle();
-    expect(row()).not.toEqual(middle);
-    expect(row().join()).toContain('止まっている');
+    expect([cells()[1], cells()[3]]).toEqual(['止まっている', angle()]);
   });
 
   it('途中でコピーした URL は、合わせた先の針を開く（SHR-01）', async () => {

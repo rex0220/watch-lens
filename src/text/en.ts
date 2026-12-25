@@ -82,7 +82,7 @@ export const en: Text = {
   pallets: { entry: 'entry pallet', exit: 'exit pallet' },
   scene: {
     rest: (holding, from, ms, kicked) =>
-      `${kicked ? `Flicked by the lever, the balance swings back from ${from}°` : `The balance is swinging back from ${from}°`}. The ${holding} holds the escape wheel, so the gear train and the hands stand still. The force of the mainspring has come as far as the escape wheel and is waiting there. This stage lasts ${ms} ms and ends when the impulse jewel meets the pallet fork.`,
+      `${kicked ? `Flicked by the lever, the balance swings back from ${from}°` : `The balance is swinging back from ${from}°`}. The ${holding} holds the escape wheel, so the gear train stands still and is not moving the hands. The force of the mainspring has come as far as the escape wheel and is waiting there. This stage lasts ${ms} ms and ends when the impulse jewel meets the pallet fork.`,
     unlock: (holding, work, ms) =>
       `The impulse jewel pushes the pallet fork and pulls the ${holding} off the tooth of the escape wheel. The balance spends ${work} on this. This stage lasts ${ms} ms and ends when the tooth starts to push the sloped face of the pallet.`,
     impulse: (holding, work, ms) =>
@@ -365,6 +365,7 @@ export const en: Text = {
       fork: 'The efficiency is the share of the work done by the escape wheel in the impulse that reaches the balance. The calculation gathers all the losses on the way into it.',
       balance: 'The hairspring stiffness follows from the moment of inertia and the beat rate. The higher the Q factor, the more slowly the swing dies away.',
       outside: 'The motion work has no torque because the weight and friction of the hands are ignored.',
+      driven: 'The speed now leaves out the turning that sets the hands.',
       counter: 'The minute counter has no torque because the weight and friction of the hands are ignored.',
       column: 'Each press of the button turns it by one tooth. A nose is lifted when it rides on a column and drops when it comes between two columns. This position alone decides the next action.',
       hammer: 'Its two flat faces push both heart cams at once. Whichever way a heart cam is facing, it turns until its notch faces the hammer.',
@@ -389,7 +390,7 @@ export const en: Text = {
     perSecond: (value) => `${value} °/s`,
     speedNote:
       'Gears: angles and speeds are positive clockwise, and speeds are averages at the nominal beat rate. Pallet fork and balance: positive in the direction the escape wheel turns, and speeds are the values at this instant. The torque on the pallet fork is not calculated.',
-    speedNowNote: 'Gears: positive clockwise. Pallet fork and balance: positive in the direction the escape wheel turns. All speeds are the values at this instant.',
+    speedNowNote: 'Gears: positive clockwise. Pallet fork and balance: positive in the direction the escape wheel turns. All speeds are the values at this instant and leave out the turning that sets the hands.',
   },
   lab: {
     faults: 'Faults',

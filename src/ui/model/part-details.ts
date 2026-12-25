@@ -155,7 +155,7 @@ export function partDetails({ movement, beat, record, pose }: Player, reading: R
   /** 残りの時間（秒）。歯が欠けていれば、次から飛ぶぶんも数える。部品を外していれば、いつもの送りでは動かないので、出さない */
   const left = loose ? null : faults?.tooth == null ? runningSeconds(movement, remaining) : (beatsLeft(movement, record.state) * 3600) / beatsPerHour;
   const turns = orLess(remaining, 3, text.less);
-  const note = slipsOn !== null ? t.notes.heart : now?.torque !== null ? null : control === null ? t.notes.outside : t.notes.counter;
+  const note = slipsOn !== null ? t.notes.heart : now?.torque !== null ? null : control === null ? join(t.notes.outside, free ? t.notes.driven : null) : t.notes.counter;
   return result(
     facts({
       ...(perBeat === 0 ? {} : { turn: t.turn(time(3600 / beatsPerHour / perBeat), t.direction(rate.num > 0n)) }),

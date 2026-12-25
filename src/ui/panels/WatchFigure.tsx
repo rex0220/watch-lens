@@ -117,7 +117,11 @@ export const WatchFigure = memo(function WatchFigure({ movement, view, layers, f
             .filter(({ index, layer }) => index === chosen?.index && layers[layer])
             .map(({ gear, index, center, spring }) => (
               <Moving key={gear.id} place={(pose, { handsShown }) => `translate(${center[0]} ${center[1]}) rotate(${(pose.bodies[index] ?? 0) + slippedAngle(movement, gear, index, handsShown) + (phases.get(gear.id) ?? 0)})`}>
-                <path data-outline={gear.id} pointerEvents="none" d={pathOf(gear, spring)} fill="none" stroke="var(--color-ink)" strokeWidth={0.9} />
+                <g data-outline={gear.id} pointerEvents="none" fill="none" stroke="var(--color-ink)" strokeWidth={0.9}>
+                  <Whirling blurred={(pose, player) => teethBlurred(movement, index, gear.teeth, pose, player, slips(movement, gear))} instead={<circle r={ringOf(gear).outer} />}>
+                    <path d={pathOf(gear, spring)} />
+                  </Whirling>
+                </g>
               </Moving>
             ))}
           {layers.force && powered ? <ForcePath points={forcePoints} /> : null}

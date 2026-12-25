@@ -236,7 +236,7 @@ export const helpEn: HelpTexts = {
     {
       heading: 'The stages of a beat',
       rows: [
-        ['[Rest]', 'A pallet holds a tooth of the escape wheel, so the gear train and the hands are still. Only the balance is moving.'],
+        ['[Rest]', 'A pallet holds a tooth of the escape wheel, so the gear train stands still and is not moving the hands. The balance keeps swinging.'],
         ['[Unlocking]', 'The balance pushes the pallet fork and pulls the pallet clear of the tooth.'],
         ['[Impulse]', 'The freed tooth pushes along the slope of the pallet and gives the balance a boost.'],
         ['[Drop]', 'The tooth leaves the pallet, and the escape wheel turns until another tooth lands on the other pallet.'],

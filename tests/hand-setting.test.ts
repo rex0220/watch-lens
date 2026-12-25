@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { beatFrom, type Gear, inspect, type Movement, poseAt, settingTurns, type State } from '../src/engine';
 import { SAMPLE_IDS, sampleMovement } from '../src/samples';
-import { TEXTS } from '../src/text';
+import { tellHappening, tellScene, TEXTS } from '../src/text';
 import { handAngle } from '../src/ui/model/dial';
 import { toothPhases } from '../src/ui/model/geometry';
 import { slippedAngle, slips } from '../src/ui/model/look';
@@ -9,6 +9,7 @@ import { partDetails } from '../src/ui/model/part-details';
 import { partRows } from '../src/ui/model/part-rows';
 import { bodyKey, gearsOf } from '../src/ui/model/parts';
 import { createPlayer, type Player } from '../src/ui/model/player';
+import { storyOf } from '../src/ui/model/story';
 import { handBlurred, teethBlurred } from '../src/ui/model/whirl';
 import { CLOCK_IDS, randomNumbers } from './helpers';
 
@@ -144,6 +145,7 @@ describe('針を合わせる動き（UI-10・P39）', () => {
     expect(Math.abs(apart(drawn(player, cannon), start))).toBeGreaterThan(1);
     expect(player.pose).toEqual(before);
     finish(player);
+    player.advance(1 / 60, always);
     expect(player.moving).toBe(false);
     expect(apart(drawn(player, cannon), start)).toBeCloseTo(60, 6);
     expect(player.pose).toEqual(before);
@@ -184,11 +186,26 @@ describe('針を合わせる動き（UI-10・P39）', () => {
       player.advance(length * 0.25 - 0.001, always);
       expect([ahead, player.setting]).toEqual([ahead, true]);
       player.advance(0.002, always);
-      expect([ahead, player.setting, player.handsShown, player.settingSpeed]).toEqual([ahead, false, to, 0]);
+      expect([ahead, player.setting, player.handsShown]).toEqual([ahead, false, to]);
     }
     // ちょうど 6 時間なら、どちらへ回してもよいが、6 周を超えない
     const half = at(6 * HOUR);
     expect(Math.abs(half.handsShown - half.record.state.hands)).toBe(6 * HOUR);
+  });
+
+  it.each([60, 50, 144])('毎秒 %i 回に分けて進めても、決めた長さちょうどで終わる。次の描画で、すべて止まる', (fps) => {
+    for (const hours of [2, 5, 4.5]) {
+      const player = used();
+      setAhead(player, hours * HOUR);
+      player.pause();
+      const frames = Math.round(hours * 0.6 * fps);
+      for (let i = 0; i < frames - 1; i += 1) player.advance(1 / fps, always);
+      expect(player.setting).toBe(true);
+      player.advance(1 / fps, always);
+      expect([fps, hours, player.setting, player.handsShown]).toEqual([fps, hours, false, player.record.state.hands]);
+      player.advance(1 / fps, always);
+      expect([player.moving, player.settingSpeed]).toEqual([false, 0]);
+    }
   });
 
   it('午前 0 時をまたいでも、近いほうへ回る', () => {
@@ -201,14 +218,19 @@ describe('針を合わせる動き（UI-10・P39）', () => {
     expect(Math.abs(player.handsShown - player.record.state.hands)).toBeCloseTo(20 * 60_000, 6);
   });
 
-  it('settingSpeed は、handsShown の進む速さ', () => {
+  it('settingSpeed は、前の描画から handsShown が進んだ速さ。12 時間の付け替えは入れない', () => {
     const player = used();
     setAhead(player, -4 * HOUR);
-    for (let i = 0; i < 20; i += 1) {
+    expect(player.settingSpeed).toBe(0);
+    for (let i = 0; player.setting; i += 1) {
+      const before = player.handsShown;
       player.advance(0.1, always);
-      const [before, speed] = [player.handsShown, player.settingSpeed];
-      player.advance(1e-5, always);
-      expect((player.handsShown - before) / 1e-5 / speed).toBeCloseTo(1, 3);
+      expect(player.settingSpeed).toBeCloseTo((player.handsShown - before) / 0.1, 3);
+      if (i !== 10) continue;
+      // 途中で、12 時間の境をまたぐ時刻へ合わせ直す。姿は変わらないので、速さも、すぐには変えない
+      const speed = player.settingSpeed;
+      setAhead(player, 11 * HOUR);
+      expect(player.settingSpeed).toBe(speed);
     }
   });
 
@@ -240,6 +262,7 @@ describe('動きの途中でほかの操作をしたとき（UI-10・5.20 の表
 
   it.each<[string, (player: Player) => void]>([
     ['Pause', (player) => player.pause()],
+    ['Pause の後の Run', (player) => (player.pause(), player.run())],
     ['速度', (player) => player.setSpeed(0.1)],
     ['巻く', (player) => player.wind()],
     ['つまみ', (player) => player.setFault({ type: 'knob', knob: 'magnet', level: 5 })],
@@ -267,7 +290,6 @@ describe('動きの途中でほかの操作をしたとき（UI-10・5.20 の表
     ['1 ビートの中', (player) => (player.pause(), player.moveTo(0.3))],
     ['履歴', (player) => player.seek(0)],
     ['まとめて進める', (player) => (player.pause(), player.skip(60))],
-    ['Run', (player) => (player.pause(), player.run())],
     ['Reset', (player) => player.reset()],
     ['動きを減らす', (player) => player.setAnimated(false)],
   ])('%s: 動きをやめて、その操作の後の姿になる', (_, operate) => {
@@ -277,6 +299,36 @@ describe('動きの途中でほかの操作をしたとき（UI-10・5.20 の表
     // 設定を戻しても、続きは出さない
     player.setAnimated(true);
     expect(player.setting).toBe(false);
+  });
+
+  it('でたらめな順に操作しても、針は、合わせ直したときのほかは飛ばず、いまの記録の時刻で終わる', () => {
+    const random = randomNumbers(30);
+    const player = used();
+    const keeps: readonly ((player: Player) => void)[] = [(each) => each.pause(), (each) => each.run(), (each) => each.setSpeed(random() < 0.5 ? 1 : 0.1), (each) => each.wind(), (each) => each.setFault({ type: 'knob', knob: 'magnet', level: Math.floor(random() * 6) })];
+    const ends: readonly ((player: Player) => void)[] = [(each) => each.step(), (each) => each.stepBack(), (each) => each.seek(Math.floor(random() * (each.latest + 1))), (each) => each.nextStage(), (each) => each.moveTo(random()), (each) => each.skip(60), (each) => each.reset()];
+    const count = { kept: 0, ended: 0, again: 0 };
+    for (let i = 0; i < 3000; i += 1) {
+      const [was, shown, hands] = [player.setting, player.handsShown, player.record.state.hands];
+      const pick = random();
+      if (pick < 0.25) {
+        player.sync(random() * DAY);
+        expect(off(player.handsShown - shown, 12 * HOUR)).toBeLessThan(1e-3);
+        count.again += was ? 1 : 0;
+      } else if (pick < 0.8) {
+        keeps[Math.floor(random() * keeps.length)]!(player);
+        if (was) {
+          expect([player.setting, player.handsShown, player.record.state.hands]).toEqual([true, shown, hands]);
+          count.kept += 1;
+        }
+      } else {
+        ends[Math.floor(random() * ends.length)]!(player);
+        expect([player.setting, player.settingSpeed, player.handsShown]).toEqual([false, 0, player.record.state.hands]);
+        count.ended += was ? 1 : 0;
+      }
+      for (let k = Math.floor(random() * 4); k > 0; k -= 1) player.advance(random() * 0.3, always);
+      if (!player.setting) expect(player.handsShown).toBe(player.record.state.hands);
+    }
+    for (const each of Object.values(count)) expect(each).toBeGreaterThan(100);
   });
 
   it('「戻す」と「故障の前へ戻る」: やめて、戻した時計の針になる', () => {
@@ -360,12 +412,13 @@ describe('速すぎて歯を描けないとき（UI-10・5.17）', () => {
     }
     return result;
   };
-  const longest = (id: Id, sign: 1 | -1, loose: boolean): Player => {
+  const setBy = (ahead: number, loose = false, id: Id = 'small-second-1'): Player => {
     const player = used(id);
     if (loose) player.setFault({ type: 'remove', part: 'fork' });
-    setAhead(player, sign * (6 * HOUR - 1000));
+    setAhead(player, ahead);
     return player;
   };
+  const longest = (id: Id, sign: 1 | -1, loose: boolean): Player => setBy(sign * (6 * HOUR - 1000), loose, id);
 
   it.each(CLOCK_IDS)('%s: 毎秒 60 回なら、いちばん長い動きでも歯が消えず、1 コマに 0.42 歯まで', (id) => {
     for (const sign of [1, -1] as const) {
@@ -393,6 +446,38 @@ describe('速すぎて歯を描けないとき（UI-10・5.17）', () => {
         expect(most).toBeLessThan(0.53);
       }
     }
+  });
+
+  it('どれだけ合わせても、減速しているときも、動いた量で決める', () => {
+    for (const fps of [30, 20]) {
+      for (let minutes = 1; minutes < 360; minutes += 4) expect([fps, minutes, watched(setBy(minutes * 60_000), fps).most < 0.53]).toEqual([fps, minutes, true]);
+      for (const minutes of [73, 98]) expect(watched(setBy(minutes * 60_000), fps).most).toBeLessThan(0.53);
+    }
+  });
+
+  it('終わる直前の描画が遅れても、そのコマは歯と針を描かず、次の描画で元に戻る', () => {
+    const player = setBy(80 * 60_000);
+    const { movement } = player;
+    const cannon = gearNamed(movement, 'cannon-pinion');
+    const blurred = () => [teethBlurred(movement, cannon.body, cannon.gear.teeth, player.pose, player, true), handBlurred(movement, cannon.body, player.pose, player, true)];
+    for (let i = 0; i < 30; i += 1) player.advance(1 / 60, always);
+    player.pause();
+    const before = drawn(player, cannon);
+    player.advance(0.3, always); // 筒カナは 4 歯ぶん進み、合わせ終わる
+    expect(Math.abs(apart(drawn(player, cannon), before))).toBeGreaterThan(100);
+    expect([player.setting, player.moving, blurred()]).toEqual([false, true, [true, true]]);
+    player.advance(1 / 60, always);
+    expect([player.setting, player.moving, player.settingSpeed, blurred()]).toEqual([false, false, 0, [false, false]]);
+  });
+
+  it('時間の過ぎない描画では、歯の描き方が変わらない', () => {
+    const player = longest('small-second-1', 1, false);
+    player.advance(1.8, always);
+    player.advance(0.05, always);
+    const speed = player.settingSpeed;
+    expect(speed).toBeGreaterThan(0);
+    player.advance(0, always);
+    expect(player.settingSpeed).toBe(speed);
   });
 
   it('二番車とそのカナ、秒針は、針合わせの速さでは消えない', () => {
@@ -464,7 +549,57 @@ describe('部品の値（UI-05・UI-08）', () => {
 });
 
 describe('解説（UI-04・UI-10）', () => {
-  it('回っている間も、終わった後も、すでに合っているときも、同じ文を出す。秒針も合わせることを書く', () => {
+  /** 解説の欄に出る、いまの場面と、いまの状態になったわけ */
+  const told = (player: Player, text: typeof ja): readonly string[] => {
+    const { scene, happening } = storyOf(player);
+    return [tellScene(scene, text), ...(happening === null ? [] : tellHappening(happening, text))];
+  };
+
+  it('回っている間も、終わった後も、すでに合っているときも、履歴で戻ったときも、同じ文を出す。場面の文は、針が止まっているとは言わない', () => {
+    for (const text of [ja, en]) {
+      const set = text.happening.hands('21:00:00');
+      const player = used();
+      player.moveTo(0.05); // 静止の間
+      player.sync(21 * HOUR);
+      player.pause();
+      const rest = told(player, text);
+      expect([player.setting, rest.slice(1)]).toEqual([true, [set]]);
+      expect(rest[0]).toContain(text === ja ? '輪列も止まって、針を進めていません' : 'the gear train stands still and is not moving the hands');
+      player.advance(0.4, always);
+      expect([player.setting, told(player, text)]).toEqual([true, rest]);
+      finish(player);
+      expect(told(player, text)).toEqual(rest);
+      const { position } = player.record;
+      player.sync(Math.round(player.clock * 1000)); // もう合っている
+      player.pause();
+      expect([player.setting, told(player, text)[1]]).toEqual([false, set]);
+      player.step();
+      player.advance(5, always);
+      player.seek(position);
+      expect([player.setting, told(player, text)[1]]).toEqual([false, set]);
+    }
+    expect([ja.scene.rest('出ヅメ', '284', '59', false), en.scene.rest('exit pallet', '284', '59', false)]).toEqual([
+      'テンプが 284° の折り返しから戻ってきます。ガンギ車は出ヅメに止められ、輪列も止まって、針を進めていません。ゼンマイの力は、ガンギ車まで来て待っています。この段階は 59 ミリ秒で、振り石がアンクルに触れると終わります。',
+      'The balance is swinging back from 284°. The exit pallet holds the escape wheel, so the gear train stands still and is not moving the hands. The force of the mainspring has come as far as the escape wheel and is waiting there. This stage lasts 59 ms and ends when the impulse jewel meets the pallet fork.',
+    ]);
+  });
+
+  it('アンクルを外した時計では、速さに、針を合わせる動きを入れていないと書く', () => {
+    for (const text of [ja, en]) {
+      const noteOf = (loose: boolean): string | null => {
+        const player = used();
+        if (loose) player.setFault({ type: 'remove', part: 'fork' });
+        setAhead(player, 5 * HOUR);
+        player.advance(0.5, always);
+        return partDetails(player, inspect(player.movement, player.record.state), bodyKey(gearNamed(player.movement, 'hour-wheel').body), text).note;
+      };
+      expect(noteOf(true)).toContain(text.part.notes.driven);
+      expect(noteOf(false)).toBe(text.part.notes.outside);
+    }
+    expect([ja.parts.speedNowNote.includes('針を合わせるために回す動きは入れていません'), en.parts.speedNowNote.includes('leave out the turning that sets the hands')]).toEqual([true, true]);
+  });
+
+  it('文は、秒針も合わせることを書く。画面の名前は、画面の文字と同じ', () => {
     const say = (text: typeof ja) => text.happening.hands('21:00:00');
     expect(say(ja)).toBe('針を 21:00:00 に合わせました。合わせるときは、筒カナが滑り、日の裏の歯車も針と一緒に回ります（「重ねる」の「分解」で見えます）。秒針も合わせますが、実物のこのしくみではできません。');
     expect(say(en)).toBe('The hands were set to 21:00:00. Setting them makes the cannon pinion slip and turns the motion work too (see “Exploded” in “Overlay”). The seconds hand is set as well, which a real watch of this kind cannot do.');
