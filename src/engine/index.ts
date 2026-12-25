@@ -9,7 +9,9 @@ export {
   centerDistance,
   compileMovement,
   type CompileResult,
+  type Control,
   type Escapement,
+  type HeartAxis,
   type MeshLink,
   type Movement,
   type Position,
@@ -20,16 +22,19 @@ export {
   DAY,
   initialState,
   isUnwound,
-  MAX_SHARED_BEATS,
   ratchetAngle,
   remainingTurns,
-  restoreState,
   roomTeeth,
   setHands,
   springTorque,
+  type Held,
   type State,
+  type Stopwatch,
+  type Zero,
   windMainspring,
 } from './state';
-export { type Beat, type BeatEnergy, beatFrom, energyOf, type Phase, type Place, placeOf, type Pose, poseAt, restingPose, secondsOf, type Segment, type StopReason } from './beat';
-export { type BodyReading, DIAL_SECONDS, type HandReading, inspect, type Reading } from './inspect';
+export { type Beat, type BeatEnergy, beatFrom, energyOf, type Phase, type Place, placeOf, type Pose, poseAt, restingPose, secondsOf, type Segment, shareOf, type StopReason } from './beat';
+export { type ButtonAction, type ButtonCause, kickOf, type Measured, measure, nextAction, pressButton } from './stopwatch';
+export { MAX_SHARED_BEATS, restoreState } from './restore';
+export { type BodyReading, DIAL_SECONDS, dialSeconds, type HandReading, inspect, type Reading } from './inspect';
 export { type Cause, createSession, DEFAULT_HISTORY_LIMIT, type HistoryRecord, type Session, type SessionOptions } from './session';

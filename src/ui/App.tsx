@@ -37,7 +37,7 @@ export function App() {
   const [layout, setLayout] = useLayout();
   const [figure, setFigure] = useState<Figure>(() => (matchMedia('(min-width: 48rem)').matches ? 'both' : 'watch')); // 狭い窓では、並べると小さすぎる
   const [values, setValues] = useState<Values>('part');
-  const { player, watch, open, sync } = handle;
+  const { player, act, watch, open, sync } = handle;
   const { movement } = player;
 
   // もう一度押したら、選ぶのをやめる
@@ -56,7 +56,8 @@ export function App() {
     setSample(id);
     setProblem(null);
     setSelected(null);
-    open(sampleMovement(id), { keepLive: true });
+    // 実時間で動いている時計と、「眺める」のストップウォッチから時計に替えたら、針を合わせて動かす。ストップウォッチには、時刻が無い（5.5・5.16）
+    open(sampleMovement(id), { live: movement.control === null ? player.motion === 'live' : mode === 'enjoy' });
   };
   // 開いた後に `#` の後ろが変わったときも、同じように開く（5.9）。開けなければ、初めの見本を見せる
   const change = useCallback(
@@ -72,7 +73,9 @@ export function App() {
   useAddressChange(change);
   const changeMode = (next: Mode): void => {
     setMode(next);
-    if (next === 'enjoy' && mode !== 'enjoy') sync();
+    if (next === mode) return;
+    act((p) => p.setTimed(next === 'enjoy'));
+    if (next === 'enjoy') sync();
   };
 
   const header = (

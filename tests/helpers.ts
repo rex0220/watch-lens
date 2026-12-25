@@ -1,9 +1,19 @@
 import { readFileSync } from 'node:fs';
-import { type Body, compileMovement, type Diagnostic, type Movement, parseMovement } from '../src/engine';
+import { type Body, compileMovement, type Diagnostic, initialState, type Movement, parseMovement, pressButton, type State } from '../src/engine';
+import { SAMPLE_IDS, sampleMovement } from '../src/samples';
+
+/** 見本のうち、時計（ストップウォッチでないもの）。針を合わせられ、満巻きから、すぐに動く */
+export const CLOCK_IDS = SAMPLE_IDS.filter((id) => sampleMovement(id).control === null);
+
+/** 動き始めの状態。ストップウォッチなら、「スタート」を押したところ */
+export function startedState(movement: Movement): State {
+  const state = initialState(movement);
+  return movement.control === null ? state : pressButton(movement, state, 0).state;
+}
 
 /** 見本の機構 JSON を読む。呼ぶたびに新しい値なので、書き換えてよい。 */
 // oxlint-disable-next-line typescript/no-explicit-any -- テストで、JSON をわざと壊すため
-export const sample = (name: 'small-second' | 'sweep-second' | 'low-beat' | 'eight-day'): any =>
+export const sample = (name: 'small-second' | 'sweep-second' | 'low-beat' | 'eight-day' | 'stopwatch'): any =>
   JSON.parse(readFileSync(new URL(`../src/samples/${name}-1.json`, import.meta.url), 'utf8'));
 
 // oxlint-disable-next-line typescript/no-explicit-any -- 同上

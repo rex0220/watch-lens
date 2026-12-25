@@ -62,7 +62,8 @@ describe('部品の層（UI-12・AD-22）', () => {
     expect(descending).toEqual([...descending].sort((a, b) => b - a));
     expect(dial).toBeGreaterThan(Math.max(...wheels.values()));
     const order = [...hands].sort((a, b) => a[1] - b[1]).map(([kind]) => kind);
-    expect(order).toEqual(movement.name === '中三針' ? ['hour', 'minute', 'second'] : ['second', 'hour', 'minute']);
+    // 小さな文字盤の針は、中心の針の下を通る
+    expect(order).toEqual({ 中三針: ['hour', 'minute', 'second'], ストップウォッチ: ['minute', 'second'] }[movement.name] ?? ['second', 'hour', 'minute']);
     expect(Math.min(...hands.values())).toBeGreaterThan(dial);
   });
 
@@ -105,6 +106,9 @@ describe('部品の層（UI-12・AD-22）', () => {
     for (const { index } of movement.bodies) {
       const own = floors.flatMap(({ level, slabs }) => (slabs.some(({ shape }) => (shape.kind === 'gear' && shape.body === index) || (shape.kind === 'hand' && stackHand(movement, shape.hand) === index)) ? [level] : []));
       const extra = [index === movement.escapeBody ? stackOf(movement).wheels.get(movement.escapement.wheel.id)! : [], index === movement.springBody ? stackOf(movement).wheels.get(movement.winding.ratchet.id)! : []].flat();
+      // ハートカムと、摩擦ではまっている元の軸は、ボタンのしくみの層まで伸びる（5.16）
+      const hearts = movement.control?.hearts.filter(({ body }) => body === index || movement.bodies[body]!.slipsOn === index) ?? [];
+      if (hearts.length > 0) extra.push(stackOf(movement).control!);
       const [low, high] = [Math.min(...own, ...extra), Math.max(...own, ...extra)];
       const pieces = floors.flatMap(({ above }) => above.filter(({ part }) => part === bodyKey(index)));
       expect(pieces[0]!.from).toBe(low);

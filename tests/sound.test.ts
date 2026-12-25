@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { beatFrom, initialState, type Movement } from '../src/engine';
 import { SAMPLE_IDS, sampleMovement } from '../src/samples';
 import { createPlayer, type Player } from '../src/ui/model/player';
-import { createSchedule, type Strike, STRIKES } from '../src/ui/sound/schedule';
-import { randomNumbers } from './helpers';
+import { createSchedule, type Moment, type Strike, STRIKES } from '../src/ui/sound/schedule';
+import { randomNumbers, startedState } from './helpers';
 
 /** 音の時計の、図の時計に対するずれ（秒） */
 const OFFSET = 7.25;
@@ -11,7 +11,7 @@ const OFFSET = 7.25;
 /** 続けて動かしたときの、音の鳴るはずの時刻（動き始めから、時計の中の秒数） */
 function expected(movement: Movement, beats: number): Strike[] {
   const found: Strike[] = [];
-  let state = initialState(movement);
+  let state = startedState(movement);
   let start = 0;
   for (let count = 0; count < beats; count += 1) {
     const beat = beatFrom(movement, state);
@@ -26,6 +26,10 @@ function expected(movement: Movement, beats: number): Strike[] {
   return found;
 }
 
+/** いまの位置から予約するときに渡すもの */
+const moment = (player: Player, now: number, delay = 0): Moment =>
+  ({ coming: player.coming(), seconds: player.seconds, speed: player.speed, now, delay });
+
 /** 画面と同じように、描画のたびに進めて予約する。times は描画の時刻、heard は描画が呼ばれるまでの遅れ。 */
 function listen(player: Player, times: readonly number[], late: () => number = () => 0, delay = 0) {
   const schedule = createSchedule();
@@ -38,7 +42,7 @@ function listen(player: Player, times: readonly number[], late: () => number = (
       schedule.reset();
       continue;
     }
-    strikes.push(...schedule.next({ movement: player.movement, count: player.record.state.beat, beat: player.beat, seconds: player.seconds, speed: player.speed, now: OFFSET + time + late(), delay }));
+    strikes.push(...schedule.next(moment(player, OFFSET + time + late(), delay)));
   }
   return strikes;
 }
@@ -46,7 +50,8 @@ const frames = (seconds: number, step = 1 / 60): number[] => Array.from({ length
 const running = (movement: Movement, speed: 1 | 0.1 | 0.02 = 1): Player => {
   const player = createPlayer(movement);
   player.setSpeed(speed);
-  player.run();
+  if (movement.control === null) player.run();
+  else player.press('start');
   return player;
 };
 
@@ -126,7 +131,7 @@ describe('チクタクの音の時刻（UI-11・AD-20）', () => {
     for (const time of frames(50)) {
       player.advance(time - before, () => true);
       before = time;
-      for (const { beat, kind, at } of schedule.next({ movement, count: player.record.state.beat, beat: player.beat!, seconds: player.seconds, speed: 1, now: OFFSET + time * fast, delay: 0 })) {
+      for (const { beat, kind, at } of schedule.next(moment(player, OFFSET + time * fast))) {
         const shown = right.find((each) => each.beat === beat && each.kind === kind)!.at;
         expect(Math.abs(at - OFFSET - shown * fast)).toBeLessThan(0.002);
         checked += 1;
@@ -139,7 +144,7 @@ describe('チクタクの音の時刻（UI-11・AD-20）', () => {
     const movement = sampleMovement('small-second-1');
     const player = running(movement);
     const schedule = createSchedule();
-    const next = (now: number) => schedule.next({ movement, count: player.record.state.beat, beat: player.beat!, seconds: player.seconds, speed: 1, now, delay: 0 });
+    const next = (now: number) => schedule.next(moment(player, now));
     next(OFFSET);
     // 0.17 秒たったが、図は 0.1 秒しか進まなかった
     player.advance(0.1, () => true);
@@ -153,7 +158,7 @@ describe('チクタクの音の時刻（UI-11・AD-20）', () => {
     const movement = sampleMovement('small-second-1');
     const player = running(movement);
     const schedule = createSchedule();
-    const next = (now: number) => schedule.next({ movement, count: player.record.state.beat, beat: player.beat!, seconds: player.seconds, speed: 1, now, delay: 0 });
+    const next = (now: number) => schedule.next(moment(player, now));
     next(OFFSET);
     player.advance(1, () => true);
     const after = next(OFFSET + 1);
@@ -169,7 +174,7 @@ describe('チクタクの音の時刻（UI-11・AD-20）', () => {
     const movement = sampleMovement('small-second-1');
     const player = running(movement);
     const schedule = createSchedule();
-    const next = (now: number) => schedule.next({ movement, count: player.record.state.beat, beat: player.beat!, seconds: player.seconds, speed: player.speed, now, delay: 0 });
+    const next = (now: number) => schedule.next(moment(player, now));
     const first = next(OFFSET);
     expect(next(OFFSET)).toEqual([]);
     // 解放と衝撃の後、落下の終わりの前（ビートの初めから 0.065 秒）で捨てる

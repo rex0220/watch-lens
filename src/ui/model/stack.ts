@@ -1,8 +1,9 @@
 import type { Gear, HandKind, Movement } from '../../engine';
+import { controlShape } from './control';
 import { dialOf } from './dial';
 import { balanceCenter, bodyCenter, type Point } from './geometry';
-import type { Layers } from './look';
-import { bodyKey, carriesForce, gearsOf, type PartKey } from './parts';
+import { layerOfGear, type Layers } from './look';
+import { bodyKey, carriesForce, type ControlKey, gearsOf, type PartKey } from './parts';
 
 // 部品の高さ（docs/architecture.md 5.15・AD-22）。DOM を使わない。
 // 機構には高さが書かれていないので、噛み合いの順に 1 段ずつ置く。実物の高さではない。
@@ -13,18 +14,22 @@ const RATCHET = 0.55;
 const ESCAPE = 1;
 /** ガンギ車から、振り石の付く振り座、テンプ、ヒゲゼンマイまで */
 const BEHIND_ESCAPE = { roller: 0.35, balance: 0.9, hairspring: 1.2 } as const;
+/** ボタンのしくみ。触れ合う部品なので、いちばん手前の歯車の 1 つ手前の、同じ層に置く（5.16） */
+const CONTROL = 1;
 /** 文字盤から 1 本目の針までと、針と針の間 */
 const HAND = 0.3;
 
 /** 部品ごとの層。大きいほど文字盤に近い。力の道の初めの噛み合いが 0 */
 export interface Stack {
-  /** 歯車・ガンギ車・角穴車の ID から、層 */
+  /** 歯車・ガンギ車・角穴車・コラムホイールの ID から、層 */
   readonly wheels: ReadonlyMap<string, number>;
   /** アンクルと、振り石の先。ガンギ車と同じ */
   readonly fork: number;
   readonly roller: number;
   readonly balance: number;
   readonly hairspring: number;
+  /** ボタンのしくみとハートカム。無ければ null */
+  readonly control: number | null;
   readonly dial: number;
   readonly hands: ReadonlyMap<HandKind, number>;
 }
@@ -47,7 +52,7 @@ export function stackOf(movement: Movement): Stack {
     if (mesh !== undefined) deepest = Math.min(deepest, settle(mesh.gears, deepest - 1));
   }
   deepest = Math.min(deepest, 0);
-  // 日の裏は、力の道から近い順に、1 段ずつ手前へ
+  // 日の裏と 30 分計は、力の道から近い順に、1 段ずつ手前へ
   let nearest = 0;
   const reached = new Set(path);
   for (const from of reached) {
@@ -63,16 +68,19 @@ export function stackOf(movement: Movement): Stack {
   const escape = deepest - ESCAPE;
   wheels.set(escapement.wheel.id, escape);
   wheels.set(winding.ratchet.id, RATCHET);
-  const dial = nearest + 1;
-  // 小さな秒の針は、時針と分針の下を通る
+  const control = movement.control === null ? null : nearest + CONTROL;
+  if (movement.control !== null && control !== null) wheels.set(movement.control.columnWheel.id, control);
+  const dial = (control ?? nearest) + 1;
+  // 小さな文字盤の針は、中心の針の下を通る。時計では秒針、ストップウォッチでは分針で、dialOf が初めに並べる
   const { hands, small } = dialOf(movement);
-  const order = small === null ? hands : [...hands].sort((a, b) => Number(b.kind === 'second') - Number(a.kind === 'second'));
+  const order = small === null || control !== null ? hands : [...hands].sort((a, b) => Number(b.kind === 'second') - Number(a.kind === 'second'));
   return {
     wheels,
     fork: escape,
     roller: escape - BEHIND_ESCAPE.roller,
     balance: escape - BEHIND_ESCAPE.balance,
     hairspring: escape - BEHIND_ESCAPE.hairspring,
+    control,
     dial,
     hands: new Map(order.map(({ kind }, i) => [kind, dial + HAND * (i + 1)])),
   };
@@ -85,12 +93,15 @@ export interface Slab {
   readonly shape:
     | { readonly kind: 'gear'; readonly gear: Gear; readonly body: number; readonly main: boolean; readonly spring: boolean }
     | { readonly kind: 'escape-wheel' | 'ratchet' | 'fork' | 'jewel' | 'roller' | 'balance' | 'hairspring' | 'dial' }
-    | { readonly kind: 'hand'; readonly hand: HandKind };
+    | { readonly kind: 'hand'; readonly hand: HandKind }
+    | { readonly kind: 'heart'; readonly which: 0 | 1; readonly body: number }
+    | { readonly kind: ControlKey | 'pusher' };
 }
 
 /** 軸の、層と層の間（from < to）か、層の厚みの中（from と to が同じ）の部分 */
 export interface Rod {
   readonly key: string;
+  /** 位置。レバーの先は、テンプを押さえた姿での位置で、レバーと一緒に動かす */
   readonly at: Point;
   readonly from: number;
   readonly to: number;
@@ -125,7 +136,7 @@ export function floorsOf(movement: Movement, stack: Stack, layers: Layers, faced
     for (const [order, gear] of gears.entries()) {
       const main = carriesForce(movement, gear);
       const level = stack.wheels.get(gear.id);
-      if (level === undefined || !layers[main ? 'main' : 'motion']) continue;
+      if (level === undefined || !layers[layerOfGear(movement, gear)]) continue;
       slabs.push({ key: gear.id, level, shape: { kind: 'gear', gear, body: body.index, main, spring: body.index === springBody && order === 0 } });
       attach(bodyKey(body.index), center, level);
     }
@@ -145,6 +156,22 @@ export function floorsOf(movement: Movement, stack: Stack, layers: Layers, faced
   if (layers.winding && barrel !== null && ratchet !== undefined) {
     slabs.push({ key: winding.ratchet.id, level: ratchet, shape: { kind: 'ratchet' } });
     attach(bodyKey(springBody), barrel, ratchet);
+  }
+  if (layers.control && movement.control !== null && stack.control !== null) {
+    const { control: level } = stack;
+    slabs.push({ key: movement.control.columnWheel.id, level, shape: { kind: 'column' } });
+    for (const kind of ['pusher', 'hammer', 'lever'] as const) slabs.push({ key: `part-${kind}`, level, shape: { kind } });
+    // レバーの先は、テンプの層まで伸びて、縁に触れる
+    const tip = controlShape(movement)?.lever.tip ?? null;
+    if (layers.escapement) for (const each of [level, stack.balance]) attach('lever', tip, each);
+    for (const [which, { heart, body }] of movement.control.hearts.entries()) {
+      const center = bodyCenter(movement, body);
+      slabs.push({ key: heart.id, level, shape: { kind: 'heart', which: which === 0 ? 0 : 1, body } });
+      attach(bodyKey(body), center, level);
+      // ハートは、元の軸に摩擦ではまっている。軸は、ハートのところまで伸びる
+      const carrier = bodies[body]?.slipsOn;
+      if (typeof carrier === 'number' && spans.has(bodyKey(carrier))) attach(bodyKey(carrier), center, level);
+    }
   }
   if (faced) {
     slabs.push({ key: 'part-dial', level: stack.dial, shape: { kind: 'dial' } });

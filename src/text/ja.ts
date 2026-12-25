@@ -1,9 +1,10 @@
-import type { Phase, StopReason } from '../engine';
+import type { ButtonAction, Phase, StopReason } from '../engine';
 
 // 画面の文（docs/architecture.md 5.7）。英語の辞書（en.ts）は、これと同じ鍵と引数を持つ。
 // 数値は、書き方をそろえるため、文字にしてから渡す。
 
 const STOPPED: Readonly<Record<StopReason, string>> = {
+  held: 'レバーがテンプの縁を押さえているので、止まっています。',
   'mainspring-empty': 'ゼンマイがほどけきって、止まりました。「1 巻き巻く」で、また動きます。',
   'unlock-not-reached': 'テンプの振れが小さく、振り石がアンクルに届かないので、止まっています。',
   'unlock-blocked': 'テンプの勢いが足りず、ツメを歯から外せないので、止まりました。',
@@ -40,7 +41,7 @@ export const ja = {
     speed: '速度',
     speeds: { 1: '実際の速さ', 0.1: '1/10 の速さ', 0.02: '1/50 の速さ' },
     skip: '進める',
-    skips: { 60: '1 分', 3600: '1 時間', 21_600: '6 時間', 86_400: '1 日' },
+    skips: { 10: '10 秒', 60: '1 分', 600: '10 分', 3600: '1 時間', 21_600: '6 時間', 86_400: '1 日' },
     wind: '1 巻き巻く',
     sync: '実時間',
     syncNote: '針をいまの時刻に合わせ、実際の速さで動かします。',
@@ -53,6 +54,12 @@ export const ja = {
     past: '過去を表示中',
     within: '1 ビートの中',
     withinText: (at: string, whole: string) => `${at} / ${whole} ミリ秒`,
+    /** ストップウォッチで、ボタンと取り違えやすい操作の説明 */
+    timing: {
+      pause: '画面の時間だけを止めます。テンプは止めません。計るのをやめるのは「ストップ」です。',
+      reset: '見本を初めの状態に戻します。針を 0 に戻すのは「0 に戻す」です。',
+      paused: 'Pause で、画面の時間だけを止めています。テンプは押さえていません。計るのをやめるなら「ストップ」を押します。',
+    },
     more: 'ほかの操作',
   },
   stage: {
@@ -67,8 +74,9 @@ export const ja = {
   pallets: { entry: '入りヅメ', exit: '出ヅメ' },
   /** いまの場面。holding は歯を止めていたツメ、catching は次の歯を受けるツメ、ms はその段階の長さ */
   scene: {
-    rest: (holding: string, from: string, ms: string) =>
-      `テンプが ${from}° の折り返しから戻ってきます。ガンギ車は${holding}に止められ、輪列も針も止まっています。ゼンマイの力は、ガンギ車まで来て待っています。この段階は ${ms} ミリ秒で、振り石がアンクルに触れると終わります。`,
+    /** kicked は、レバーにはじかれて動き出したところか */
+    rest: (holding: string, from: string, ms: string, kicked: boolean) =>
+      `${kicked ? `レバーにはじかれたテンプが、${from}° のところから` : `テンプが ${from}° の折り返しから`}戻ってきます。ガンギ車は${holding}に止められ、輪列も針も止まっています。ゼンマイの力は、ガンギ車まで来て待っています。この段階は ${ms} ミリ秒で、振り石がアンクルに触れると終わります。`,
     unlock: (holding: string, work: string, ms: string) =>
       `振り石がアンクルを押し、${holding}をガンギ車の歯から外します。テンプは、この仕事に ${work} 使います。この段階は ${ms} ミリ秒で、歯がツメの斜面を押し始めると終わります。`,
     impulse: (holding: string, work: string, ms: string) =>
@@ -77,12 +85,15 @@ export const ja = {
       `歯が${holding}を離れ、輪列がガンギ車を回します。この間、テンプは押されていません。この段階は ${ms} ミリ秒で、次の歯が${catching}に当たると終わります。`,
     hold: (catching: string, to: string, ms: string) => `${catching}が次の歯を受け止め、輪列は止まりました。テンプは振れ続けます。この段階は ${ms} ミリ秒で、テンプが ${to}° に着いて折り返すと終わります。`,
     stopped: STOPPED,
+    /** レバーが押さえているときの、次の動き */
+    next: { start: '「スタート」を押すと、レバーが離れ、テンプをはじいて動き出します。', zero: '「0 に戻す」を押すと、ハンマーが 2 本の針を 0 へ戻します。' },
     stoppedNote: '実物のテンプは、この後もしばらく揺れてから止まります。その揺れは計算していないので、最後に折り返した姿で止めています。',
   },
   /** いまの状態になったわけ */
   happening: {
     beat: (gained: string, unlock: string, friction: string, change: string) =>
       `1 ビート終わりました。テンプは衝撃で ${gained} もらい、解放に ${unlock}、摩擦に ${friction} 使いました（差し引き ${change}）。`,
+    kicked: (energy: string) => `このビートの初めに、レバーにはじかれて ${energy} もらっています。`,
     secondHand: (degrees: string) => `秒針は ${degrees}° 進みました。`,
     skip: (beats: string, reserve: readonly [string, string], amplitude: readonly [string, string]) =>
       `${beats} ビート進めました。ゼンマイの残量は ${reserve[0]} → ${reserve[1]} 巻き、振り角は ${amplitude[0]}° → ${amplitude[1]}° になりました。`,
@@ -92,6 +103,20 @@ export const ja = {
       `角穴車を ${teeth} 歯（${turns} 巻き）回して、ゼンマイを巻きました。残量は ${reserve[0]} → ${reserve[1]} 巻き、トルクは ${torque[0]} → ${torque[1]} です。時計の時間は進みません。コハゼが角穴車の歯にかかり、ゼンマイが逆にほどけるのを止めています。`,
     hands: (time: string) =>
       `針を ${time} に合わせました。動かしたのは針だけで、歯車は回していません（実物では、筒カナが滑って日の裏の歯車ごと回り、秒針は動かせません）。`,
+    start: (angle: string, energy: string, first: string) =>
+      `レバーが離れるときに、${angle}° のところで止まっていたテンプをはじきました。はじいたエネルギーは ${energy}、最初の振り角は ${first}° です（はじく強さは仮の値です）。`,
+    softened: 'そのままの強さでは振れすぎるので、はじく強さを弱めています。',
+    settling: '振り角が落ち着くまでは、針が少し進んだり遅れたりします。',
+    startEmpty: 'レバーは離れましたが、ゼンマイがほどけきっているので、動き出しません。',
+    stop: (stage: string, angle: string, moving: string, kept: string) =>
+      `${stage}の途中、${angle}° のところで、レバーがテンプの縁を押さえました。止めた動きのエネルギーは ${moving}、ヒゲゼンマイに残ったエネルギーは ${kept} です。`,
+    stopTurned: (angle: string, kept: string) => `折り返しの ${angle}° で、レバーがテンプの縁を押さえました。ヒゲゼンマイに残ったエネルギーは ${kept} です。`,
+    measured: (time: string) => `計った時間（針の読み）は ${time} です。`,
+    betweenMarks: '衝撃の途中で止めたので、秒針は目盛りの間にあります。',
+    zero: (second: string, minute: string) =>
+      `ハンマーが 2 つのハートカムを押して、秒針を${second}、分針を${minute} 回し、0 に戻しました。針は摩擦ではまっているだけなので、輪列とテンプは動いていません。時計の時間も進みません。`,
+    /** clockwise が null なら、回っていない */
+    turned: (degrees: string, clockwise: boolean | null) => `${clockwise === null ? '' : clockwise ? '時計回りに' : '反時計回りに'} ${degrees}°`,
     open: (name: string, beat: string) => `共有された URL から、${name}の ${beat} ビート目の状態を開きました。`,
   },
   watch: {
@@ -104,7 +129,7 @@ export const ja = {
       dial: '文字盤と針の図',
     },
     layersLabel: '図に出すもの',
-    layers: { main: '表輪列', escapement: '脱進機', motion: '日の裏', winding: '巻き上げ', force: '力の道', names: '名前', sizes: '寸法' },
+    layers: { main: '表輪列', escapement: '脱進機', motion: '日の裏', control: 'ボタンのしくみ', winding: '巻き上げ', force: '力の道', names: '名前', sizes: '寸法' },
     side: '文字盤の側から見た図です。裏ぶたの側から見た輪列とは、左右が逆になります。',
     stance: '見る向き',
     stances: { front: '正面', solid: '立体', spread: '分解' },
@@ -124,6 +149,7 @@ export const ja = {
       hint: '図を引いても回せます。',
       sides: { front: '文字盤の側から見た図です。', back: '裏ぶたの側から見た図です。' },
       model: '層の高さと部品の厚みは、噛み合う順に並べた模式で、実物の寸法ではありません。角穴車は、実物では裏ぶたの側にあるものが多いです。',
+      control: 'ストップウォッチのボタンのしくみも、実物では裏ぶたの側にあるものが多いです。',
     },
   },
   /** 「1 画面」の、図と値の欄 */
@@ -136,6 +162,18 @@ export const ja = {
     valueNames: { part: '部品の値', force: '力の通り道', energy: 'エネルギー', meters: '計測' },
   },
   winding: { ratchet: '角穴車', click: 'コハゼ' },
+  /** ストップウォッチのボタンと、そのしくみ */
+  button: {
+    column: 'コラムホイール',
+    hammer: 'ハンマー',
+    lever: 'レバー',
+    actions: { start: 'スタート', stop: 'ストップ', zero: '0 に戻す' } satisfies Record<ButtonAction, string>,
+    notes: {
+      start: 'レバーを離してテンプをはじき、計り始めます。画面の時間も動き出します。',
+      stop: 'レバーでテンプを押さえて、計るのをやめます。Pause は画面の時間を止めるだけで、テンプは止めません。',
+      zero: 'ハンマーで 2 本の針を 0 へ戻します。Reset は、見本を初めの状態に戻す、別の操作です。',
+    } satisfies Record<ButtonAction, string>,
+  },
   escapement: {
     title: '脱進機とテンプ',
     label: '脱進機の拡大図。ガンギ車、アンクル、テンプ、ヒゲゼンマイ',
@@ -162,15 +200,25 @@ export const ja = {
     reserveText: (left: string, full: number) => `${left} / ${full} 巻き`,
     beats: 'ビート数',
     beatsNote: (perHour: string) => `${perHour} 振動/時`,
+    /** ストップウォッチ */
+    measured: '計った時間',
+    measuredNote: '針の読み',
+    ran: 'テンプの動いていた時間',
+    ranNote: '0 に戻してから',
+    difference: '計った時間の差',
+    differenceText: (value: string) => `${value} 秒`,
+    differenceNote: (ticking: string, rate: string) => `針のきざみのぶん ${ticking} 秒、テンプの進み・遅れ ${rate} 秒`,
     none: '—',
   },
   energy: {
     title: 'テンプのエネルギー（いまの 1 ビート）',
+    kick: 'はじかれて得たエネルギー',
     impulse: '衝撃で得た仕事',
     unlock: '解放に使った仕事',
     friction: '摩擦の損失',
     change: 'テンプのエネルギーの増減',
-    residual: (ratio: string) => `表示は丸めているので、最後の桁は合わないことがあります。丸める前の値の差は、衝撃の仕事の ${ratio} 倍（計算の誤差）です。摩擦は差し引きでなく、動きから別に求めています。`,
+    /** ratio が null なら、比べる仕事が無い */
+    residual: (ratio: string | null, kicked: boolean) => `表示は丸めているので、最後の桁は合わないことがあります。${ratio === null ? '' : `丸める前の値の差は、${kicked ? 'はじかれたエネルギーと衝撃の仕事の和' : '衝撃の仕事'}の ${ratio} 倍（計算の誤差）です。`}摩擦は差し引きでなく、動きから別に求めています。`,
     stopped: '止まっているので、出入りはありません。',
   },
   /** 選んだ部品の値 */
@@ -209,17 +257,33 @@ export const ja = {
       inertia: '慣性モーメント',
       quality: 'Q 値',
       stiffness: 'ヒゲゼンマイの強さ',
+      columns: '柱',
+      pushes: '押した回数',
+      step: '1 回押すと回る角度',
+      now: 'いま',
+      kick: 'はじく強さ',
+      carrier: '摩擦ではまっている相手',
     },
     turn: (time: string, direction: string) => `${time}（${direction}）`,
     reserve: (turns: string, time: string) => `${turns} 巻き（${time}）`,
     wheel: (teeth: number, diameter: string) => `${teeth} 歯、歯先の直径 ${diameter}`,
     frequency: (perHour: string, hertz: string) => `${perHour} 振動/時（${hertz} Hz）`,
+    columnCount: (count: number) => `${count} 本`,
+    pushCount: (count: string) => `${count} 回`,
+    hammer: { pressing: '2 つのハートカムを押している', lifted: 'ハートカムから離れている' },
+    lever: { pressing: 'テンプの縁を押さえている', lifted: 'テンプから離れている' },
+    kick: (degrees: string) => `摩擦が無ければ ${degrees}° 振れる勢い（仮の値）`,
     notes: {
       ratchet: '香箱の軸に付いていて、巻くときだけ回ります。トルクは、ゼンマイが軸をほどこうとする力です。',
       click: '角穴車の歯にかかり、ゼンマイが逆にほどけるのを止めています。歯に当たる向きと支点をモデルに入れていないので、コハゼにかかる力は求めていません。',
       fork: '効率は、ガンギ車が衝撃でした仕事のうち、テンプに届く割合です。このモデルでは、途中の損失をここにまとめています。',
       balance: 'ヒゲゼンマイの強さは、慣性モーメントと振動数から求めた値です。Q 値が大きいほど、振動が減りにくくなります。',
       outside: '日の裏は、針の重さと摩擦を考えていないので、トルクがありません。',
+      counter: '30 分計は、針の重さと摩擦を考えていないので、トルクがありません。',
+      column: 'ボタンを押すたびに、歯 1 つぶん回ります。つめは、柱に乗ると持ち上がり、柱の間に来ると落ちます。次の動きは、この向きだけで決まります。',
+      hammer: '2 つの平らな面で、2 つのハートカムを同時に押します。ハートカムは、どの向きから押されても、谷が面を向くまで回ります。',
+      lever: 'テンプの縁を押さえて止め、離れるときにテンプをはじきます。はじかないと、止めた位置によっては動き出せません。はじく強さは、実機の値ではなく、仮の値です。',
+      heart: '針とハートカムの付いた軸です。輪列の軸に摩擦ではまっていて、ふだんは一緒に回り、ハンマーに押されると、この軸だけが回ります。摩擦の大きさは、このモデルでは求めていません。',
     },
   },
   parts: {
@@ -228,9 +292,10 @@ export const ja = {
     columns: { name: '部品', state: 'いま', torque: 'トルク', angle: '角度', speed: '速さ' },
     states: { turning: '動いている', pushing: '押して待つ', still: '止まっている' },
     outside: (from: string) => `日の裏（${from}から分かれて、針を動かします）`,
+    counter: (from: string) => `30 分計と針（${from}から分かれて、2 本の針を動かします）`,
     perMinute: (value: string) => `${value} 回転/分`,
     perSecond: (value: string) => `${value} °/秒`,
-    speedNote: '歯車の角度と速さは時計回りが正で、速さは公称の振動数での平均です。アンクルとテンプはガンギ車の回る向きが正で、速さはこの瞬間の値です。アンクルのトルクは、このモデルでは求めていません。日の裏は、針の重さと摩擦を考えていないので、トルクがありません。',
+    speedNote: '歯車の角度と速さは時計回りが正で、速さは公称の振動数での平均です。アンクルとテンプはガンギ車の回る向きが正で、速さはこの瞬間の値です。アンクルのトルクは、このモデルでは求めていません。',
   },
   /** 「眺める」の操作 */
   enjoy: {

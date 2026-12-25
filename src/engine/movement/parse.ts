@@ -5,6 +5,7 @@ import type {
   HandKind,
   MovementDefinition,
   Part,
+  Spot,
 } from './types';
 
 export const FORMAT = 'watch-lens-movement';
@@ -48,11 +49,16 @@ const UNLOCK = between(1, 179);
 const MIN_IMPULSE = 1;
 const DROP = between(0.01, 180);
 const AMPLITUDE = positive(360);
+const COLUMNS = integer(20);
+const LEVER_SWING = positive(45);
+const KICK = between(0, 180);
 const MAX_PARTS = 200;
 const MAX_CONNECTIONS = 400;
 
 const isAngle = (value: unknown): value is number => typeof value === 'number' && value >= 0 && value < 360;
 const EFFICIENCY = between(0.001, 1);
+const isSpot = (value: unknown): value is Spot =>
+  Array.isArray(value) && value.length === 2 && value.every((each) => typeof each === 'number' && Math.abs(each) <= 1000);
 /** 部品の型。値は、機構に 1 つだけ要るものの呼び名（ほかは null）。 */
 const PART_TYPES: Readonly<Record<Part['type'], string | null>> = {
   mainspring: 'ゼンマイ',
@@ -62,17 +68,29 @@ const PART_TYPES: Readonly<Record<Part['type'], string | null>> = {
   balance: 'テンプ',
   click: 'コハゼ',
   hand: null,
+  heart_cam: null,
+  column_wheel: null,
+  hammer: null,
+  stop_lever: null,
 };
 const isPartType = (value: unknown): value is Part['type'] => typeof value === 'string' && Object.hasOwn(PART_TYPES, value);
-/** 3 つの部品を決まった順でつなぐ接続。どれも、機構に 1 つだけ要る。 */
+/** 3 つの部品を決まった順でつなぐ接続。どれも、機構に 1 つまで。needed は、必ず要るもの。 */
 const TRIPLES = {
-  escapement: { label: 'ガンギ車・アンクル・テンプの組', parts: [['escapement_wheel', 'ガンギ車'], ['pallet_fork', 'アンクル'], ['balance', 'テンプ']] },
-  winding: { label: 'ゼンマイ・角穴車・コハゼの組', parts: [['mainspring', 'ゼンマイ'], ['gear', '角穴車'], ['click', 'コハゼ']] },
+  escapement: { label: 'ガンギ車・アンクル・テンプの組', needed: true, parts: [['escapement_wheel', 'ガンギ車'], ['pallet_fork', 'アンクル'], ['balance', 'テンプ']] },
+  winding: { label: 'ゼンマイ・角穴車・コハゼの組', needed: true, parts: [['mainspring', 'ゼンマイ'], ['gear', '角穴車'], ['click', 'コハゼ']] },
+  stopwatch: { label: 'コラムホイール・ハンマー・レバーの組', needed: false, parts: [['column_wheel', 'コラムホイール'], ['hammer', 'ハンマー'], ['stop_lever', 'テンプを止めるレバー']] },
 } as const;
 type Triple = keyof typeof TRIPLES;
 const isTriple = (value: unknown): value is Triple => typeof value === 'string' && Object.hasOwn(TRIPLES, value);
 /** 軸に留めて一緒に回せない部品 */
-const LOOSE: ReadonlySet<unknown> = new Set<Part['type']>(['pallet_fork', 'balance', 'click']);
+const LOOSE: ReadonlySet<unknown> = new Set<Part['type']>(['pallet_fork', 'balance', 'click', 'column_wheel', 'hammer', 'stop_lever']);
+/** ストップウォッチにだけある部品と、要る数（5.16） */
+const STOPWATCH_PARTS = [
+  ['heart_cam', 'ハートカム', 2],
+  ['column_wheel', 'コラムホイール', 1],
+  ['hammer', 'ハンマー', 1],
+  ['stop_lever', 'テンプを止めるレバー', 1],
+] as const satisfies readonly (readonly [Part['type'], string, number])[];
 const isHandKind = (value: unknown): value is HandKind =>
   value === 'hour' || value === 'minute' || value === 'second';
 const TIME = /^([01]\d|2[0-3]):([0-5]\d):([0-5]\d)$/;
@@ -113,6 +131,11 @@ export function parseMovement(input: unknown): ParseResult {
   };
   const readNumber = (fields: Fields, where: string, key: string, range: Range): number | undefined =>
     read(fields, where, key, range.accepts, range.expected);
+  const readAngle = (fields: Fields, where: string, key: string): number | undefined => read(fields, where, key, isAngle, '0 以上 360 未満の数');
+  const readSpot = (fields: Fields, where: string): Spot | undefined => {
+    const spot = read(fields, where, 'position', isSpot, '−1000 以上 1000 以下の数 2 つ（mm）');
+    return spot === undefined ? undefined : [spot[0], spot[1]];
+  };
 
   if (!isFields(input)) {
     report('wrong-type', '', '機構の JSON は、オブジェクトにしてください。');
@@ -201,6 +224,38 @@ export function parseMovement(input: unknown): ParseResult {
         checkFields(fields, where, ['id', 'type', 'kind']);
         const kind = read(fields, where, 'kind', isHandKind, '"hour"・"minute"・"second" のどれか');
         return kind === undefined ? undefined : { id, type: 'hand', kind };
+      }
+      case 'heart_cam': {
+        checkFields(fields, where, ['id', 'type', 'low', 'high']);
+        const low = readNumber(fields, where, 'low', LENGTH);
+        const high = readNumber(fields, where, 'high', LENGTH);
+        if (low === undefined || high === undefined) return undefined;
+        if (low >= high) report('out-of-range', `${where}.low`, `high（${high}）より小さくしてください。`);
+        return { id, type: 'heart_cam', low, high };
+      }
+      case 'column_wheel': {
+        checkFields(fields, where, ['id', 'type', 'columns', 'diameter', 'position']);
+        const columns = readNumber(fields, where, 'columns', COLUMNS);
+        const diameter = readNumber(fields, where, 'diameter', LENGTH);
+        const position = readSpot(fields, where);
+        if (columns === undefined || diameter === undefined || position === undefined) return undefined;
+        return { id, type: 'column_wheel', columns, diameter, position };
+      }
+      case 'hammer': {
+        checkFields(fields, where, ['id', 'type', 'position', 'push', 'nose']);
+        const position = readSpot(fields, where);
+        const push = readAngle(fields, where, 'push');
+        const nose = readAngle(fields, where, 'nose');
+        return position === undefined || push === undefined || nose === undefined ? undefined : { id, type: 'hammer', position, push, nose };
+      }
+      case 'stop_lever': {
+        checkFields(fields, where, ['id', 'type', 'position', 'nose', 'swing', 'kick']);
+        const position = readSpot(fields, where);
+        const nose = readAngle(fields, where, 'nose');
+        const swing = readNumber(fields, where, 'swing', LEVER_SWING);
+        const kick = readNumber(fields, where, 'kick', KICK);
+        if (position === undefined || nose === undefined || swing === undefined || kick === undefined) return undefined;
+        return { id, type: 'stop_lever', position, nose, swing, kick };
       }
       default:
         if (Object.hasOwn(fields, 'type')) report('unknown-type', `${where}.type`, '知らない部品の型です。');
@@ -294,7 +349,9 @@ export function parseMovement(input: unknown): ParseResult {
 
   const connections: Connection[] = [];
   const meshed = new Set<string>();
-  const counts: Record<Triple, number> = { escapement: 0, winding: 0 };
+  const counts: Record<Triple, number> = { escapement: 0, winding: 0, stopwatch: 0 };
+  /** 摩擦ではまっているハートカム */
+  const slipped = new Set<string>();
   /** 角穴車として書かれた歯車と、`fixed`・`mesh` でつながれた部品の場所 */
   const ratchets = new Set<string>();
   const geared: (readonly [id: string, where: string])[] = [];
@@ -313,7 +370,8 @@ export function parseMovement(input: unknown): ParseResult {
     if (value.type === 'fixed') {
       checkFields(value, where, ['type', 'parts'], ['name']);
       const axis = read(value, where, 'name', isText, '空でない文字列');
-      const found = parseEnds(value, where, (count) => count >= 2, '2 つ以上');
+      // 1 つだけの軸にも、名前を付けるためなら書ける
+      const found = parseEnds(value, where, (count) => count >= (axis === undefined ? 2 : 1), '2 つ以上（名前を付けるだけなら 1 つでもよい）');
       noteGeared(found, where);
       for (const [end, id] of found.entries()) {
         if (id === undefined || !LOOSE.has(written.get(id))) continue;
@@ -323,7 +381,7 @@ export function parseMovement(input: unknown): ParseResult {
       connections.push({ type: 'fixed', ...(axis === undefined ? {} : { name: axis }), parts: ends });
     } else if (value.type === 'mesh') {
       checkFields(value, where, ['type', 'parts', 'angle'], ['efficiency']);
-      const angle = read(value, where, 'angle', isAngle, '0 以上 360 未満の数');
+      const angle = readAngle(value, where, 'angle');
       const efficiency = Object.hasOwn(value, 'efficiency')
         ? readNumber(value, where, 'efficiency', EFFICIENCY)
         : 1;
@@ -351,8 +409,9 @@ export function parseMovement(input: unknown): ParseResult {
     } else if (isTriple(value.type)) {
       const { type } = value;
       counts[type] += 1;
-      checkFields(value, where, ['type', 'parts', 'angle']);
-      const angle = read(value, where, 'angle', isAngle, '0 以上 360 未満の数');
+      const turned = type !== 'stopwatch'; // ストップウォッチの部品は、それぞれが場所を持つ
+      checkFields(value, where, turned ? ['type', 'parts', 'angle'] : ['type', 'parts']);
+      const angle = turned ? readAngle(value, where, 'angle') : 0;
       const ends = parseEnds(value, where, (count) => count === 3, '3 つ');
       for (const [end, [expected, label]] of TRIPLES[type].parts.entries()) {
         const id = ends[end];
@@ -363,7 +422,20 @@ export function parseMovement(input: unknown): ParseResult {
       const [first, second, third] = ends;
       if (type === 'winding' && second !== undefined && written.get(second) === 'gear') ratchets.add(second);
       if (first === undefined || second === undefined || third === undefined || angle === undefined) continue;
-      connections.push({ type, parts: [first, second, third], angle });
+      connections.push(type === 'stopwatch' ? { type, parts: [first, second, third] } : { type, parts: [first, second, third], angle });
+    } else if (value.type === 'slip') {
+      checkFields(value, where, ['type', 'parts']);
+      const ends = parseEnds(value, where, (count) => count === 2, '2 つ');
+      noteGeared(ends, where);
+      const [axis, heart] = ends;
+      const type = heart === undefined ? undefined : written.get(heart);
+      if (type !== undefined && type !== null && type !== 'heart_cam') report('wrong-part', `${where}.parts[1]`, '2 つ目は、ハートカム（heart_cam）にしてください。');
+      if (axis !== undefined && LOOSE.has(written.get(axis))) report('wrong-part', `${where}.parts[0]`, `"${axis}" は、ハートカムをはめる軸の部品ではありません。`);
+      if (heart !== undefined && type === 'heart_cam') {
+        if (slipped.has(heart)) report('duplicate', `${where}.parts[1]`, `"${heart}" は、もう別の軸にはまっています。`);
+        slipped.add(heart);
+      }
+      if (ends.length === 2 && axis !== undefined && heart !== undefined && axis !== heart) connections.push({ type: 'slip', parts: [axis, heart] });
     } else {
       unlinked = true;
       if (Object.hasOwn(value, 'type')) report('unknown-type', `${where}.type`, '知らない接続の型です。');
@@ -373,9 +445,29 @@ export function parseMovement(input: unknown): ParseResult {
   for (const [id, where] of geared) {
     if (ratchets.has(id)) report('wrong-part', where, `"${id}" は角穴車なので、輪列の部品とはつなげません。`);
   }
-  for (const [type, { label }] of Object.entries(TRIPLES)) {
+  for (const [type, { label, needed }] of Object.entries(TRIPLES)) {
     const count = counts[type as Triple];
-    if (count > 1 || (count === 0 && !unlinked)) report('wrong-count', 'connections', `${label}（${type}）は 1 つにしてください。`);
+    if (count > 1 || (needed && count === 0 && !unlinked)) report('wrong-count', 'connections', `${label}（${type}）は 1 つにしてください。`);
+  }
+
+  // ストップウォッチの部品は、`stopwatch` の接続のある機構に、決まった数だけ要る。無い機構では使えない（5.16）
+  if (counts.stopwatch > 0) {
+    for (const [type, label, needed] of STOPWATCH_PARTS) {
+      const count = listed.get(type)?.length ?? 0;
+      if (count > needed || (count < needed && !untyped)) report('wrong-count', 'parts', `ストップウォッチでは、${label}（${type}）は ${needed} つにしてください。`);
+    }
+    if (!untyped) {
+      for (const kind of ['second', 'minute']) if (!hands.has(kind)) report('wrong-count', 'parts', `ストップウォッチには、"${kind}" の針が要ります。`);
+    }
+    if (hands.has('hour')) report('not-a-stopwatch', 'parts', 'ストップウォッチには、"hour" の針は付けられません。');
+    if (start !== undefined && start !== '00:00:00') report('not-a-stopwatch', 'start', 'ストップウォッチの初めの時刻は "00:00:00" にしてください。');
+    for (const [, where] of listed.get('heart_cam')?.filter(([{ id }]) => !unlinked && isText(id) && !slipped.has(id)) ?? []) {
+      report('wrong-part', where, 'ハートカムは、摩擦（slip）で軸にはめてください。');
+    }
+  } else if (!unlinked) {
+    for (const [type, label] of STOPWATCH_PARTS) {
+      for (const [, where] of listed.get(type) ?? []) report('not-a-stopwatch', where, `${label}（${type}）は、stopwatch の接続のある機構でだけ使えます。`);
+    }
   }
 
   if (diagnostics.length > 0 || name === undefined || beatsPerHour === undefined || start === undefined) {

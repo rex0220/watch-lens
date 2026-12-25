@@ -59,6 +59,52 @@ export interface Click {
   readonly type: 'click';
 }
 
+/** ハートカム。軸に摩擦ではまり、押されると、谷が押した側を向くまで回る。半径は、谷の low から山の high まで（5.16）。 */
+export interface HeartCam {
+  readonly id: string;
+  readonly type: 'heart_cam';
+  readonly low: number;
+  readonly high: number;
+}
+
+/** 図の上の場所（mm）。原点は秒針の軸で、x は右、y は下が正 */
+export type Spot = readonly [x: number, y: number];
+
+/** コラムホイール。ボタンを押すたびに、柱 1 本ぶんの 3 分の 1 だけ回る。 */
+export interface ColumnWheel {
+  readonly id: string;
+  readonly type: 'column_wheel';
+  /** 柱の数。歯の数は、この 3 倍 */
+  readonly columns: number;
+  /** 柱の外側の直径 */
+  readonly diameter: number;
+  readonly position: Spot;
+}
+
+/** ハンマー。2 つのハートカムを同時に押す。position は支点。 */
+export interface Hammer {
+  readonly id: string;
+  readonly type: 'hammer';
+  readonly position: Spot;
+  /** 押し切ったときの、面の押す向き（度。12 時が 0°、時計回り） */
+  readonly push: number;
+  /** つめが柱に乗る場所の、コラムホイールの中心から見た向き（度） */
+  readonly nose: number;
+}
+
+/** テンプを止めるレバー。position は支点。 */
+export interface StopLever {
+  readonly id: string;
+  readonly type: 'stop_lever';
+  readonly position: Spot;
+  /** つめが柱に乗る場所の、コラムホイールの中心から見た向き（度） */
+  readonly nose: number;
+  /** 止めるときと離れるときで、レバーの振れる角度（度） */
+  readonly swing: number;
+  /** はじく強さ。つり合いの位置ではじいたときに、テンプの振れる角度（度） */
+  readonly kick: number;
+}
+
 export type HandKind = 'hour' | 'minute' | 'second';
 
 export interface Hand {
@@ -67,7 +113,7 @@ export interface Hand {
   readonly kind: HandKind;
 }
 
-export type Part = Mainspring | Gear | EscapeWheel | PalletFork | Balance | Click | Hand;
+export type Part = Mainspring | Gear | EscapeWheel | PalletFork | Balance | Click | Hand | HeartCam | ColumnWheel | Hammer | StopLever;
 
 /** 同軸の固定。つながった部品は一緒に回る。 */
 export interface Fixed {
@@ -99,7 +145,19 @@ export interface WindingLink {
   readonly angle: number;
 }
 
-export type Connection = Fixed | Mesh | EscapementLink | WindingLink;
+/** 摩擦のつながり（1 つ目の軸に、2 つ目のハートカムがはまる）。ふだんは一緒に回り、押されると滑る。 */
+export interface Slip {
+  readonly type: 'slip';
+  readonly parts: readonly [string, string];
+}
+
+/** コラムホイール・ハンマー・テンプを止めるレバーの組（この順）。 */
+export interface StopwatchLink {
+  readonly type: 'stopwatch';
+  readonly parts: readonly [string, string, string];
+}
+
+export type Connection = Fixed | Mesh | EscapementLink | WindingLink | Slip | StopwatchLink;
 
 /** 形の検査を通った機構。 */
 export interface MovementDefinition {
@@ -126,11 +184,13 @@ export type DiagnosticCode =
   | 'wrong-part'
   | 'module-mismatch'
   | 'wrong-count'
+  | 'not-a-stopwatch'
   // グラフの計算（compile）
   | 'two-names'
   | 'locked'
   | 'misplaced'
   | 'not-driven'
+  | 'wrong-slip'
   | 'multiple-paths'
   | 'unreached';
 

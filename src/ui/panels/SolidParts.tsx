@@ -17,6 +17,7 @@ import {
   type Point,
   polar,
   ratchetPath,
+  RIM,
   ROLLER_JEWEL,
   senseOf,
   toothPhases,
@@ -24,29 +25,15 @@ import {
 import { type Lens, project } from '../model/orbit';
 import { bodyKey, partColor, type PartKey } from '../model/parts';
 import type { Slab } from '../model/stack';
+import { ControlPart, Heart } from './ControlParts';
 import { DialFace, Hand } from './DialParts';
 import { Hairspring } from './EscapementParts';
 import { Moving } from './Moving';
+import { bar, type Layer, paint, shade } from './paint';
 import { Selectable, type Selecting } from './Selectable';
 import type { Text } from '../../text';
 
 // 「立体」と「分解」の、平たい部品 1 枚（docs/architecture.md 5.15）。面と側面と輪郭を、同じ形で描く。
-
-/** 表に見える面、厚みを見せるための側面、選んだ部品の輪郭 */
-export type Layer = 'face' | 'side' | 'outline';
-
-/** 色を、地の色と混ぜて暗くする。share は、残す割合（%） */
-export const shade = (color: string, share: number): string => `color-mix(in srgb, ${color} ${share}%, var(--color-panel))`;
-
-/** 面で塗る形の見せ方。edge は、線の太さ */
-function paint(layer: Layer, color: string, edge: number) {
-  if (layer === 'outline') return { fill: 'none', stroke: 'var(--color-ink)', strokeWidth: edge * 2.6 };
-  if (layer === 'side') return { fill: shade(color, 42), stroke: shade(color, 42), strokeWidth: edge * 0.3 };
-  return { fill: shade(color, 72), fillOpacity: 0.94, stroke: color, strokeWidth: edge };
-}
-/** 太い線で描く形（腕と輪）の見せ方 */
-const bar = (layer: Layer, color: string, width: number) =>
-  ({ fill: 'none', stroke: layer === 'side' ? shade(color, 42) : shade(color, 80), strokeWidth: width, strokeLinecap: 'round', strokeLinejoin: 'round' }) as const;
 
 interface PinProps {
   readonly movement: Movement;
@@ -193,10 +180,17 @@ export const SlabParts = memo(function SlabParts({ movement, shape, layer, dial,
         </g>
       );
     }
+    case 'pusher':
+    case 'column':
+    case 'hammer':
+    case 'lever':
+      return <ControlPart movement={movement} part={shape.kind} layer={layer} onSelect={onSelect} />;
+    case 'heart':
+      return <Heart movement={movement} which={shape.which} layer={layer} onSelect={onSelect} />;
     case 'dial':
       return (
         <g pointerEvents="none">
-          <circle r={dial.radius * 1.035} fill="var(--color-dial)" fillOpacity={0.13} stroke="var(--color-dial-edge)" strokeWidth={1.2} />
+          <circle r={dial.radius * RIM} fill="var(--color-dial)" fillOpacity={0.13} stroke="var(--color-dial-edge)" strokeWidth={1.2} />
           <DialFace dial={dial} movement={movement} solid={false} text={text} />
         </g>
       );

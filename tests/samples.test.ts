@@ -5,7 +5,7 @@ import { beatFrom, initialState, inspect, isUnwound, type Movement, type State, 
 import { isSampleId, SAMPLE_IDS, sampleMovement } from '../src/samples';
 import { bodyWith, compiled, sample } from './helpers';
 
-const NAMES = { 'small-second-1': 'small-second', 'sweep-second-1': 'sweep-second', 'low-beat-1': 'low-beat', 'eight-day-1': 'eight-day' } as const;
+const NAMES = { 'small-second-1': 'small-second', 'sweep-second-1': 'sweep-second', 'low-beat-1': 'low-beat', 'eight-day-1': 'eight-day', 'stopwatch-1': 'stopwatch' } as const;
 const hour = 3600;
 
 describe('見本の時計（UI-07・5.5）', () => {
@@ -18,6 +18,7 @@ describe('見本の時計（UI-07・5.5）', () => {
       'sweep-second-1': '3b60eb2cd379b93b',
       'low-beat-1': 'd4b08e6a88649251',
       'eight-day-1': '235f813f6be881ff',
+      'stopwatch-1': 'e2c463ce252884dd',
     });
   });
 

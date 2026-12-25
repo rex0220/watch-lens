@@ -1,4 +1,6 @@
+import { type HistoryRecord, type Movement, restingPose } from '../../engine';
 import { type Happening, happeningOf, type Scene, sceneOf, skipped } from '../../explain';
+import { controlShape, touchesOf, turnOf } from './control';
 import type { Player } from './player';
 
 export interface Story {
@@ -7,16 +9,27 @@ export interface Story {
   readonly happening: Happening | null;
 }
 
+/** 「0 に戻す」で、2 本の針が回った角度と向き。ハンマーの面がハートに触れるところから決まる（5.16）。 */
+function zeroed(movement: Movement, previous: HistoryRecord): Happening | null {
+  const shape = controlShape(movement);
+  if (shape === null) return null;
+  const [second = 0, minute = 0] = touchesOf(shape, restingPose(movement, previous.state).bodies).map(turnOf);
+  return { kind: 'zero', turns: [second, minute] };
+}
+
 /** 解説に出すことを、再生の状態から選ぶ（UI-04・5.7）。 */
 export function storyOf(player: Player): Story {
-  const { movement, record, previous, beat, stopped, stage, seconds, motion, skippedFrom, syncedAt, opened } = player;
+  const { movement, record, previous, beat, stopped, stage, seconds, motion, skippedFrom, syncedAt, opened, started, action } = player;
   // 止まっていれば stopped、動けるなら beat が、必ずある
-  const scene = sceneOf(movement, beat ?? stopped ?? 'out-of-model', stage);
+  const scene = sceneOf(movement, beat ?? stopped ?? 'out-of-model', stage, action === 'stop' ? null : action);
+  // 「スタート」は同時に動き出すので、次に操作するか止まるまで出しておく
+  if (started !== null) return { scene, happening: happeningOf(movement, started, null, opened) };
   // 実時間で動いている間は、針だけを合わせたことを出しておく
   if (syncedAt !== null) return { scene, happening: { kind: 'hands', clock: syncedAt } };
   if (motion !== 'idle' && motion !== 'step') return { scene, happening: null };
   if (skippedFrom !== null) return { scene, happening: skipped(movement, skippedFrom, record.state) };
   // 「1 ビート終えた」は、終えたところでだけ書く。次のビートを進み始めたら、段階の説明に譲る
   if (record.cause.type === 'beat' && (seconds > 0 || motion === 'step')) return { scene, happening: null };
+  if (record.cause.type === 'zero') return { scene, happening: previous === null ? null : zeroed(movement, previous) };
   return { scene, happening: happeningOf(movement, record, previous, opened) };
 }

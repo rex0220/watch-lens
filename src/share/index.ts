@@ -1,14 +1,21 @@
-import { beatFrom, MAX_SHARED_BEATS, type Movement, type Place, placeOf, restoreState, secondsOf, type State } from '../engine';
+import { beatFrom, type Held, MAX_SHARED_BEATS, type Movement, type Place, placeOf, restoreState, secondsOf, type State, type Zero } from '../engine';
 
-// 共有 URL の `#` の後ろ（docs/architecture.md 5.9）。機構は見本の ID で、状態は 5 つの値で表す。
+// 共有 URL の `#` の後ろ（docs/architecture.md 5.9・5.16）。機構は見本の ID で、状態は、その値で表す。
 
-const VERSION = '1';
 /** これより長い文字は読まない */
 const MAX_LENGTH = 1000;
-const STATE_KEYS = ['beat', 'wound', 'hands', 'swing', 'elapsed'] as const satisfies readonly (keyof State)[];
-const KEYS = ['v', 'm', ...STATE_KEYS, 'stage', 'part'] as const;
-type Key = (typeof KEYS)[number];
-const isKey = (value: string): value is Key => (KEYS as readonly string[]).includes(value);
+const NUMBERS = ['beat', 'wound', 'hands', 'swing', 'elapsed', 'stage', 'part'] as const;
+type NumberKey = (typeof NUMBERS)[number];
+/** `,` でつないで書く値と、その順 */
+const HELD = ['stage', 'angle', 'share'] as const satisfies readonly (keyof Held)[];
+const ZERO = ['beat', 'progress', 'share', 'elapsed'] as const satisfies readonly (keyof Zero)[];
+/** 版ごとの鍵。1 は時計、2 はストップウォッチ。`from` は、押さえた位置を持つときだけ書く */
+const KEYS = {
+  '1': ['v', 'm', 'beat', 'wound', 'hands', 'swing', 'elapsed', 'stage', 'part'],
+  '2': ['v', 'm', 'beat', 'wound', 'swing', 'elapsed', 'pushes', 'from', 'zero', 'stage', 'part'],
+} as const satisfies Readonly<Record<string, readonly string[]>>;
+type Version = keyof typeof KEYS;
+const isVersion = (value: string | undefined): value is Version => value !== undefined && Object.hasOwn(KEYS, value);
 
 export interface Shared<Id extends string = string> {
   /** 見本の ID */
@@ -26,10 +33,37 @@ export type ShareResult<Id extends string> = { readonly ok: true; readonly share
 
 /** `#` の後ろに書く文字を作る。ビート数が多すぎて、開けるものにならなければ null。 */
 export function encodeShare({ sample, state, place }: Shared): string | null {
-  if (state.beat > MAX_SHARED_BEATS) return null;
+  const { stopwatch } = state;
+  if (state.beat > MAX_SHARED_BEATS || (stopwatch !== undefined && stopwatch.pushes > MAX_SHARED_BEATS)) return null;
+  const version: Version = stopwatch === undefined ? '1' : '2';
   // String は、読み戻すとビットまで同じ値になる、いちばん短い 10 進で書く（言語仕様）
-  const values: Readonly<Record<Key, string | number>> = { v: VERSION, m: sample, ...state, ...place };
-  return KEYS.map((key) => `${key}=${values[key]}`).join('&');
+  const values: Readonly<Record<string, string | number | undefined>> = {
+    v: version,
+    m: sample,
+    beat: state.beat,
+    wound: state.wound,
+    hands: state.hands,
+    swing: state.swing,
+    elapsed: state.elapsed,
+    ...place,
+    pushes: stopwatch?.pushes,
+    from: stopwatch?.from == null ? undefined : HELD.map((key) => stopwatch.from?.[key]).join(),
+    zero: stopwatch === undefined ? undefined : ZERO.map((key) => stopwatch.zero[key]).join(),
+  };
+  return KEYS[version].flatMap((key) => (values[key] === undefined ? [] : [`${key}=${values[key]}`])).join('&');
+}
+
+/** 数を読む。同じ値の書き方を 1 通りにするため、書き戻して同じ文字になるものだけを受け付ける。ほかは NaN。 */
+function readNumber(written = ''): number {
+  const value = Number(written);
+  return Number.isFinite(value) && String(value) === written ? value : Number.NaN;
+}
+
+/** `,` でつないだ数を読む。数が合わないか、読めないものがあれば null。 */
+function readGroup<Key extends string>(written: string | undefined, keys: readonly Key[]): Readonly<Record<Key, number>> | null {
+  const values = (written ?? '').split(',').map(readNumber);
+  if (values.length !== keys.length || values.some(Number.isNaN)) return null;
+  return Object.fromEntries(keys.map((key, index) => [key, values[index]])) as Record<Key, number>;
 }
 
 /** 共有 URL の `#` の後ろを読む。他人が作ったものとして検査する（SHR-02）。例外は出さない。 */
@@ -40,40 +74,44 @@ export function decodeShare<Id extends string>(
 ): ShareResult<Id> {
   const no = (problem: ShareProblem): ShareResult<Id> => ({ ok: false, problem });
   if (text.length > MAX_LENGTH) return no('unreadable');
-  const values = new Map<Key, string>();
-  let unknown = false;
+  const values = new Map<string, string>();
   for (const item of text.split('&')) {
     const at = item.indexOf('=');
     const key = item.slice(0, Math.max(at, 0));
-    if (!isKey(key)) unknown = true;
-    else if (values.has(key)) return no('unreadable');
-    else values.set(key, item.slice(at + 1));
+    // 同じ鍵が 2 つあると、どちらの値か決まらない。知らない鍵は、知らない版のものかもしれないので、後で見る
+    if (values.has(key) && Object.values(KEYS).some((keys) => (keys as readonly string[]).includes(key))) return no('unreadable');
+    values.set(key, item.slice(at + 1));
   }
   // 版が違えば、ほかの鍵の意味も分からないので、先に見る
   const version = values.get('v');
-  if (version !== undefined && version !== VERSION && /^[1-9]\d{0,3}$/.test(version)) return no('newer');
-  if (version !== VERSION || unknown || values.size !== KEYS.length) return no('unreadable');
+  if (!isVersion(version)) return no(version !== undefined && /^[1-9]\d{0,3}$/.test(version) ? 'newer' : 'unreadable');
+  const keys: readonly string[] = KEYS[version];
+  if ([...values.keys()].some((key) => !keys.includes(key)) || keys.some((key) => key !== 'from' && !values.has(key))) return no('unreadable');
 
-  /** 数を読む。同じ値の書き方を 1 通りにするため、書き戻して同じ文字になるものだけを受け付ける */
-  const number = (key: Key): number => {
-    const written = values.get(key) ?? '';
-    const value = Number(written);
-    return Number.isFinite(value) && String(value) === written ? value : Number.NaN;
-  };
-  const [beat, wound, hands, swing, elapsed, stage, part] = [...STATE_KEYS, 'stage' as const, 'part' as const].map(number) as [number, number, number, number, number, number, number];
-  if ([beat, wound, hands, swing, elapsed, stage, part].some(Number.isNaN)) return no('unreadable');
+  // 2 では、針を合わせないので hands を書かない
+  const numbers = Object.fromEntries(NUMBERS.map((key) => [key, key === 'hands' && version === '2' ? 0 : readNumber(values.get(key))])) as Record<NumberKey, number>;
+  const { stage, part, ...base } = numbers;
+  if (Object.values(numbers).some(Number.isNaN)) return no('unreadable');
+  let given: State = base;
+  if (version === '2') {
+    const pushes = readNumber(values.get('pushes'));
+    const from = values.has('from') ? readGroup(values.get('from'), HELD) : null;
+    const zero = readGroup(values.get('zero'), ZERO);
+    if (Number.isNaN(pushes) || zero === null || (from === null && values.has('from'))) return no('unreadable');
+    given = { ...base, stopwatch: { pushes, from, zero } };
+  }
 
   const sample = values.get('m') ?? '';
   if (!isSample(sample)) return no('unknown-sample');
   const movement = movementOf(sample);
-  const state = restoreState(movement, { beat, wound, hands, swing, elapsed });
+  const state = restoreState(movement, given);
   if (typeof state === 'string') return no('impossible');
   const next = beatFrom(movement, state);
   const last = typeof next === 'string' ? 0 : next.segments.length - 1;
   // 段階の終わり（割合 1）は、次の段階の初めと同じところなので、最後の段階でだけ使う
   const inside = part >= 0 && (part < 1 || (part === 1 && stage === last));
   if (!Number.isInteger(stage) || stage < 0 || stage > last || !inside || (last === 0 && part !== 0)) return no('impossible');
-  // 振り石がアンクルに触れる角度ちょうどから始まるビートでは、初めの静止の長さが 0 で、そこにはいられない
+  // 長さが 0 の段階（振り石がアンクルに触れる角度ちょうどからの、初めの静止。途中から始まるビートの、飛ばした段階）には、いられない
   if (typeof next !== 'string' && placeOf(next, secondsOf(next, { stage, part })).stage !== stage) return no('impossible');
   return { ok: true, shared: { sample, state, place: { stage, part } } };
 }

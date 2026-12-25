@@ -1,8 +1,8 @@
 import { degrees } from './angle';
-import { beatFrom, type StopReason } from './beat';
+import { beatFrom, heldProgress, PARTS, partsTurned, type StopReason } from './beat';
 import type { Movement } from './movement/compile';
 import type { HandKind } from './movement/types';
-import { add, fractionOfTurn, multiply, type Ratio, ratio, toNumber } from './ratio';
+import { add, fractionOfTurn, multiply, type Ratio, ratio, subtract, toNumber, ZERO } from './ratio';
 import { remainingTurns, springTorque as torqueOfSpring, type State } from './state';
 
 /** 軸の、いまの値。順番は `movement.bodies` と同じ。 */
@@ -26,13 +26,13 @@ export interface HandReading {
 
 export interface Reading {
   readonly beat: number;
-  /** 針の進んだ時間（秒）。ビート数から誤差なく求める */
+  /** 輪列の進んだ時間（秒）。ビート数から誤差なく求める */
   readonly shown: Ratio;
   /** 実際に経過した時間（秒） */
   readonly elapsed: number;
   /** テンプの振り角（度） */
   readonly amplitude: number;
-  /** 次の 1 ビートの長さから求めた日差（秒/日）。進みが正。止まっていれば null（ESC-03） */
+  /** 次の 1 ビートの長さから求めた日差（秒/日）。進みが正。止まっているか、途中から始まるビートなら null（ESC-03） */
   readonly dailyRate: number | null;
   readonly stopped: StopReason | null;
   /** ゼンマイの残りの巻き数 */
@@ -42,18 +42,30 @@ export interface Reading {
   readonly hands: readonly HandReading[];
 }
 
-/** 針が 1 周する秒数 */
+/** 時計の針が 1 周する秒数 */
 export const DIAL_SECONDS: Readonly<Record<HandKind, number>> = { hour: 43_200, minute: 3_600, second: 60 };
+
+/** この機構の針が 1 周する秒数。ストップウォッチの分針は、歯車の比で決まる（5.16）。 */
+export function dialSeconds({ control, bodies, beatsPerHour }: Movement, kind: HandKind): number {
+  const body = control?.hearts.find((heart) => heart.kind === kind)?.body;
+  const rate = body === undefined ? undefined : bodies[body]?.rate;
+  return rate === undefined ? DIAL_SECONDS[kind] : Math.abs(toNumber(multiply(ratio(rate.den, rate.num), ratio(3600, beatsPerHour)))); // 逆に回る針でも、時間は正
+}
 
 /** 状態から、画面と解説に出す値を求める。 */
 export function inspect(movement: Movement, state: State): Reading {
-  const beats = ratio(state.beat);
+  const { stopwatch } = state;
+  // 途中で押さえていれば、ガンギ車も途中にいる
+  const held = stopwatch?.from ?? null;
+  const beats = held === null ? ratio(state.beat) : ratio(partsTurned(state.beat, heldProgress(movement, state.swing, held)), PARTS);
+  /** 摩擦ではまっている針の軸が、0 を指していた位置から進んだビート数 */
+  const sinceZero = stopwatch === undefined ? beats : subtract(beats, ratio(partsTurned(stopwatch.zero.beat, stopwatch.zero.progress), PARTS));
   const next = beatFrom(movement, state);
   const stopped = typeof next === 'string' ? next : null;
   const springTorque = torqueOfSpring(movement, state);
 
   const bodies = movement.bodies.map((body): BodyReading => {
-    const turns = multiply(body.rate, beats);
+    const turns = multiply(body.rate, body.slipsOn === null ? beats : sinceZero);
     return {
       turns,
       angle: fractionOfTurn(turns) * 360,
@@ -64,8 +76,8 @@ export function inspect(movement: Movement, state: State): Reading {
   const hands = movement.bodies.flatMap((body) =>
     body.parts.flatMap((part): HandReading[] => {
       if (part.type !== 'hand') return [];
-      const start = ratio(movement.startSeconds * 1000 + state.hands, DIAL_SECONDS[part.kind] * 1000);
-      const angle = fractionOfTurn(add(start, multiply(body.rate, beats))) * 360;
+      const start = stopwatch === undefined ? ratio(movement.startSeconds * 1000 + state.hands, DIAL_SECONDS[part.kind] * 1000) : ZERO;
+      const angle = fractionOfTurn(add(start, multiply(body.rate, stopwatch === undefined ? beats : sinceZero))) * 360;
       return [{ kind: part.kind, body: body.index, angle }];
     }),
   );
@@ -74,7 +86,7 @@ export function inspect(movement: Movement, state: State): Reading {
     shown: multiply(beats, ratio(3600, movement.beatsPerHour)),
     elapsed: state.elapsed,
     amplitude: degrees(Math.abs(state.swing)),
-    dailyRate: typeof next === 'string' ? null : (3600 / movement.beatsPerHour / next.seconds - 1) * 86_400,
+    dailyRate: typeof next === 'string' || held !== null ? null : (3600 / movement.beatsPerHour / next.seconds - 1) * 86_400,
     stopped,
     remaining: remainingTurns(movement, state),
     springTorque,

@@ -91,8 +91,22 @@ export function extentOf(movement: Movement): number {
     // 歯の谷にいるときと、いちばん押し上げられたとき
     for (const lift of [0, clickLift(winding, 1 - RATCHET_STEEP)]) reaches.push(...points.map((point) => from(add(pivot, spin(point, lift)))));
   }
+  if (movement.control !== null) {
+    // コラムホイールは縁の近くにあるので、文字盤の目盛りの内側に入れる
+    const { position, diameter } = movement.control.columnWheel;
+    reaches.push((Math.hypot(...position) * SCALE + (diameter * SCALE) / 2 + COLUMN_TEETH) / DIAL_MARKS);
+  }
   return Math.max(...reaches);
 }
+
+/** コラムホイールの、柱の外側に出る歯の高さ */
+export const COLUMN_TEETH = 3.2;
+/** 文字盤の半径に対する、目盛りの内側の比 */
+export const DIAL_MARKS = 0.92;
+/** 図の縁の、いちばん遠い歯先に対する比。ストップウォッチでは、12 時の外側に、ボタンの出るぶんを足す */
+export const RIM = 1.035;
+export const MARGIN = 1.05;
+export const topMargin = ({ control }: Movement): number => (control === null ? MARGIN : 1.17);
 
 /** 軸の部品のうち、いちばん大きいものの半径（図の長さ）。 */
 export const radiusOf = ({ parts }: Body): number =>

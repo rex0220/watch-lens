@@ -1,11 +1,15 @@
 import {
   type Beat,
   beatFrom,
+  type ButtonAction,
   clockTime,
   createSession,
   DAY,
   type HistoryRecord,
+  type Measured,
+  measure,
   type Movement,
+  nextAction,
   type Phase,
   type Place,
   placeOf,
@@ -13,9 +17,11 @@ import {
   poseAt,
   restingPose,
   secondsOf,
+  type Cause,
   type State,
   type StopReason,
 } from '../../engine';
+import { controlShape, PRESS_SECONDS, type Touch, touchesOf, zeroing } from './control';
 
 // 再生の状態と、ビートの中の位置（docs/architecture.md 4.7・5.3〜5.5）。経過した秒数を受け取って進める。DOM も時計も使わない。
 
@@ -29,28 +35,39 @@ const WIND_SECONDS = 0.8;
 /** まとめて進めるときと追い付くときに、続けてよいかを確かめる間隔（記録の数） */
 const CHUNK = 64;
 
+/**
+ * 段階ごとの、見せる幅。until（秒）は再生できる終わりで、記録にある「ストップ」で途中までのときに、ビートの長さより短い。
+ * 飛ばした段階（長さ 0）と、終わりより後の段階には、幅を配らない（5.16）。
+ */
+const widthsOf = ({ segments }: Beat, until: number): readonly number[] =>
+  segments.map(({ phase, from, seconds }) => (seconds > 0 && from < until ? SHARES[phase] * Math.min(1, (until - from) / seconds) : 0));
+const total = (widths: readonly number[]): number => widths.reduce((sum, width) => sum + width, 0);
+
 /** ビートの中の時刻（秒）を、引き伸ばした位置（0〜1）に直す。 */
-export function shareAt(beat: Beat, seconds: number): number {
-  if (seconds >= beat.seconds) return 1; // 段階ごとに足すと、丸めで 1 に届かないことがある
+export function shareAt(beat: Beat, seconds: number, until = beat.seconds): number {
+  if (seconds >= until) return 1; // 段階ごとに足すと、丸めで 1 に届かないことがある
+  const widths = widthsOf(beat, until);
   let share = 0;
-  for (const segment of beat.segments) {
+  for (const [index, segment] of beat.segments.entries()) {
+    const width = widths[index] ?? 0;
     const inside = seconds - segment.from;
-    if (inside < segment.seconds) return share + SHARES[segment.phase] * Math.max(0, inside / segment.seconds);
-    share += SHARES[segment.phase];
+    if (inside < segment.seconds) return (share + width * Math.max(0, inside / Math.min(segment.seconds, until - segment.from))) / total(widths);
+    share += width;
   }
   return 1;
 }
 
 /** 引き伸ばした位置（0〜1）を、ビートの中の時刻（秒）に直す。 */
-export function secondsAt(beat: Beat, share: number): number {
-  if (share >= 1) return beat.seconds;
-  let left = share;
-  for (const segment of beat.segments) {
-    const width = SHARES[segment.phase];
-    if (left < width) return segment.from + segment.seconds * Math.max(0, left / width);
+export function secondsAt(beat: Beat, share: number, until = beat.seconds): number {
+  if (share >= 1) return until;
+  const widths = widthsOf(beat, until);
+  let left = share * total(widths);
+  for (const [index, segment] of beat.segments.entries()) {
+    const width = widths[index] ?? 0;
+    if (left < width) return segment.from + Math.min(segment.seconds, until - segment.from) * Math.max(0, left / width);
     left -= width;
   }
-  return beat.seconds;
+  return until;
 }
 
 /** 速度の選択肢。1 が実際の速さ */
@@ -62,8 +79,17 @@ type Motion =
   | { readonly kind: 'step' | 'back'; readonly share: number }
   | { readonly kind: 'skip'; readonly left: number; readonly total: number };
 
+/** 時間を進めない操作の記録か。動かしている間は、続けて通り過ぎる。`stop` は、途中で終わるビートなので、入らない（5.16） */
+const isOperation = ({ type }: Cause): boolean => type !== 'beat' && type !== 'stop';
+
 const IDLE: Motion = { kind: 'idle' };
 const DAY_MS = DAY * 1000;
+
+/** これから鳴らす・進めるビート 1 つ。until（秒）まで再生する */
+export interface Stretch {
+  readonly beat: Beat;
+  readonly until: number;
+}
 
 /** 始まりの状態と位置。共有 URL で開いたときに渡す（先に検査したもの） */
 export interface Opening {
@@ -96,6 +122,8 @@ export interface Player {
   readonly share: number;
   /** いまの段階の番号（0〜4） */
   readonly stage: number;
+  /** その段階へ移れるか。飛ばした段階と、記録にある「ストップ」より後の段階へは、移れない（5.16） */
+  readonly reachable: readonly boolean[];
   readonly pose: Pose;
   /** ビートの中の位置（段階と、その中の割合）。止まっていれば、初めの位置 */
   readonly place: Place;
@@ -120,6 +148,18 @@ export interface Player {
   readonly progress: number | null;
   /** 満巻きで、巻けなかった直後か */
   readonly windRefused: boolean;
+  /** ストップウォッチのボタンを、次に押したときの動き。時計なら null */
+  readonly action: ButtonAction | null;
+  /** 追い付いてから止めるところか。「ストップ」を、追い付いている間に押した（5.16） */
+  readonly stopping: boolean;
+  /** 計った時間（SWT-04）。時計なら null */
+  readonly measured: Measured | null;
+  /** 「スタート」を押してから、止まるか、次に操作するまでの、スタートの記録。解説に出しておく */
+  readonly started: HistoryRecord | null;
+  /** ボタンを押したときの、図の動きの進み具合（0〜1）。動いていなければ 1 */
+  readonly pressShown: number;
+  /** 速さが 1 のとき、外の時計の差で進めるか（「眺める」。5.16） */
+  readonly timed: boolean;
 
   run(): void;
   /** 動いているものを、いまのところで止める */
@@ -143,6 +183,15 @@ export interface Player {
   sync(now: number): void;
   /** 時計の中の時間で seconds 秒ぶん、まとめて進める */
   skip(seconds: number): void;
+  /**
+   * ストップウォッチのボタンを押す（SWT-01）。expected は、押した人に見えていた動き。
+   * その間に記録の「ストップ」まで進むなどして、いまの動きと違っていれば、何もしない
+   */
+  press(expected: ButtonAction): void;
+  /** 「眺める」か。ストップウォッチは、速さを 1 にし、動いていれば、外の時計の差で計る動きに替える（SWT-06） */
+  setTimed(on: boolean): void;
+  /** いまの位置から先に続くビートを、記録にあるものから順に返す。「ストップ」の記録か、止まるところで終わる。音の予約に使う */
+  coming(): Iterable<Stretch>;
   /** 前の呼び出しから seconds 秒たった。まとめて進めるときと追い付くときは、keepGoing が false を返すまで計算する */
   advance(seconds: number, keepGoing: () => boolean): void;
 }
@@ -150,9 +199,12 @@ export interface Player {
 export function createPlayer(movement: Movement, { limit, opening }: PlayerOptions = {}): Player {
   const session = createSession(movement, { limit, start: opening?.state });
   const nominal = 3600 / movement.beatsPerHour;
+  const control = controlShape(movement);
   let beat: Beat | null = null;
   let stopped: StopReason | null = null;
   let seconds = 0;
+  /** いまのビートを再生できる終わり（秒）。このビートを「ストップ」で終えた記録があれば、止めた位置 */
+  let until = 0;
   let speed: Speed = 0.1;
   let motion: Motion = IDLE;
   let windRefused = false;
@@ -166,12 +218,31 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
   /** 時計を進めずに続けて行った操作の、行う前の位置（秒）。Step Back で、ここへ戻す（5.3） */
   let places: number[] = [];
   let skippedFrom: State | null = null;
+  let timed = false;
+  let stopping = false;
+  let started: HistoryRecord | null = null;
+  /** ボタンを押したときの、図の動き。touches は、0 に戻すときに、ハンマーがハートに触れるところ */
+  let pressing: { readonly share: number; readonly touches: readonly Touch[] | null } | null = null;
 
+  /** 記録 position のできたわけ。まだ無い記録なら null */
+  const causeAt = (position: number): Cause | null => (position <= session.latest ? session.record(position).cause : null);
+  /** 次の記録のできたわけ。最新なら null */
+  const nextCause = (): Cause | null => causeAt(session.current.position + 1);
+  /** 時間を進めない操作を飛ばした先の、時間を進める記録のできたわけ。いまのビートが、どう終わるか */
+  const endCause = (): Cause | null => {
+    for (let at = session.current.position + 1; ; at += 1) {
+      const cause = causeAt(at);
+      if (cause === null || !isOperation(cause)) return cause;
+    }
+  };
+  /** 「どこまで再生できるか」（5.16）。cause は、ビートの終わりの記録のできたわけ。間で巻いて段階の長さが変わっていても、同じ場面で終える */
+  const endOf = (played: Beat, cause: Cause | null): number => (cause?.type === 'stop' ? secondsOf(played, cause.place) : played.seconds);
   /** 記録を移った後に、そこから始まるビートを求める。ビートの中の位置は at にする。 */
   const load = (at: number): void => {
     const found = beatFrom(movement, session.current.state);
     [beat, stopped] = typeof found === 'string' ? [null, found] : [found, null];
-    seconds = Math.min(at, beat?.seconds ?? 0);
+    until = beat === null ? 0 : endOf(beat, endCause());
+    seconds = Math.min(at, until);
   };
   const open = (): void => {
     load(0);
@@ -185,12 +256,15 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
     motion = IDLE;
     pending = 0;
     windRefused = false;
+    stopping = false;
+    started = null;
   };
   /** 位置を変える操作を始める。操作を取り消すための位置は、もう使えない。 */
   const begin = (): void => {
     halt();
     skippedFrom = null;
     turning = null;
+    pressing = null;
     places = [];
   };
   /**
@@ -201,20 +275,25 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
     const place = beat === null ? null : placeOf(beat, seconds);
     move();
     load(0);
-    if (beat !== null && place !== null) seconds = secondsOf(beat, place);
+    if (beat !== null && place !== null) seconds = Math.min(secondsOf(beat, place), until);
   };
-  /** 次の記録が操作か。操作は時間を進めないので、動かしている間は続けて通り過ぎる */
   const operationAhead = (): boolean => {
-    const { position } = session.current;
-    return position < session.latest && session.record(position + 1).cause.type !== 'beat';
+    const cause = nextCause();
+    return cause !== null && isOperation(cause);
   };
+  const stopAhead = (): boolean => nextCause()?.type === 'stop';
   const passOperations = (): void => {
     if (operationAhead()) keepingPlace(() => { while (operationAhead()) session.step(); });
   };
   const stageAt = (at: number): number => (beat === null ? 0 : placeOf(beat, at).stage);
   const startOf = (stage: number): number => beat?.segments[stage]?.from ?? 0;
+  const reachable = (): readonly boolean[] => beat?.segments.map(({ from, seconds: long }) => long > 0 && from <= until) ?? [];
+  /** 止まっているとき、記録にある「ストップ」の先へは移れる */
+  const crossStop = (): void => {
+    if (stopAhead()) finishBeat();
+  };
 
-  /** いまのビートを終え、次の記録へ移る。 */
+  /** いまのビートを、再生できる終わりまで終え、次の記録へ移る。 */
   const finishBeat = (): void => {
     session.step();
     load(0);
@@ -224,19 +303,26 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
     passOperations();
     for (let count = 1; ; count += 1) {
       if (beat === null) {
+        crossStop();
         halt();
         return;
       }
       if (pending === 0) return; // 時間がたたなければ、ビートの終わりにいても、次へ移らない
-      const left = beat.seconds - seconds;
+      const left = Math.max(0, until - seconds);
       const used = Math.min(pending, left);
       synced.given += used;
       pending -= used;
       if (used < left) {
-        seconds = Math.min(seconds + used, beat.seconds);
+        seconds = Math.min(seconds + used, until);
         return;
       }
+      const cut = stopAhead();
       finishBeat();
+      if (cut) {
+        // 計ったときも、「ストップ」で画面の時間が止まっていた
+        halt();
+        return;
+      }
       passOperations();
       if (beat !== null && count % CHUNK === 0 && !keepGoing()) return;
     }
@@ -249,6 +335,26 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
     (...args: Args): void => {
       if (!isBehind()) operate(...args);
     };
+  /** 動かし始める。「眺める」のストップウォッチは、実際の速さなら、外の時計の差で進める（SWT-06） */
+  const play = (): void => {
+    motion = { kind: timed && control !== null && speed === 1 ? 'live' : 'run' };
+  };
+  const actionOf = ({ stopwatch }: State): ButtonAction | null => (stopwatch === undefined ? null : nextAction(stopwatch));
+  /** ボタンを、いまの位置で押す。 */
+  const push = (action: ButtonAction): void => {
+    const at = seconds;
+    const { bodies } = player.pose;
+    halt();
+    skippedFrom = null;
+    session.press(at);
+    load(0);
+    places.push(at);
+    pressing = animated ? { share: 0, touches: action === 'zero' && control !== null ? touchesOf(control, bodies) : null } : null;
+    if (action !== 'start' || beat === null) return;
+    if (timed) speed = 1;
+    play();
+    started = session.current;
+  };
   /** いまのビートの、過ぎた時間の割合（0〜1） */
   const passed = (): number => (beat === null ? 0 : seconds / beat.seconds);
 
@@ -278,13 +384,19 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
       return seconds;
     },
     get share() {
-      return beat === null ? 0 : shareAt(beat, seconds);
+      return beat === null ? 0 : shareAt(beat, seconds, until);
     },
     get stage() {
       return stageAt(seconds);
     },
+    get reachable() {
+      return reachable();
+    },
     get pose() {
-      return beat === null ? restingPose(movement, session.current.state) : poseAt(movement, beat, seconds);
+      const pose = beat === null ? restingPose(movement, session.current.state) : poseAt(movement, beat, seconds);
+      if (control === null || !pressing?.touches) return pose;
+      const turned = zeroing(control, pressing.touches, pressing.share);
+      return { ...pose, bodies: pose.bodies.map((angle, index) => turned.get(index) ?? angle) };
     },
     get place() {
       return beat === null ? { stage: 0, part: 0 } : placeOf(beat, seconds);
@@ -299,16 +411,16 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
       return motion.kind;
     },
     get moving() {
-      return motion !== IDLE || turning !== null;
+      return motion !== IDLE || turning !== null || pressing !== null;
     },
     get behind() {
       return isBehind();
     },
     get syncedAt() {
-      return motion.kind === 'live' ? synced.at : null;
+      return motion.kind === 'live' && control === null ? synced.at : null;
     },
     get ahead() {
-      if (motion.kind !== 'live') return null;
+      if (motion.kind !== 'live' || control !== null) return null;
       return (session.current.state.beat - synced.beat + (passed() - synced.share)) * nominal - synced.given;
     },
     get progress() {
@@ -316,6 +428,24 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
     },
     get windRefused() {
       return windRefused;
+    },
+    get action() {
+      return actionOf(session.current.state);
+    },
+    get stopping() {
+      return stopping;
+    },
+    get measured() {
+      return control === null ? null : measure(movement, session.current.state, beat, seconds);
+    },
+    get started() {
+      return started;
+    },
+    get pressShown() {
+      return pressing?.share ?? 1;
+    },
+    get timed() {
+      return timed;
     },
     get woundShown() {
       if (turning === null) return session.current.state.wound;
@@ -329,7 +459,7 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
 
     run: guarded(() => {
       begin();
-      if (stopped === null || operationAhead()) motion = { kind: 'run' };
+      if (stopped === null || nextCause() !== null) play();
     }),
     pause: halt,
     step: guarded(() => {
@@ -345,8 +475,8 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
         return;
       }
       begin();
-      if (beat === null) return;
-      if (animated) motion = { kind: 'step', share: shareAt(beat, seconds) };
+      if (beat === null) crossStop();
+      else if (animated) motion = { kind: 'step', share: shareAt(beat, seconds, until) };
       else finishBeat();
     }),
     stepBack: guarded(() => {
@@ -361,17 +491,19 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
         const rest = places.slice(0, -1);
         begin();
         places = rest;
-        if (session.stepBack()) load(before);
+        if (!session.stepBack()) return;
+        load(0);
+        seconds = Math.min(before, beat?.seconds ?? 0);
         return;
       }
       begin();
       if (seconds === 0) {
-        const { type } = session.current.cause;
+        const { cause } = session.current;
         if (!session.stepBack()) return;
-        load(type === 'beat' ? Infinity : 0);
-        if (type !== 'beat') return;
+        load(isOperation(cause) ? 0 : Infinity);
+        if (isOperation(cause)) return;
       }
-      if (animated && beat !== null) motion = { kind: 'back', share: shareAt(beat, seconds) };
+      if (animated && beat !== null) motion = { kind: 'back', share: shareAt(beat, seconds, until) };
       else seconds = 0;
     }),
     reset: guarded(() => {
@@ -387,44 +519,50 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
     }),
     moveTo: guarded((share) => {
       begin();
-      if (beat !== null) seconds = secondsAt(beat, share);
+      if (beat !== null) seconds = secondsAt(beat, share, until);
     }),
     goToStage: guarded((stage) => {
       begin();
-      seconds = startOf(stage);
+      if (reachable()[stage]) seconds = startOf(stage);
     }),
     nextStage: guarded(() => {
       begin();
       passOperations();
+      if (beat === null) {
+        crossStop();
+        return;
+      }
       const stage = stageAt(seconds);
-      if (beat === null) return;
-      if (stage < beat.segments.length - 1) seconds = startOf(stage + 1);
-      else finishBeat();
+      const next = reachable().findIndex((can, index) => can && index > stage);
+      if (next < 0) finishBeat();
+      else seconds = startOf(next);
     }),
     previousStage: guarded(() => {
       begin();
       const from = session.current.position;
-      const start = startOf(stageAt(seconds));
+      const stage = stageAt(seconds);
+      const start = startOf(stage);
       if (seconds > start) seconds = start;
-      else if (seconds > 0) seconds = startOf(stageAt(seconds) - 1);
+      else if (seconds > 0) seconds = startOf(reachable().lastIndexOf(true, stage - 1));
       else {
         // 操作の記録は時間を進めていないので、その前のビートまで戻る。ビートが無ければ、動かさない
         let crossed = false;
         while (!crossed) {
-          const { type } = session.current.cause;
+          const { cause } = session.current;
           if (!session.stepBack()) break;
-          crossed = type === 'beat';
+          crossed = !isOperation(cause);
         }
         if (!crossed) {
           session.seek(from);
           return;
         }
         load(0);
-        seconds = startOf((beat?.segments.length ?? 1) - 1);
+        seconds = startOf(reachable().lastIndexOf(true));
       }
     }),
     setSpeed: guarded((next) => {
       speed = next;
+      if (motion.kind === 'run' && control !== null) play();
       if (motion.kind === 'live' && speed !== 1) motion = { kind: 'run' }; // 実時間から離れる
     }),
     setAnimated(on) {
@@ -435,6 +573,8 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
       // 動いている時計は、巻いても動き続ける
       if (kind !== 'run' && kind !== 'live') halt();
       skippedFrom = null;
+      started = null;
+      const dead = stopped === 'mainspring-empty';
       const at = seconds;
       const from = player.woundShown; // 巻く動きの途中で、また巻いたら、いまの姿から続ける
       let teeth = 0;
@@ -445,8 +585,14 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
       if (teeth === 0) return;
       places.push(at);
       turning = animated ? { from, to: session.current.state.wound, share: 0 } : null;
+      if (timed && control !== null && dead && beat !== null) {
+        // 「眺める」で切れたら、巻いたときから、また実際の速さで計る
+        speed = 1;
+        play();
+      }
     }),
     sync: guarded((now) => {
+      if (control !== null) return; // 時刻が無い
       halt();
       skippedFrom = null;
       const { hands } = session.current.state;
@@ -461,41 +607,80 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
     }),
     skip: guarded((amount) => {
       begin();
-      const total = Math.round((amount * movement.beatsPerHour) / 3600);
-      if (total === 0) return;
+      const beats = Math.round((amount * movement.beatsPerHour) / 3600);
+      if (beats === 0) return;
       skippedFrom = session.current.state;
-      motion = { kind: 'skip', left: total, total };
+      motion = { kind: 'skip', left: beats, total: beats };
     }),
+    press(expected) {
+      if (player.action !== expected) return;
+      if (!isBehind()) push(expected);
+      else if (expected === 'stop') stopping = true; // 押した時刻まで追い付いてから止める
+    },
+    setTimed(on) {
+      timed = on;
+      if (!on || control === null) return;
+      speed = 1;
+      if (motion.kind === 'run') play();
+    },
+    *coming() {
+      let at = session.current.position;
+      let { state } = session.current;
+      for (;;) {
+        const cause = causeAt(at + 1);
+        if (cause !== null && isOperation(cause)) {
+          at += 1;
+          state = session.record(at).state;
+          continue;
+        }
+        const next = beatFrom(movement, state);
+        if (typeof next === 'string') return;
+        yield { beat: next, until: endOf(next, cause) };
+        if (cause?.type === 'stop') return;
+        at += 1;
+        state = at <= session.latest ? session.record(at).state : next.next;
+      }
+    },
     advance(elapsed, keepGoing) {
       if (turning !== null) {
         const share = turning.share + elapsed / WIND_SECONDS;
         turning = share < 1 ? { ...turning, share } : null;
       }
+      if (pressing !== null) {
+        const share = pressing.share + elapsed / PRESS_SECONDS;
+        pressing = share < 1 ? { ...pressing, share } : null;
+      }
       if (motion.kind === 'idle') return;
       if (elapsed > 0) places = []; // 時計を進めたら、操作だけを取り消すことはできない
       if (motion.kind === 'step' || motion.kind === 'back') {
-        const share: number = motion.share + (motion.kind === 'step' ? elapsed / STEP_SECONDS : -elapsed / BACK_SECONDS);
+        // 途中から始まるビートと、途中で止まるビートは、見せる幅のぶんだけ短い
+        const width = beat === null ? 1 : Math.max(total(widthsOf(beat, until)), 0.01);
+        const share: number = motion.share + (motion.kind === 'step' ? elapsed / STEP_SECONDS : -elapsed / BACK_SECONDS) / width;
         if (motion.kind === 'step' && share >= 1) {
           motion = IDLE;
           finishBeat();
         } else {
           motion = motion.kind === 'back' && share <= 0 ? IDLE : { kind: motion.kind, share };
-          if (beat !== null) seconds = secondsAt(beat, share);
+          if (beat !== null) seconds = secondsAt(beat, share, until);
         }
       } else if (motion.kind === 'skip') {
-        const { total } = motion;
+        const { total: whole } = motion;
         let { left } = motion;
         do {
           for (let i = 0; i < CHUNK && left > 0; i += 1) {
-            if (!operationAhead()) left -= 1;
+            const { beat: before } = session.current.state;
             if (session.step() !== null) left = 0; // 止まった
+            else left -= session.current.state.beat - before;
           }
         } while (left > 0 && keepGoing());
         load(0);
-        motion = left > 0 ? { kind: 'skip', left, total } : IDLE;
+        motion = left > 0 ? { kind: 'skip', left, total: whole } : IDLE;
       } else {
-        pending += elapsed * speed;
+        const queued = stopping;
+        if (!queued) pending += elapsed * speed;
         consume(motion.kind === 'live' ? keepGoing : () => true);
+        // 追い付いた。途中でゼンマイが切れていれば、切れた折り返しで止める
+        if (queued && pending === 0 && player.action === 'stop') push('stop');
       }
     },
   };

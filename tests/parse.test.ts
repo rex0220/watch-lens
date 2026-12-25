@@ -105,7 +105,7 @@ describe('機構 JSON の検査（MOV-01・MOV-02・MOV-03）', () => {
 
   it('知らない型・項目をエラーにする', () => {
     expect(broken((json) => json.parts.push({ id: 'x', type: 'cam' }))).toEqual(['unknown-type parts[21].type']);
-    expect(broken((json) => (json.connections[0].type = 'slip'))).toEqual(['unknown-type connections[0].type']);
+    expect(broken((json) => (json.connections[0].type = 'belt'))).toEqual(['unknown-type connections[0].type']);
     expect(broken((json) => (json.parts[1].color = 'red'))).toEqual(['unknown-field parts[1].color']);
     expect(problems(JSON.parse(JSON.stringify(sample('small-second')).replace('{', '{"__proto__":{},')))).toEqual(['unknown-field __proto__']);
   });
@@ -134,7 +134,7 @@ describe('機構 JSON の検査（MOV-01・MOV-02・MOV-03）', () => {
     const alone = broken((json) => {
       delete json.parts;
       json.connections[1].angle = -1;
-      json.connections[2].parts = ['center-pinion'];
+      json.connections[2].parts = [];
     });
     expect(alone).toEqual(['missing-field parts', 'out-of-range connections[1].angle', 'out-of-range connections[2].parts']);
   });
@@ -167,7 +167,10 @@ describe('機構 JSON の検査（MOV-01・MOV-02・MOV-03）', () => {
   });
 
   it('部品の数と種類が合わない接続', () => {
-    expect(broken((json) => (json.connections[0].parts = ['barrel']))).toEqual(['out-of-range connections[0].parts']);
+    expect(broken((json) => (json.connections[0].parts = []))).toEqual(['out-of-range connections[0].parts']);
+    // 1 つだけの軸は、名前を付けるためにだけ書ける（5.16）
+    expect(broken((json) => json.connections.push({ type: 'fixed', name: '名前', parts: ['barrel'] }))).toEqual([]);
+    expect(broken((json) => json.connections.push({ type: 'fixed', parts: ['barrel'] }))).toEqual(['out-of-range connections[15].parts']);
     expect(broken((json) => (json.connections[1].parts = ['barrel', 'center-pinion', 'third-pinion']))).toEqual(['out-of-range connections[1].parts']);
     expect(broken((json) => (json.connections[1].parts = ['spring', 'center-pinion']))).toEqual(['not-a-gear connections[1].parts[0]']);
     expect(broken((json) => (json.connections[1].parts = 'barrel'))).toEqual(['wrong-type connections[1].parts']);

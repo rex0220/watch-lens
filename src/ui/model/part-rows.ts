@@ -2,7 +2,7 @@ import type { Reading } from '../../engine';
 import { digits, fixed, withUnit } from '../../text/format';
 import type { Player } from './player';
 import type { Text } from '../../text';
-import { bodyKey, outsideBodies, type PartKey } from './parts';
+import { bodyKey, outsideBodies, type PartKey, slippingBodies } from './parts';
 
 /** 部品のいまの様子。turning: 動いている、pushing: 力がかかったまま待っている、still: 止まっている */
 export type PartState = 'turning' | 'pushing' | 'still';
@@ -10,7 +10,7 @@ export type PartState = 'turning' | 'pushing' | 'still';
 export interface PartRow {
   readonly key: PartKey;
   readonly name: string;
-  /** 力の道の外（日の裏）か */
+  /** 力の道の外（日の裏か、30 分計と針の軸）か */
   readonly outside: boolean;
   readonly state: PartState;
   readonly torque: string;
@@ -20,11 +20,12 @@ export interface PartRow {
 
 const NONE = '—';
 
-/** 力の通る順に並べた、部品ごとの値（UI-05）。日の裏は、その後に並べる。reading は、いまの記録のもの。 */
+/** 力の通る順に並べた、部品ごとの値（UI-05）。日の裏（ストップウォッチでは、30 分計と針の軸）は、その後に並べる。reading は、いまの記録のもの。 */
 export function partRows({ movement, beat, stopped, pose, stage }: Player, reading: Reading, t: Text): readonly PartRow[] {
   const { phase } = pose;
-  const running = phase === 'impulse' || phase === 'drop'; // 輪列が回るのは、この 2 つの間だけ
-  const touching = phase === 'unlock' || phase === 'impulse'; // 振り石がアンクルに触れている間
+  // ストップウォッチは、どの段階の途中でも止まる
+  const running = stopped === null && (phase === 'impulse' || phase === 'drop'); // 輪列が回るのは、この 2 つの間だけ
+  const touching = stopped === null && (phase === 'unlock' || phase === 'impulse'); // 振り石がアンクルに触れている間
   const torqueText = (value: number): string => withUnit(value, 'N·m');
   // 角度は 359.99° が 360.0° と出ないように、丸めてからひと回りを除く
   const angleText = (value: number): string => `${fixed(Number(value.toFixed(1)) % 360, 1)}°`;
@@ -49,7 +50,7 @@ export function partRows({ movement, beat, stopped, pose, stage }: Player, readi
       name: t.escapement.fork,
       outside: false,
       // 落下の間は、歯がツメを離れている
-      state: touching ? 'turning' : phase === 'drop' || stopped === 'mainspring-empty' ? 'still' : 'pushing',
+      state: touching ? 'turning' : phase === 'drop' || reading.springTorque === 0 ? 'still' : 'pushing',
       torque: NONE,
       angle: `${fixed(pose.fork, 1)}°`,
       speed: t.parts.perSecond(digits(touching ? (-pose.balanceVelocity * travel) / liftAngle : 0)),
@@ -63,6 +64,6 @@ export function partRows({ movement, beat, stopped, pose, stage }: Player, readi
       angle: `${fixed(pose.balance, 1)}°`,
       speed: t.parts.perSecond(digits(pose.balanceVelocity)),
     },
-    ...outsideBodies(movement).order.map(body),
+    ...[...outsideBodies(movement).order, ...slippingBodies(movement)].map(body),
   ];
 }

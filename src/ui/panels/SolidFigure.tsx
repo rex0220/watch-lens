@@ -3,15 +3,19 @@ import type { Movement } from '../../engine';
 import type { Text } from '../../text';
 import { type Turn, useDrag, useShown } from '../hooks/use-orbit';
 import { useSize } from '../hooks/use-size';
+import { TIP_RADIUS } from '../model/control';
 import { dialOf } from '../model/dial';
 import type { Layers, View } from '../model/look';
 import { frameOf } from '../model/marks';
 import { planeAt, project, THICKNESS } from '../model/orbit';
 import { bodyKey, partColor, type PartKey } from '../model/parts';
 import { type Floor, floorsOf, type Rod, type Slab, type Stack, stackOf } from '../model/stack';
+import { tipShift } from './ControlParts';
+import { Moving } from './Moving';
+import { shade } from './paint';
 import type { Selecting } from './Selectable';
 import { SolidMarks } from './SolidMarks';
-import { JewelPin, shade, SlabParts } from './SolidParts';
+import { JewelPin, SlabParts } from './SolidParts';
 
 // 時計の図の「立体」と「分解」（UI-12・docs/architecture.md 5.15）。
 // 平たい部品を、高さごとの行列で写し、奥から順に描く。動く部品は transform だけを書き換える（AD-14）。
@@ -19,7 +23,7 @@ import { JewelPin, shade, SlabParts } from './SolidParts';
 /** 側面を、何枚に分けて描くか */
 const SLICES = 5;
 /** 部品の厚み（歯車に対する比）。書いていないものは、厚みを描かない */
-const THICK: Partial<Record<Slab['shape']['kind'], number>> = { gear: 1, 'escape-wheel': 0.7, fork: 0.7, roller: 0.7, balance: 0.85, ratchet: 0.6 };
+const THICK: Partial<Record<Slab['shape']['kind'], number>> = { gear: 1, 'escape-wheel': 0.7, fork: 0.7, roller: 0.7, balance: 0.85, ratchet: 0.6, column: 0.8, hammer: 0.5, lever: 0.5, heart: 0.8, pusher: 0.4 };
 
 interface PlaneProps {
   readonly turn: Turn;
@@ -43,7 +47,15 @@ function Rods({ turn, movement, rods }: { readonly turn: Turn; readonly movement
       {rods.map(({ key, at, from, to, part }) => {
         const half = from === to ? THICKNESS / 2 : 0;
         const [p, q] = [project(lens, at, from * orbit.gap - half), project(lens, at, to * orbit.gap + half)];
-        return <line key={key} x1={p[0]} y1={p[1]} x2={q[0]} y2={q[1]} stroke={shade(partColor(movement, part), 78)} strokeWidth={part === 'balance' ? 1.6 : 2.2} />;
+        const line = <line x1={p[0]} y1={p[1]} x2={q[0]} y2={q[1]} stroke={shade(partColor(movement, part), 78)} strokeWidth={part === 'balance' ? 1.6 : part === 'lever' ? 2 * TIP_RADIUS : 2.2} />;
+        // レバーの先は、レバーと一緒に動く
+        return part === 'lever' ? (
+          <Moving key={key} place={(_, player) => `translate(${project(lens, tipShift(movement, player), 0).join(' ')})`}>
+            {line}
+          </Moving>
+        ) : (
+          <Fragment key={key}>{line}</Fragment>
+        );
       })}
     </g>
   );
@@ -64,6 +76,8 @@ function chosen({ shape }: Slab, selected: PartKey, escapeBody: number): boolean
       return selected === bodyKey(escapeBody);
     case 'ratchet':
       return selected === 'ratchet' || selected === 'click';
+    case 'heart':
+      return selected === bodyKey(shape.body);
     default:
       return shape.kind === selected;
   }

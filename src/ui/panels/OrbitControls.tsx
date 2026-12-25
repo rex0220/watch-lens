@@ -1,3 +1,4 @@
+import type { Movement } from '../../engine';
 import type { Text } from '../../text';
 import { animated, type Turn, useShown } from '../hooks/use-orbit';
 import { STANCES } from '../model/look';
@@ -68,11 +69,12 @@ export function OrbitControls({ turn, text }: { readonly turn: Turn; readonly te
 }
 
 /** 図の注。どちらの側から見た図かと、模式であること */
-export function FigureNote({ turn, flat, text: { watch: t }, className }: StanceChoiceProps & { readonly className: string }) {
+export function FigureNote({ movement, turn, flat, text: { watch: t }, className }: StanceChoiceProps & { readonly movement: Movement; readonly className: string }) {
   const stance = useShown(turn, (shown) => shown.stance);
   const back = useShown(turn, (shown) => shown.back);
-  const { sides, model, hint } = t.orbit;
-  const lines = flat || stance === 'front' ? [t.side] : [sides[back ? 'back' : 'front'], model, hint];
+  const { sides, model, control, hint } = t.orbit;
+  const schematic = movement.control === null ? [model] : [model, control];
+  const lines = flat || stance === 'front' ? [t.side] : [sides[back ? 'back' : 'front'], ...schematic, hint];
   return (
     <p className={`text-xs text-muted ${className}`}>
       {lines.map((line) => (

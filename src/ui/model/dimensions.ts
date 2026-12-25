@@ -1,13 +1,13 @@
 import type { Gear, Movement } from '../../engine';
 import { digits } from '../../text/format';
 import { bodyCenter, type Point, SCALE } from './geometry';
-import type { Layers } from './look';
-import { bodyOf, carriesForce, gearsOf, type PartKey } from './parts';
+import { layerOfGear, type Layers } from './look';
+import { bodyOf, gearsOf, type PartKey } from './parts';
 
 // 選んだ部品の寸法（UI-08）。機構に書かれた値だけを出す。テンプとアンクルは、大きさがモデルに無いので出さない。
 
 export interface Dimensions {
-  /** wheel は、歯車・ガンギ車・角穴車の ID */
+  /** wheel は、歯車・ガンギ車・角穴車・コラムホイールの ID */
   readonly diameter: { readonly wheel: string; readonly center: Point; readonly radius: number; readonly text: string } | null;
   /** 噛み合う相手との中心距離。wheel は、噛み合う自分の側の歯車の ID */
   readonly distances: readonly { readonly wheel: string; readonly from: Point; readonly to: Point; readonly text: string }[];
@@ -17,12 +17,16 @@ const millimeters = (value: number): string => `${digits(value)} mm`;
 
 /** 図に出している層の部品だけの寸法。隠れている相手との距離も書かない。 */
 export function dimensionsOf(movement: Movement, key: PartKey, layers: Layers): Dimensions {
-  const shown = (gear: Gear): boolean => layers[carriesForce(movement, gear) ? 'main' : 'motion'];
+  const shown = (gear: Gear): boolean => layers[layerOfGear(movement, gear)];
   const across = (wheel: string, center: Point | null, diameter: number): Dimensions['diameter'] =>
     center === null || diameter === 0 ? null : { wheel, center, radius: (diameter * SCALE) / 2, text: `⌀ ${millimeters(diameter)}` };
   if (key === 'ratchet') {
     const { id, teeth, module } = movement.winding.ratchet;
     return { diameter: across(id, bodyCenter(movement, movement.springBody), layers.winding ? teeth * module : 0), distances: [] };
+  }
+  if (key === 'column' && movement.control !== null) {
+    const { id, diameter, position } = movement.control.columnWheel;
+    return { diameter: across(id, [position[0] * SCALE, position[1] * SCALE], layers.control ? diameter : 0), distances: [] };
   }
   const body = bodyOf(movement, key);
   if (body === null) return { diameter: null, distances: [] };

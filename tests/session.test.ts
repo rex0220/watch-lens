@@ -206,7 +206,7 @@ describe('でたらめな操作を、別に書いた単純な実装と比べる�
   /** エンジンの記録を、上の形に直す。 */
   const simplify = ({ position, cause, state: { beat, wound, hands } }: HistoryRecord): Simple => ({
     position,
-    cause: cause.type === 'wind' ? `巻き上げ ${cause.teeth}` : { initial: '初期状態', beat: 'ビート', hands: '針合わせ' }[cause.type],
+    cause: cause.type === 'wind' ? `巻き上げ ${cause.teeth}` : { initial: '初期状態', beat: 'ビート', hands: '針合わせ', start: 'スタート', stop: 'ストップ', zero: '0 に戻す' }[cause.type],
     beat,
     wound,
     hands,

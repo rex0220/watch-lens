@@ -6,7 +6,7 @@ import { isLanguage, LANGUAGES, type Language, languageFor, tellHappening, tellS
 import { digits, fixed, withUnit } from '../src/text/format';
 import { createPlayer, type Player } from '../src/ui/model/player';
 import { storyOf } from '../src/ui/model/story';
-import { compiled, sample } from './helpers';
+import { CLOCK_IDS, compiled, sample } from './helpers';
 
 const { ja, en } = TEXTS;
 const languages = Object.keys(LANGUAGES) as Language[];
@@ -55,7 +55,8 @@ describe('2 つの言語の辞書（UI-04）', () => {
       [text.span, text.controls, text.scene, text.happening, text.watch, text.meters, text.energy, text.part, text.parts].flatMap((part) =>
         Object.entries(part).flatMap(([key, make]) => {
           if (typeof make !== 'function' || key === 'direction') return [];
-          const count = make.length;
+          // 終わりの引数が、言い方を替えるだけの印（真か偽）なら、値は書かない
+          const count = make.length - (['rest', 'turned', 'residual'].includes(key) ? 1 : 0);
           // 前と後の組を渡すところは、組で渡す
           const args = Array.from({ length: count }, (_, i) => (key === 'skip' && i > 0) || (key === 'wind' && i > 1) ? [`<${i}a>`, `<${i}b>`] : `<${i}>`);
           const written = String((make as (...args: unknown[]) => unknown)(...args));
@@ -165,12 +166,12 @@ describe('いまの状態になったわけの解説（UI-04・5.7）', () => {
   });
 
   it('秒針の進む角度は、見本の振動数で変わる', () => {
-    const texts = SAMPLE_IDS.map((id) => {
+    const texts = CLOCK_IDS.map((id) => {
       const player = still(sampleMovement(id));
       player.step();
       return happening(player, en)[1];
     });
-    expect(texts).toEqual(SAMPLE_IDS.map((id) => `The seconds hand moved ${id === 'low-beat-1' ? '1.2' : '0.75'}°.`));
+    expect(texts).toEqual(CLOCK_IDS.map((id) => `The seconds hand moved ${id === 'low-beat-1' ? '1.2' : '0.75'}°.`));
   });
 
   it('まとめて進めると、前と後を比べ、もらう仕事が減ったから振り角が下がった、と結び付ける', () => {

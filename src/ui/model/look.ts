@@ -1,5 +1,5 @@
-import type { Movement } from '../../engine';
-import { bodyKey, type PartKey } from './parts';
+import type { Gear, Movement } from '../../engine';
+import { bodyKey, carriesForce, isControlKey, type PartKey } from './parts';
 
 // 図の見え方（docs/architecture.md 5.6）。見本を替えても保つ。
 
@@ -8,10 +8,12 @@ export const VIEWS = ['skeleton', 'train', 'dial'] as const;
 export type View = (typeof VIEWS)[number];
 
 /** 図に出す層。重なる順ではなく、選ぶ欄に並べる順 */
-export const LAYERS = ['main', 'escapement', 'motion', 'winding', 'force', 'names', 'sizes'] as const;
+export const LAYERS = ['main', 'escapement', 'motion', 'control', 'winding', 'force', 'names', 'sizes'] as const;
 export type Layer = (typeof LAYERS)[number];
 export type Layers = Readonly<Record<Layer, boolean>>;
-export const INITIAL_LAYERS: Layers = { main: true, escapement: true, motion: false, winding: true, force: true, names: true, sizes: true };
+/** この機構にある層。日の裏は時計だけ、ボタンのしくみはストップウォッチだけにある */
+export const layersIn = ({ control }: Movement): readonly Layer[] => LAYERS.filter((layer) => layer !== (control === null ? 'control' : 'motion'));
+export const INITIAL_LAYERS: Layers = { main: true, escapement: true, motion: false, control: true, winding: true, force: true, names: true, sizes: true };
 
 /** 時計の図の見方（UI-12・5.15）。「文字盤」の見え方と、脱進機の拡大図は、正面だけ */
 export const STANCES = ['front', 'solid', 'spread'] as const;
@@ -44,12 +46,16 @@ export type Figure = (typeof FIGURES)[number];
 export const VALUES = ['part', 'force', 'energy', 'meters'] as const;
 export type Values = (typeof VALUES)[number];
 
+/** 歯車を描く層。力の道から分かれた歯車は、時計では日の裏、ストップウォッチでは 30 分計で、ボタンのしくみに入れる */
+export const layerOfGear = (movement: Movement, gear: Gear): Layer => (carriesForce(movement, gear) ? 'main' : movement.control === null ? 'motion' : 'control');
+
 /** 部品を描く層。ガンギ車の軸は、カナが表輪列に、本体が脱進機にある */
-function layersOf({ path, escapeBody }: Movement, key: PartKey): readonly Layer[] {
+function layersOf({ path, escapeBody, control }: Movement, key: PartKey): readonly Layer[] {
   if (key === 'ratchet' || key === 'click') return ['winding'];
   if (key === 'fork' || key === 'balance') return ['escapement'];
+  if (isControlKey(key)) return ['control'];
   if (key === bodyKey(escapeBody)) return ['main', 'escapement'];
-  return [path.some((index) => bodyKey(index) === key) ? 'main' : 'motion'];
+  return [path.some((index) => bodyKey(index) === key) ? 'main' : control === null ? 'motion' : 'control'];
 }
 
 /** 選んだ部品が見えるように、いま見ている側の、その層を出す。もう片方は変えない。 */

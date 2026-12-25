@@ -5,8 +5,13 @@ import {
   energyOf,
   type HistoryRecord,
   inspect,
+  kickOf,
+  measure,
   type Movement,
   type Phase,
+  type Place,
+  poseAt,
+  secondsOf,
   springTorque,
   type State,
   type StopReason,
@@ -30,9 +35,12 @@ export type Scene =
       /** ビートの初めと終わりの、折り返しの角度（度） */
       readonly from: number;
       readonly to: number;
+      /** レバーにはじかれて動き出したビートか。そうなら from は、はじかれた角度 */
+      readonly kicked: boolean;
       readonly energy: BeatEnergy;
     }
-  | { readonly kind: 'stopped'; readonly reason: StopReason };
+  /** next は、ストップウォッチのレバーが押さえているときの、次の動き。ほかは null */
+  | { readonly kind: 'stopped'; readonly reason: StopReason; readonly next: 'start' | 'zero' | null };
 
 /** 時計の調子。まとめて進めた前と後を比べるのに使う。 */
 export interface Condition {
@@ -48,7 +56,7 @@ export interface Condition {
 
 /** いまの状態になったわけ。 */
 export type Happening =
-  /** 1 ビート終えた。secondHand は、秒針の進んだ角度（度）。秒針が無ければ null */
+  /** 1 ビート終えた。secondHand は、秒針の進んだ角度（度）。秒針が無いか、進まなければ null */
   | { readonly kind: 'beat'; readonly energy: BeatEnergy; readonly secondHand: number | null }
   /** まとめて進めた。weakened は、もらう仕事が減って、振り角も下がったか */
   | { readonly kind: 'skip'; readonly beats: number; readonly before: Condition; readonly after: Condition; readonly weakened: boolean }
@@ -62,15 +70,45 @@ export type Happening =
     }
   /** 針を合わせた。clock は、合わせた時刻（0 時からの秒数） */
   | { readonly kind: 'hands'; readonly clock: number }
+  /** ストップウォッチの「スタート」。ゼンマイが切れていて動き出さなければ、launch は null */
+  | {
+      readonly kind: 'start';
+      readonly launch: {
+        /** はじいたときのテンプの角度と、最初の振り角（度） */
+        readonly angle: number;
+        readonly first: number;
+        /** はじいたエネルギー（J） */
+        readonly energy: number;
+        /** 振れすぎないように、はじく強さを弱めたか */
+        readonly weakened: boolean;
+      } | null;
+    }
+  /** ストップウォッチの「ストップ」 */
+  | {
+      readonly kind: 'stop';
+      /** 止めた段階。折り返しで止めたら null */
+      readonly phase: Phase | null;
+      /** 止めたテンプの角度（度） */
+      readonly angle: number;
+      /** 止めた動きのエネルギーと、ヒゲゼンマイに残ったエネルギー（J） */
+      readonly moving: number;
+      readonly kept: number;
+      /** 計った時間（針の読み、秒） */
+      readonly shown: number;
+    }
+  /** ストップウォッチの「0 に戻す」。秒針と分針の回った角度（度）。時計回りが正 */
+  | { readonly kind: 'zero'; readonly turns: readonly [second: number, minute: number] }
   /** 途中の状態から始めた（共有 URL） */
   | { readonly kind: 'open'; readonly name: string; readonly beat: number };
 
-/** いまの場面を求める。stage は、ビートの中の段階の番号。 */
-export function sceneOf(movement: Movement, beat: Beat | StopReason, stage: number): Scene {
-  if (typeof beat === 'string') return { kind: 'stopped', reason: beat };
+const degrees = (radians: number): number => (Math.abs(radians) * 180) / Math.PI;
+
+/** いまの場面を求める。stage は、ビートの中の段階の番号。next は、レバーが押さえているときの、次の動き。 */
+export function sceneOf(movement: Movement, beat: Beat | StopReason, stage: number, next: 'start' | 'zero' | null = null): Scene {
+  if (typeof beat === 'string') return { kind: 'stopped', reason: beat, next: beat === 'held' ? next : null };
   const segment = beat.segments[stage];
   if (segment === undefined) throw new RangeError('段階がありません');
-  const degrees = (swing: number): number => (Math.abs(swing) * 180) / Math.PI;
+  const held = beat.start.stopwatch?.from ?? null;
   // テンプの角度が正の側から始まるビートでは、入りヅメが外れる（4.3）
   const entryFirst = beat.start.swing > 0;
   return {
@@ -79,8 +117,9 @@ export function sceneOf(movement: Movement, beat: Beat | StopReason, stage: numb
     seconds: segment.seconds,
     holding: entryFirst ? 'entry' : 'exit',
     catching: entryFirst ? 'exit' : 'entry',
-    from: degrees(beat.start.swing),
+    from: degrees(held?.angle ?? beat.start.swing),
     to: degrees(beat.next.swing),
+    kicked: held !== null,
     energy: energyOf(movement, beat),
   };
 }
@@ -99,13 +138,42 @@ export function skipped(movement: Movement, from: State, to: State): Happening {
   return { kind: 'skip', beats: to.beat - from.beat, before, after, weakened };
 }
 
+/** 「スタート」で、レバーがテンプをはじいて動き出したこと。state は、押した後の状態。 */
+function launched(movement: Movement, state: State): Happening {
+  const beat = beatFrom(movement, state);
+  if (typeof beat === 'string') return { kind: 'start', launch: null };
+  const angle = degrees(state.stopwatch?.from?.angle ?? state.swing);
+  return { kind: 'start', launch: { angle, first: degrees(beat.next.swing), energy: energyOf(movement, beat).kick, weakened: kickOf(movement, beat)?.weakened ?? false } };
+}
+
+/** 「ストップ」で、レバーがテンプを押さえたこと。before は押す前の状態、place は止めた位置。 */
+function halted(movement: Movement, before: State, state: State, place: Place): Happening {
+  const beat = beatFrom(movement, before);
+  const { stiffness, omega0 } = movement.escapement;
+  const angle = state.stopwatch?.from?.angle ?? state.swing;
+  // もう止まっていたときと、折り返し（ビートの終わりか、初め）では、テンプは動いていない
+  const seconds = typeof beat === 'string' ? 0 : secondsOf(beat, place);
+  const turned = typeof beat === 'string' || state.beat > before.beat || (seconds === 0 && (before.stopwatch?.from ?? null) === null);
+  const pose = turned ? null : poseAt(movement, beat, seconds);
+  const speed = ((pose?.balanceVelocity ?? 0) * Math.PI) / 180;
+  return {
+    kind: 'stop',
+    phase: pose?.phase ?? null,
+    angle: degrees(angle),
+    moving: 0.5 * stiffness * (speed / omega0) ** 2,
+    kept: 0.5 * stiffness * angle ** 2,
+    shown: measure(movement, state, null, 0).shown,
+  };
+}
+
 /**
  * 記録ができたわけを求める。previous は 1 つ前の記録で、残っていなければ null。opened は、共有 URL の状態から始めたか。
- * 説明することが無ければ null。
+ * 説明することが無ければ null。「0 に戻す」で針が回る向きは、ハンマーとハートカムの形で決まるので、図の側（`model/story.ts`）で求める。
  */
 export function happeningOf(movement: Movement, { cause, state }: HistoryRecord, previous: HistoryRecord | null, opened: boolean): Happening | null {
   if (cause.type === 'initial') return opened ? { kind: 'open', name: movement.name, beat: state.beat } : null;
   if (cause.type === 'hands') return { kind: 'hands', clock: cause.clock };
+  if (cause.type === 'start') return launched(movement, state);
   if (previous === null) return null;
   const before = previous.state;
   if (cause.type === 'wind') {
@@ -118,8 +186,12 @@ export function happeningOf(movement: Movement, { cause, state }: HistoryRecord,
       torque: [springTorque(movement, before), springTorque(movement, state)],
     };
   }
+  if (cause.type === 'stop') return halted(movement, before, state, cause.place);
   const beat = beatFrom(movement, before);
-  if (typeof beat === 'string') return null;
+  if (cause.type === 'zero' || typeof beat === 'string') return null;
   const second = movement.bodies.find(({ parts }) => parts.some((part) => part.type === 'hand' && part.kind === 'second'));
-  return { kind: 'beat', energy: energyOf(movement, beat), secondHand: second === undefined ? null : Math.abs(toNumber(second.rate)) * 360 };
+  // 衝撃の途中か、その後からはじかれたビートでは、秒針は残りだけ進む
+  const left = (beat.start.stopwatch?.from ?? null) === null ? 1 : 1 - poseAt(movement, beat, 0).progress;
+  const moved = second === undefined ? 0 : Math.abs(toNumber(second.rate)) * 360 * left;
+  return { kind: 'beat', energy: energyOf(movement, beat), secondHand: moved === 0 ? null : moved };
 }

@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { beatFrom, initialState } from '../src/engine';
+import { beatFrom } from '../src/engine';
 import { SAMPLE_IDS, sampleMovement } from '../src/samples';
 import { type StrikeKind, STRIKES } from '../src/ui/sound/schedule';
 import { isVoice, type Voice, VOICES, wave } from '../src/ui/sound/voices';
+import { startedState } from './helpers';
 
 // 音の種類の波形（UI-11・5.14）。聞こえ方は確かめられないので、壊れた音にならないことと、互いに違うことを見る。
 
@@ -84,7 +85,7 @@ describe('音の種類（UI-11）', () => {
     const movement = sampleMovement(id);
     for (const voice of VOICES) {
       const mixed = new Float32Array(RATE * 3);
-      let state = initialState(movement);
+      let state = startedState(movement);
       let from = 0;
       for (let count = 0; count < 10; count += 1) {
         const beat = beatFrom(movement, state);

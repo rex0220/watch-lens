@@ -144,6 +144,22 @@ describe('1 ビートの 4 つの段階（ESC-01）', () => {
     }
   });
 
+  it('落下の途中の進み具合は、1 − 落下のぶん × (1 − 割合²) の式の値と、最後の桁まで同じ。v1.2.0 までの図と変わらない（付録 B.20 の A-3）', () => {
+    for (const name of ['small-second', 'sweep-second', 'low-beat', 'eight-day'] as const) {
+      const { movement } = compiled(sample(name));
+      const { fork, wheel } = movement.escapement;
+      const share = fork.drop / (180 / wheel.teeth);
+      let state = initialState(movement);
+      for (let i = 0; i < 200; i += 1) {
+        const beat = beatOf(movement, state);
+        const drop = beat.segments[3]!;
+        const seconds = secondsOf(beat, { stage: 3, part: ((i * 37) % 200) / 200 });
+        expect(poseAt(movement, beat, seconds).progress).toBe(1 - share + share * ((seconds - drop.from) / drop.seconds) ** 2);
+        state = beat.next;
+      }
+    }
+  });
+
   it('回転の比がけた違いに大きい軸でも、ビートの終わりと次のビートの初めで、角度がつながる', () => {
     const json = sample('small-second');
     let axle = 'escape-wheel';

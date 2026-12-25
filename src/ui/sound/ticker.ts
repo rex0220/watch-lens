@@ -47,6 +47,8 @@ export function createTicker(open: () => AudioContext = () => new AudioContext()
   let followed: Player | null = null;
   /** 前の描画でのビート数 */
   let reached = 0;
+  /** 前の描画での、ストップウォッチのボタンを押した回数。時計なら 0 */
+  let pushed = 0;
   /** 予約を始めたときの、スピーカーまでの遅れ（秒）。出し始めの少しの間は 0 と読める */
   let assumed = 0;
 
@@ -100,16 +102,18 @@ export function createTicker(open: () => AudioContext = () => new AudioContext()
     },
     cancel,
     follow(player, operated) {
-      const { movement, motion, behind, beat, record, seconds, speed } = player;
+      const { motion, behind, beat, record, seconds, speed } = player;
+      const pushes = record.state.stopwatch?.pushes ?? 0;
       const running = (motion === 'run' || motion === 'live') && beat !== null;
       const audio = context;
       const silent = audio === null || audio.state !== 'running';
       const changed = player !== followed;
       if (operated || changed || !running || behind) cancel();
-      // 前のビートへ戻した後や、時計を作り直した後は、同じところをもう一度鳴らしてよい。止めただけなら、鳴らし始めた音はもう鳴らさない。
+      // 前のビートへ戻した後や、時計を作り直した後や、ストップウォッチを同じビートから始め直した後は、同じところをもう一度鳴らしてよい。止めただけなら、鳴らし始めた音はもう鳴らさない。
       // ビートの中の割合は見ない。巻くとビートの長さが変わり、戻していなくても少し減ることがある
-      if (changed || record.state.beat < reached) started = -1;
+      if (changed || record.state.beat < reached || pushes !== pushed) started = -1;
       reached = record.state.beat;
+      pushed = pushes;
       followed = player;
       if (!running || behind || silent || audio.currentTime < 0.1) return; // 初めの 0.1 秒は、音の時計の進みがそろわない
       const delay = audio.outputLatency || 0;
@@ -117,7 +121,7 @@ export function createTicker(open: () => AudioContext = () => new AudioContext()
         cancel();
         assumed = delay;
       }
-      const strikes = schedule.next({ movement, count: record.state.beat, beat, seconds, speed, now: audio.currentTime, delay });
+      const strikes = schedule.next({ coming: player.coming(), seconds, speed, now: audio.currentTime, delay });
       for (const { beat: count, kind, at } of strikes) {
         const order = count * STRIKES.length + STRIKES.indexOf(kind);
         if (order <= started) continue;

@@ -1,25 +1,30 @@
 import type { ReactNode } from 'react';
 
+const TONES = {
+  usual: 'border-line text-ink enabled:hover:bg-raised',
+  run: 'border-ok text-ok enabled:hover:bg-ok/15',
+  press: 'border-accent bg-accent/15 text-ink enabled:hover:bg-accent/30',
+} as const;
+
 interface ButtonProps {
   readonly onClick: () => void;
   readonly disabled?: boolean;
-  /** 主な操作（Run）を目立たせる。 */
-  readonly primary?: boolean;
+  /** 目立たせる操作。run は Run、press はストップウォッチのボタン */
+  readonly tone?: keyof typeof TONES;
   /** 重ねると出す説明。名前だけでは働きが分かりにくいときに付ける */
   readonly note?: string;
   readonly children: ReactNode;
 }
 
 /** 操作のボタン。形は Z80 Lens の ControlPanel にそろえる（UI-06）。 */
-export function Button({ onClick, disabled = false, primary = false, note, children }: ButtonProps) {
-  const tone = primary ? 'border-ok text-ok enabled:hover:bg-ok/15' : 'border-line text-ink enabled:hover:bg-raised';
+export function Button({ onClick, disabled = false, tone = 'usual', note, children }: ButtonProps) {
   return (
     <button
       type="button"
       onClick={onClick}
       disabled={disabled}
       title={note}
-      className={`min-w-18 rounded border px-3 py-1.5 text-sm font-semibold disabled:cursor-not-allowed disabled:border-line disabled:text-faint ${tone}`}
+      className={`min-w-18 rounded border px-3 py-1.5 text-sm font-semibold disabled:cursor-not-allowed disabled:border-line disabled:text-faint ${TONES[tone]}`}
     >
       {children}
     </button>
@@ -31,6 +36,7 @@ interface Choice<T> {
   readonly label: string;
   /** 読み上げの名前。見える文字だけでは区別できないときに付ける */
   readonly fullName?: string;
+  readonly disabled?: boolean;
 }
 
 interface SegmentsProps<T> {
@@ -68,11 +74,11 @@ function Pick<T extends string>({ label, choices, current, disabled = false, onC
 export function Segments<T extends string | number>({ label, choices, current, toggle = false, disabled = false, onChoose }: SegmentsProps<T>) {
   return (
     <div role="group" aria-label={label} className="flex max-w-full flex-wrap overflow-hidden rounded border border-line">
-      {choices.map(({ key, label: text, fullName }) => (
+      {choices.map(({ key, label: text, fullName, disabled: barred = false }) => (
         <button
           key={key}
           type="button"
-          disabled={disabled}
+          disabled={disabled || barred}
           aria-label={fullName}
           aria-pressed={toggle ? key === current : undefined}
           aria-current={toggle || current === undefined ? undefined : key === current ? 'step' : 'false'}

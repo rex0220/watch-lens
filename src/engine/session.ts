@@ -1,13 +1,18 @@
 import { beatFrom, type StopReason } from './beat';
+import { type ButtonCause, pressButton } from './stopwatch';
 import type { Movement } from './movement/compile';
-import { clockTime, initialState, setHands, type State, windMainspring } from './state';
+import { clockTime, frozenState, initialState, setHands, type State, windMainspring } from './state';
 
-/** その記録ができた理由。wind の teeth は、実際に巻けた歯の数。hands の clock は、合わせた時刻（0 時からの秒数）。 */
+/**
+ * その記録ができた理由。wind の teeth は、実際に巻けた歯の数。hands の clock は、合わせた時刻（0 時からの秒数）。
+ * stop は、前の記録から place までの、途中で終わるビート（5.16）。
+ */
 export type Cause =
   | { readonly type: 'initial' }
   | { readonly type: 'beat' }
   | { readonly type: 'wind'; readonly teeth: number }
-  | { readonly type: 'hands'; readonly clock: number };
+  | { readonly type: 'hands'; readonly clock: number }
+  | ButtonCause;
 
 /** 履歴の 1 件。中の値まで凍結してあるので、外へそのまま渡せる。 */
 export interface HistoryRecord {
@@ -40,6 +45,8 @@ export interface Session {
    * clock は、合わせた時刻（0 時からの秒数）。ビートの途中で合わせたときに渡す。省くと、いまのビートの初めの時刻
    */
   setHands(milliseconds: number, clock?: number): void;
+  /** ストップウォッチのボタンを押す。seconds は、いまの記録から始まるビートの中の時刻。過去位置なら、後の記録を捨てる（SWT-05） */
+  press(seconds: number): void;
   /** 始まりの状態だけの履歴に戻す */
   reset(): void;
 }
@@ -60,7 +67,7 @@ export function createSession(movement: Movement, options: SessionOptions = {}):
   const limit = options.limit ?? DEFAULT_HISTORY_LIMIT;
   if (!Number.isSafeInteger(limit) || limit < 1) throw new RangeError('履歴の上限は、1 以上の整数にしてください');
 
-  const first: HistoryRecord = Object.freeze({ position: 0, cause: INITIAL, state: Object.freeze({ ...(options.start ?? initialState(movement)) }) });
+  const first: HistoryRecord = Object.freeze({ position: 0, cause: INITIAL, state: frozenState(options.start ?? initialState(movement)) });
   // slots の head 番目からが、残っている記録。古い記録を 1 件捨てるたびに配列を詰めると遅いので、まとめて詰める
   let slots: (HistoryRecord | undefined)[] = [first];
   let head = 0;
@@ -125,6 +132,10 @@ export function createSession(movement: Movement, options: SessionOptions = {}):
     setHands(milliseconds, clock) {
       const state = setHands(record(position).state, milliseconds);
       append(Object.freeze({ type: 'hands', clock: clock ?? clockTime(movement, state) }), state);
+    },
+    press(seconds) {
+      const { state, cause } = pressButton(movement, record(position).state, seconds);
+      append(cause, state);
     },
     reset() {
       slots = [first];

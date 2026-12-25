@@ -1,9 +1,10 @@
 import type { Movement } from '../../engine';
 import type { Box, Disc, Tag } from './callouts';
 import type { Dimensions } from './dimensions';
-import { BALANCE_RADIUS, balanceCenter, bodyCenter, escapementScale, extentOf, forkCenter, LABEL_SIZE, type Point, SCALE, widthOf } from './geometry';
+import { controlShape } from './control';
+import { BALANCE_RADIUS, balanceCenter, bodyCenter, COLUMN_TEETH, escapementScale, extentOf, forkCenter, LABEL_SIZE, type Point, SCALE, topMargin, widthOf } from './geometry';
 import { type Frame, type Lens, project, sweptFrame, THICKNESS } from './orbit';
-import { bodyKey, gearsOf, type PartKey } from './parts';
+import { bodyKey, CONTROL_KEYS, gearsOf, type PartKey } from './parts';
 import { type Floor, reachOf, type Stack } from './stack';
 
 // 斜めから見た図に重ねる、力の道・寸法・名前の指すもの（docs/architecture.md 5.15）。DOM を使わない。
@@ -15,8 +16,6 @@ export interface Size {
   readonly height: number;
 }
 
-/** 図の枠の、文字盤の円に対する余白。正面の図と同じ */
-const MARGIN = 1.05;
 /** 画面での字の大きさ（ピクセル）の下限と上限 */
 const LETTERS = [11, 18] as const;
 /** 図の短いほうの辺がこれより小さければ、名前を出さない（ピクセル）。字が図を隠してしまう */
@@ -25,13 +24,13 @@ export const ROOM_FOR_NAMES = 200;
 /** いまの向きで、図の入る枠 */
 export function frameOf(movement: Movement, stack: Stack, faced: boolean, lens: Lens, gap: number): Frame {
   const [low, high] = reachOf(stack, faced);
-  return sweptFrame(lens, extentOf(movement) * MARGIN, low * gap - THICKNESS, high * gap + THICKNESS);
+  return sweptFrame(lens, extentOf(movement) * topMargin(movement), low * gap - THICKNESS, high * gap + THICKNESS);
 }
 
 /** 見えている範囲と、字の大きさ（どちらも図の長さ）。字は、画面の上で、正面の図とおよそ同じ大きさにする。 */
 export function letteringOf(movement: Movement, frame: Frame, { width, height }: Size): { readonly seen: Frame; readonly letter: number } {
   const scale = Math.min(width / frame.width, height / frame.height);
-  const front = Math.min(width, height) / (2 * extentOf(movement) * MARGIN);
+  const front = Math.min(width, height) / (2 * extentOf(movement) * topMargin(movement));
   const letter = Math.min(LETTERS[1], Math.max(LETTERS[0], LABEL_SIZE * front)) / scale;
   // 図は、置いた場所の真ん中に入る。余ったところにも書ける。端から少し空ける
   const [across, down] = [width / scale - letter * 0.4, height / scale - letter * 0.4];
@@ -157,14 +156,19 @@ export function namedDiscs(
     if (radius > (largest.get(part)?.radius ?? 0)) largest.set(part, disc);
   };
   const scale = escapementScale(escapement);
+  const control = controlShape(movement);
   for (const { key, level, shape } of floors.flatMap(({ slabs }) => slabs)) {
     if (shape.kind === 'gear') add(bodyKey(shape.body), key, bodyCenter(movement, shape.body), ((shape.gear.teeth + 2) * shape.gear.module * SCALE) / 2, level);
     if (shape.kind === 'escape-wheel') add(bodyKey(escapeBody), key, bodyCenter(movement, escapeBody), 100 * scale, level);
     if (shape.kind === 'fork') add('fork', key, forkCenter(movement), 12 * scale, level, 74 * scale);
     if (shape.kind === 'balance') add('balance', key, balanceCenter(movement), (BALANCE_RADIUS + 4) * scale, level);
     if (shape.kind === 'ratchet') add('ratchet', key, bodyCenter(movement, springBody), (winding.ratchet.teeth * winding.ratchet.module * SCALE) / 2, level);
+    if (control === null) continue;
+    if (shape.kind === 'column') add('column', key, control.column.center, control.column.radius + COLUMN_TEETH, level);
+    // ハンマーとレバーは、支点を指す
+    if (shape.kind === 'hammer' || shape.kind === 'lever') add(shape.kind, key, control[shape.kind].pivot, 3.7, level);
   }
-  const named = [...bodies.filter((body) => gearsOf(body).length > 0 || body.index === escapeBody).map(({ index }) => bodyKey(index)), 'fork', 'balance', 'ratchet'] as const;
+  const named = [...bodies.filter((body) => gearsOf(body).length > 0 || body.index === escapeBody).map(({ index }) => bodyKey(index)), 'fork', 'balance', 'ratchet', ...CONTROL_KEYS] as const;
   const tags = named.flatMap((part) => {
     const disc = largest.get(part);
     return disc === undefined ? [] : [{ key: disc.key, text: nameOf(part), part }];

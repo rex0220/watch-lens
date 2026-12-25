@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { inspect, type Movement, poseAt, ratchetAngle, toNumber } from '../src/engine';
+import { type Beat, beatFrom, inspect, type Movement, poseAt, ratchetAngle, toNumber } from '../src/engine';
 import { SAMPLE_IDS, type SampleId, sampleMovement } from '../src/samples';
 import { TEXTS } from '../src/text';
 import { span } from '../src/text/format';
@@ -8,9 +8,9 @@ import { dimensionsOf } from '../src/ui/model/dimensions';
 import { clickLift, clickShape, extentOf, type Point, ratchetPath, SCALE } from '../src/ui/model/geometry';
 import { INITIAL_LAYERS, type Layers, revealing, SPREAD_LAYERS } from '../src/ui/model/look';
 import { fastest, partDetails } from '../src/ui/model/part-details';
-import { bodyKey, bodyOf, type PartKey, partColor, partKeys, partName } from '../src/ui/model/parts';
+import { bodyKey, bodyOf, CONTROL_KEYS, type PartKey, partColor, partKeys, partName, slippingBodies } from '../src/ui/model/parts';
 import { createPlayer } from '../src/ui/model/player';
-import { compiled, sample } from './helpers';
+import { CLOCK_IDS, compiled, sample, startedState } from './helpers';
 
 const { ja, en } = TEXTS;
 const small = sampleMovement('small-second-1');
@@ -24,7 +24,7 @@ const facts = (key: PartKey, text = ja, movement = small, beat = 0) =>
   Object.fromEntries(details(key, text, movement, beat).facts.map(({ label, value }) => [label, value]));
 
 describe('文字盤と針（UI-09）', () => {
-  it.each(SAMPLE_IDS)('%s: 針と小さな秒の目盛りは、針の付いた軸の上にある', (id) => {
+  it.each(CLOCK_IDS)('%s: 針と小さな秒の目盛りは、針の付いた軸の上にある', (id) => {
     const movement = sampleMovement(id);
     const { hands, small: dial, radius } = dialOf(movement);
     expect(hands.map(({ kind }) => kind)).toEqual(['hour', 'minute', 'second']);
@@ -50,7 +50,7 @@ describe('文字盤と針（UI-09）', () => {
     expect(radius).toBe(extentOf(movement));
   });
 
-  it.each(SAMPLE_IDS)('%s: ビートの初めの針の角度は、計測の値と同じ。針だけを進めたぶんも入る', (id) => {
+  it.each(CLOCK_IDS)('%s: ビートの初めの針の角度は、計測の値と同じ。針だけを進めたぶんも入る', (id) => {
     const movement = sampleMovement(id);
     const player = createPlayer(movement);
     player.setAnimated(false);
@@ -182,7 +182,7 @@ describe('部品を選ぶ（UI-08）', () => {
       expect(new Set(colors).size).toBe(movement.path.length);
       // 四番車は、どの見本でも同じ色
       expect(partColor(movement, keyNamed(movement, '四番車'))).toBe('var(--color-fourth)');
-      expect(partColor(movement, keyNamed(movement, '筒車'))).toBe('var(--color-motion)');
+      expect(partColor(movement, keyNamed(movement, movement.control === null ? '筒車' : '分計車'))).toBe('var(--color-motion)');
     }
   });
 
@@ -246,13 +246,13 @@ describe('選んだ部品の値（UI-08）', () => {
   it('テンプのいちばん速いときの速さは、細かく調べた値と同じ', () => {
     for (const id of SAMPLE_IDS) {
       const movement = sampleMovement(id);
-      const beat = createPlayer(movement).beat!;
+      const beat = beatFrom(movement, startedState(movement)) as Beat;
       let most = 0;
       for (let i = 0; i <= 20_000; i += 1) most = Math.max(most, Math.abs(poseAt(movement, beat, (beat.seconds * i) / 20_000).balanceVelocity));
       expect(fastest(movement, beat) / most).toBeGreaterThan(1 - 5e-5);
       expect(fastest(movement, beat)).toBeLessThanOrEqual(most * (1 + 1e-9));
-      // 止まるところから止まるところまで振れるので、平均の速さより速い
-      expect(most).toBeGreaterThan((2 * 284) / beat.seconds);
+      // 止まるところから止まるところまで振れるので、平均の速さより速い。ストップウォッチの初めは、はじかれて 182° まで
+      expect(most).toBeGreaterThan((movement.control === null ? 2 * 284 : 150 + 182) / beat.seconds);
     }
   });
 
@@ -273,6 +273,8 @@ describe('選んだ部品の値（UI-08）', () => {
   it.each(SAMPLE_IDS)('%s: 歯車の値と図の寸法は、機構の値から計算したものと同じ', (id: SampleId) => {
     const movement = sampleMovement(id);
     const all = { ...INITIAL_LAYERS, motion: true };
+    /** 歯車の付いていない部品。ストップウォッチの針の軸には、歯車が無い */
+    const plain = new Set<PartKey>(['click', 'fork', 'balance', ...CONTROL_KEYS, ...slippingBodies(movement).map(bodyKey)]);
     let pairs = 0;
     for (const key of partKeys(movement)) {
       const { gears } = details(key, ja, movement);
@@ -284,17 +286,21 @@ describe('選んだ部品の値（UI-08）', () => {
         expect(Math.hypot(to[0] - from[0], to[1] - from[1]) / SCALE).toBeCloseTo(Number.parseFloat(text), 1);
         pairs += 1;
       }
-      if (body === null) continue;
+      if (body === null || plain.has(key)) continue;
       const largest = Math.max(...body.parts.map((part) => (part.type === 'gear' ? part.teeth * part.module : part.type === 'escapement_wheel' ? part.diameter : 0)));
       expect(diameter!.radius).toBeCloseTo((largest * SCALE) / 2, 10);
     }
     expect(pairs).toBe(2 * movement.meshes.length);
     expect(dimensionsOf(movement, 'ratchet', all).diameter!.text).toBe('⌀ 3.84 mm');
-    for (const key of ['click', 'fork', 'balance'] as const) expect(dimensionsOf(movement, key, all)).toEqual({ diameter: null, distances: [] });
+    for (const key of partKeys(movement).filter((each) => plain.has(each))) {
+      // コラムホイールは、直径だけを書く
+      const diameter = key === 'column' ? expect.objectContaining({ radius: 12, text: '⌀ 2.4 mm' }) : null;
+      expect([key, dimensionsOf(movement, key, all)]).toEqual([key, { diameter, distances: [] }]);
+    }
     // 図に出していない部品の寸法は書かない
     const none = { diameter: null, distances: [] };
     const center = keyNamed(movement, '二番車');
-    expect(dimensionsOf(movement, center, INITIAL_LAYERS).distances).toHaveLength(dimensionsOf(movement, center, all).distances.length - 1);
+    if (movement.control === null) expect(dimensionsOf(movement, center, INITIAL_LAYERS).distances).toHaveLength(dimensionsOf(movement, center, all).distances.length - 1);
     expect(dimensionsOf(movement, center, { ...INITIAL_LAYERS, main: false })).toEqual(none);
     expect(dimensionsOf(movement, 'ratchet', { ...all, winding: false })).toEqual(none);
     const escape = keyNamed(movement, 'ガンギ車');

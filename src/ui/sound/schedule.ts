@@ -1,4 +1,4 @@
-import { type Beat, beatFrom, type Movement, type Phase } from '../../engine';
+import type { Beat, Phase } from '../../engine';
 
 // チクタクの音を鳴らす時刻（docs/architecture.md 5.8、AD-20）。DOM も時計も使わない。時刻は、渡された音の時計の秒。
 
@@ -15,11 +15,9 @@ export interface Strike {
 }
 
 export interface Moment {
-  readonly movement: Movement;
-  /** いまの記録のビート数と、そこから始まるビート */
-  readonly count: number;
-  readonly beat: Beat;
-  /** ビートの初めからの秒数 */
+  /** いまのビートから先に続くビートと、その中の終わりの時刻（`player.coming()`）。止まるところで終わる */
+  readonly coming: Iterable<{ readonly beat: Beat; readonly until: number }>;
+  /** いまのビートの初めからの秒数 */
   readonly seconds: number;
   readonly speed: number;
   /** 音の時計の、いまの時刻 */
@@ -51,28 +49,28 @@ export function createSchedule(): Schedule {
     reset() {
       booked = null;
     },
-    next({ movement, count, beat: current, seconds, speed, now, delay }) {
+    next({ coming, seconds, speed, now, delay }) {
       const strikes: Strike[] = [];
       let offset = -seconds / speed - delay; // そのビートの初めの音を、鳴らし始めるまでの秒数
-      let beat = current;
-      for (let at = count; offset < HORIZON; at += 1) {
-        if (booked === null || at > booked) {
+      for (const { beat, until } of coming) {
+        const { beat: count, stopwatch } = beat.start;
+        const skipped = stopwatch?.from?.stage ?? -1; // 途中から始まるビートでは、この段階までの初めの音は、もう過ぎている
+        if (booked === null || count > booked) {
           // 描画の時刻は数ミリ秒ゆれる。前のビートからの続きを基準にし、ずれは少しずつ直す
           const expected = now + offset;
           const follows = booked !== null && Math.abs(expected - upcoming) <= JUMP;
           const from = follows ? upcoming + (expected - upcoming) * CORRECTION : expected;
-          for (const { phase, from: inside } of beat.segments) {
+          for (const [stage, { phase, from: inside }] of beat.segments.entries()) {
             const kind = STRIKES.find((each) => each === phase);
             const when = from + inside / speed;
-            if (kind !== undefined && when >= now) strikes.push({ beat: at, kind, at: when }); // 過ぎた音は鳴らさない
+            // 過ぎた音と、記録にある「ストップ」より後の音は、鳴らさない
+            if (kind !== undefined && when >= now && stage > skipped && inside < until) strikes.push({ beat: count, kind, at: when });
           }
-          upcoming = from + beat.seconds / speed;
-          booked = at;
+          upcoming = from + until / speed;
+          booked = count;
         }
-        offset += beat.seconds / speed;
-        const following = beatFrom(movement, beat.next);
-        if (typeof following === 'string') break; // 止まる
-        beat = following;
+        offset += until / speed;
+        if (offset >= HORIZON) break;
       }
       return strikes;
     },

@@ -1,7 +1,7 @@
 import type { Movement } from '../../engine';
 import type { Text } from '../../text';
 import { type Turn, useShown } from '../hooks/use-orbit';
-import { type Layer, LAYERS, type Layers, type LayerSets, layerSide, type View, VIEWS } from '../model/look';
+import { type Layer, layersIn, type Layers, type LayerSets, layerSide, type View, VIEWS } from '../model/look';
 import { Choices } from './Button';
 import { FigureNote, OrbitControls, StanceChoice } from './OrbitControls';
 import { Panel } from './Panel';
@@ -31,7 +31,7 @@ interface LayerChoicesProps {
 }
 
 /** 図に出す層を選ぶ欄。文字盤だけのときは、選べない。 */
-export function LayerChoices({ look: { view, layers: sets, onLayers, turn }, text: { watch: t } }: LayerChoicesProps) {
+export function LayerChoices({ movement, look: { view, layers: sets, onLayers, turn }, text: { watch: t } }: LayerChoicesProps & { readonly movement: Movement }) {
   const layers = sets[layerSide(useShown(turn, ({ stance }) => stance))];
   const toggle = (key: Layer) => (
     <label key={key} className="flex items-center gap-1.5 text-sm text-muted">
@@ -47,7 +47,7 @@ export function LayerChoices({ look: { view, layers: sets, onLayers, turn }, tex
   );
   return (
     <div role="group" aria-label={t.layersLabel} className={`mb-2 flex flex-wrap gap-x-3 gap-y-1 ${view === 'dial' ? 'opacity-50' : ''}`}>
-      {LAYERS.map(toggle)}
+      {layersIn(movement).map(toggle)}
     </div>
   );
 }
@@ -71,13 +71,13 @@ export function WatchPanel({ movement, look, powered, text, ...selecting }: Watc
         </div>
       }
     >
-      <LayerChoices look={look} text={text} />
+      <LayerChoices movement={movement} look={look} text={text} />
       {flat ? null : <OrbitControls turn={turn} text={text} />}
       {/* 正方形の枠に入れ、向きを変えても、欄の高さが動かないようにする */}
       <div className="mx-auto aspect-square w-full max-w-2xl">
         <WatchView movement={movement} view={view} layers={layers} turn={turn} powered={powered} upright text={text} className="block size-full" {...selecting} />
       </div>
-      <FigureNote turn={turn} flat={flat} text={text} className="mt-2" />
+      <FigureNote movement={movement} turn={turn} flat={flat} text={text} className="mt-2" />
     </Panel>
   );
 }

@@ -10,6 +10,7 @@ import { EscapementFigure } from './EscapementFigure';
 import { FigurePair } from './FigurePair';
 import { FigureNote, OrbitControls, StanceChoice } from './OrbitControls';
 import { SpeedSelect } from './SpeedSelect';
+import { StopwatchButton } from './StopwatchButton';
 import { WatchFigure } from './WatchFigure';
 import { WatchView } from './WatchView';
 
@@ -47,10 +48,14 @@ export function EnjoyScreen({ player, act, sync, watch, view, onView, turn, text
   const flat = view !== 'skeleton' && view !== 'train';
   const solid = !flat && stance !== 'front';
   const { controls: t, enjoy } = text;
-  const { movement, motion, behind, stopped } = player;
+  const { movement, motion, behind, stopped, action } = player;
   const busy = motion === 'run' || motion === 'live' || motion === 'skip';
-  const notice = behind ? t.catching : player.windRefused ? t.windRefused : stopped === null ? '' : text.scene.stopped[stopped];
-  // 止まっていた時計は、巻いたら、合わせ直して動かす（5.4）
+  const timing = action !== null;
+  // レバーが押さえて止まっているのは、ふだんのことなので、知らせない
+  const notice = behind ? t.catching : player.windRefused ? t.windRefused : stopped === null || stopped === 'held' ? '' : text.scene.stopped[stopped];
+  /** 計っている間の Pause は、テンプを止めない。「ストップ」との違いを書く（SWT-06） */
+  const paused = action === 'stop' && stopped === null && !busy && notice === '';
+  // 止まっていた時計は、巻いたら、合わせ直して動かす（5.4）。ストップウォッチは、計っていれば、巻いたときからまた計る（5.16）
   const wind = (): void => {
     let revived = false;
     act((p) => {
@@ -59,7 +64,7 @@ export function EnjoyScreen({ player, act, sync, watch, view, onView, turn, text
       p.wind();
       revived = still && p.stopped === null;
     });
-    if (revived) sync();
+    if (revived && !timing) sync();
   };
   // ブラウザーが断ったら、そのままの大きさで続ける
   const switchFullscreen = (): void => {
@@ -69,15 +74,18 @@ export function EnjoyScreen({ player, act, sync, watch, view, onView, turn, text
   return (
     <>
       <section aria-label={t.title} className="flex flex-wrap items-center gap-2 border border-t-0 border-line bg-panel px-4 py-2">
-        <Button primary disabled={busy || (stopped !== null && player.record.position === player.latest)} onClick={() => act((p) => p.run())}>
+        <StopwatchButton player={player} act={act} text={text} />
+        <Button tone="run" disabled={busy || (stopped !== null && player.record.position === player.latest)} onClick={() => act((p) => p.run())}>
           {t.run}
         </Button>
-        <Button disabled={!busy} onClick={() => act((p) => p.pause())}>
+        <Button disabled={!busy} {...(timing ? { note: t.timing.pause } : {})} onClick={() => act((p) => p.pause())}>
           {t.pause}
         </Button>
-        <Button disabled={behind} note={t.syncNote} onClick={sync}>
-          {t.sync}
-        </Button>
+        {timing ? null : (
+          <Button disabled={behind} note={t.syncNote} onClick={sync}>
+            {t.sync}
+          </Button>
+        )}
         <Button disabled={behind} onClick={wind}>
           {t.wind}
         </Button>
@@ -117,12 +125,13 @@ export function EnjoyScreen({ player, act, sync, watch, view, onView, turn, text
         <span role="status" className="text-sm text-changed">
           {notice}
         </span>
+        {paused ? <span className="text-xs text-muted">{t.timing.paused}</span> : null}
         {sound.on ? <span className="text-xs text-muted">{enjoy.soundNote}</span> : null}
       </section>
       {solid && turning ? (
         <section className="border border-t-0 border-line bg-panel px-4 py-2">
           <OrbitControls turn={turn} text={text} />
-          <FigureNote turn={turn} flat={false} text={text} className="" />
+          <FigureNote movement={movement} turn={turn} flat={false} text={text} className="" />
         </section>
       ) : null}
       {/* つまみを開いて高さが足りなくなったら、図をつぶさずに、ページを送る */}

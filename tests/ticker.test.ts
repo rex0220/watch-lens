@@ -542,6 +542,58 @@ describe('音の予約と取り消し（UI-11・AD-20）', () => {
     expect([box.log.resumed, box.log.booked.length > known]).toEqual([1, true]);
   });
 
+  it('ストップウォッチ: 「ストップ」で、まだ鳴っていない音を取り消す。同じビートから始め直しても、残りの音が鳴る（SWT-07）', () => {
+    const box = start(0);
+    const player = createPlayer(sampleMovement('stopwatch-1'));
+    player.setSpeed(1);
+    const press = (): void => {
+      player.press(player.action!);
+      box.ticker.follow(player, true);
+    };
+    press();
+    play(player, box, 0.03);
+    expect(later(box).length).toBeGreaterThan(0);
+    const { beat } = player.record.state;
+    press();
+    expect([player.stopped, later(box).length]).toEqual(['held', 0]);
+    // 止めている間は、何も鳴らない
+    const before = box.log.booked.length;
+    play(player, box, 0.5);
+    expect(box.log.booked).toHaveLength(before);
+    press();
+    press();
+    expect(player.record.state.beat).toBe(beat);
+    play(player, box, 0.4);
+    // 解放の前で止めたので、そのビートの 3 つの音と、次のビートの音が鳴る
+    const heard = box.log.booked.filter(({ at, stopped }) => !stopped && at <= box.log.now).map(({ voice }) => voice);
+    expect(heard.slice(0, 4)).toEqual(['0/unlock', '0/impulse', '0/hold', '1/unlock']);
+  });
+
+  it('ストップウォッチ: 遅れの大きい出力先で先に鳴らし始めた音があり、止めている間に出力先を替えても、始め直した後の音が抜けない（SWT-07）', () => {
+    const box = start(0.5);
+    const player = createPlayer(sampleMovement('stopwatch-1'));
+    player.setSpeed(1);
+    const press = (): void => {
+      player.press(player.action!);
+      box.ticker.follow(player, true);
+    };
+    press();
+    play(player, box, 1.03);
+    press();
+    press();
+    // イヤホンを外して、遅れの無いスピーカーにした
+    box.log.delay = 0;
+    play(player, box, 0.5);
+    const { beat } = player.record.state;
+    const from = box.log.booked.length;
+    press();
+    play(player, box, 1);
+    // 止めたビートの残りから、続けて鳴る
+    const voices = box.log.booked.slice(from).filter(({ stopped }) => !stopped).map(({ voice }) => voice);
+    const every = Array.from({ length: 5 }, (_, i) => STRIKES.map((kind) => `${(beat + i) % 2}/${kind}`)).flat();
+    expect(voices.slice(0, 12)).toEqual(every.slice(0, 12));
+  });
+
   it('閉じると、音の部品も閉じる。次に押したときは作り直す', () => {
     const box = start(0);
     const player = running();

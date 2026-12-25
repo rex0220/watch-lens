@@ -14,6 +14,11 @@ const NAMES: Readonly<Record<string, string>> = {
   中三針: 'Center seconds',
   ロービート: 'Low beat',
   '8 日巻き': '8-day',
+  ストップウォッチ: 'Stopwatch',
+  分計の中間車: 'Intermediate wheel',
+  分計車: 'Minute counter wheel',
+  秒針の軸: 'Seconds hand arbor',
+  分針の軸: 'Minute hand arbor',
 };
 
 export const en: Text = {
@@ -44,7 +49,7 @@ export const en: Text = {
     speed: 'Speed',
     speeds: { 1: 'Real speed', 0.1: '1/10 speed', 0.02: '1/50 speed' },
     skip: 'Advance',
-    skips: { 60: '1 min', 3600: '1 h', 21_600: '6 h', 86_400: '1 day' },
+    skips: { 10: '10 s', 60: '1 min', 600: '10 min', 3600: '1 h', 21_600: '6 h', 86_400: '1 day' },
     wind: 'Wind 1 turn',
     sync: 'Real time',
     syncNote: 'Sets the hands to the current time and runs at real speed.',
@@ -57,6 +62,11 @@ export const en: Text = {
     past: 'Viewing the past',
     within: 'Within the beat',
     withinText: (at, whole) => `${at} / ${whole} ms`,
+    timing: {
+      pause: 'Stops only the time on the screen, not the balance. “Stop” ends the measurement.',
+      reset: 'Returns the sample to its initial state. “Back to 0” returns the hands to 0.',
+      paused: 'Pause has stopped only the time on the screen. The lever is not holding the balance. Press “Stop” to end the measurement.',
+    },
     more: 'More controls',
   },
   stage: {
@@ -69,8 +79,8 @@ export const en: Text = {
   },
   pallets: { entry: 'entry pallet', exit: 'exit pallet' },
   scene: {
-    rest: (holding, from, ms) =>
-      `The balance is swinging back from ${from}°. The ${holding} holds the escape wheel, so the gear train and the hands stand still. The force of the mainspring has come as far as the escape wheel and is waiting there. This stage lasts ${ms} ms and ends when the impulse jewel meets the pallet fork.`,
+    rest: (holding, from, ms, kicked) =>
+      `${kicked ? `Flicked by the lever, the balance swings back from ${from}°` : `The balance is swinging back from ${from}°`}. The ${holding} holds the escape wheel, so the gear train and the hands stand still. The force of the mainspring has come as far as the escape wheel and is waiting there. This stage lasts ${ms} ms and ends when the impulse jewel meets the pallet fork.`,
     unlock: (holding, work, ms) =>
       `The impulse jewel pushes the pallet fork and pulls the ${holding} off the tooth of the escape wheel. The balance spends ${work} on this. This stage lasts ${ms} ms and ends when the tooth starts to push the sloped face of the pallet.`,
     impulse: (holding, work, ms) =>
@@ -79,16 +89,19 @@ export const en: Text = {
       `The tooth has left the ${holding}, and the gear train turns the escape wheel. Nothing pushes the balance during this time. This stage lasts ${ms} ms and ends when another tooth lands on the ${catching}.`,
     hold: (catching, to, ms) => `The ${catching} has caught the next tooth and the gear train has stopped. The balance swings on. This stage lasts ${ms} ms and ends when the balance reaches ${to}° and turns back.`,
     stopped: {
+      held: 'The stop lever is pressing on the rim of the balance, so the movement is still.',
       'mainspring-empty': 'The mainspring has run down and the watch has stopped. “Wind 1 turn” starts it again.',
       'unlock-not-reached': 'Stopped: the swing of the balance is too small for the impulse jewel to reach the pallet fork.',
       'unlock-blocked': 'Stopped: the balance is too weak to pull the pallet off the tooth.',
       'impulse-incomplete': 'Stopped: the escape wheel pushes too weakly, and the balance turns back in the middle of the impulse.',
       'out-of-model': 'Stopped: this model cannot calculate the motion that would follow (for example, the impulse jewel hitting the outside of the pallet fork).',
     },
+    next: { start: '“Start” lifts the lever, which flicks the balance into motion.', zero: '“Back to 0” lets the hammer push both hands back to 0.' },
     stoppedNote: 'A real balance keeps swinging for a while after this. That motion is not calculated, so the balance is shown where it last turned back.',
   },
   happening: {
     beat: (gained, unlock, friction, change) => `One beat is complete. The balance received ${gained} from the impulse, spent ${unlock} on unlocking and lost ${friction} to friction (net ${change}).`,
+    kicked: (energy) => `At the start of this beat the lever gave the balance ${energy}.`,
     secondHand: (degrees) => `The seconds hand moved ${degrees}°.`,
     skip: (beats, reserve, amplitude) =>
       `Advanced ${beats} beats. The mainspring went from ${reserve[0]} to ${reserve[1]} turns, and the amplitude from ${amplitude[0]}° to ${amplitude[1]}°.`,
@@ -98,6 +111,19 @@ export const en: Text = {
       `The ratchet wheel turned by ${teeth} ${teeth === 1 ? 'tooth' : 'teeth'} (${turns} ${turns === '1' ? 'turn' : 'turns'}) and wound the mainspring from ${reserve[0]} to ${reserve[1]} turns. Its torque went from ${torque[0]} to ${torque[1]}. No time passed. The click rests in the teeth of the ratchet wheel and keeps the mainspring from unwinding backwards.`,
     hands: (time) =>
       `The hands were set to ${time}. Only the hands moved, not the gears. (In a real watch the cannon pinion slips and the motion work turns with the hands, and the seconds hand cannot be set.)`,
+    start: (angle, energy, first) =>
+      `As the lever moved away, it flicked the balance, which had been held at ${angle}°. The balance received ${energy}, and its first amplitude is ${first}° (the strength of the flick is a placeholder).`,
+    softened: 'The flick was made weaker, because at full strength the balance would swing too far.',
+    settling: 'Until the amplitude settles, the hands run slightly fast or slow.',
+    startEmpty: 'The lever moved away, but the mainspring has run down, so the balance does not start.',
+    stop: (stage, angle, moving, kept) =>
+      `The lever pressed on the rim of the balance at ${angle}°, during this stage: ${stage.toLowerCase()}. It took away ${moving} of motion, and ${kept} remains in the hairspring.`,
+    stopTurned: (angle, kept) => `The lever pressed on the rim of the balance at ${angle}°, where it was turning back. ${kept} remains in the hairspring.`,
+    measured: (time) => `The measured time (read from the hands) is ${time}.`,
+    betweenMarks: 'It was stopped in the middle of the impulse, so the seconds hand stands between two marks.',
+    zero: (second, minute) =>
+      `The hammer pushed the two heart cams and turned the seconds hand ${second} and the minute hand ${minute}, back to 0. The hands are held only by friction, so the gear train and the balance did not move. No time passed.`,
+    turned: (degrees, clockwise) => `${degrees}°${clockwise === null ? '' : clockwise ? ' clockwise' : ' counterclockwise'}`,
     open: (name, beat) => `Opened from a shared URL: ${name}, at beat ${beat}.`,
   },
   watch: {
@@ -110,7 +136,7 @@ export const en: Text = {
       dial: 'Drawing of the dial and hands',
     },
     layersLabel: 'What to show',
-    layers: { main: 'Going train', escapement: 'Escapement', motion: 'Motion work', winding: 'Winding', force: 'Path of force', names: 'Names', sizes: 'Sizes' },
+    layers: { main: 'Going train', escapement: 'Escapement', motion: 'Motion work', control: 'Button mechanism', winding: 'Winding', force: 'Path of force', names: 'Names', sizes: 'Sizes' },
     side: 'Seen from the dial side. Through a case back, the gear train looks mirrored.',
     stance: 'Angle of view',
     stances: { front: 'Front', solid: '3D', spread: 'Exploded' },
@@ -130,6 +156,7 @@ export const en: Text = {
       hint: 'You can also drag the drawing.',
       sides: { front: 'Seen from the dial side.', back: 'Seen from the case back side.' },
       model: 'The heights and thicknesses are schematic: the layers follow the order in which the gears mesh, not real dimensions. In most real watches the ratchet wheel sits on the case back side.',
+      control: 'In most real stopwatches the button mechanism is on the case back side as well.',
     },
   },
   fit: {
@@ -141,6 +168,17 @@ export const en: Text = {
     valueNames: { part: 'Part', force: 'Path of force', energy: 'Energy', meters: 'Measurements' },
   },
   winding: { ratchet: 'Ratchet wheel', click: 'Click' },
+  button: {
+    column: 'Column wheel',
+    hammer: 'Hammer',
+    lever: 'Stop lever',
+    actions: { start: 'Start', stop: 'Stop', zero: 'Back to 0' },
+    notes: {
+      start: 'Lifts the lever, which flicks the balance, and starts the measurement. The time on the screen starts as well.',
+      stop: 'Presses the lever on the balance and ends the measurement. Pause stops only the time on the screen, not the balance.',
+      zero: 'Returns both hands to 0 with the hammer. Reset is a different action: it returns the sample to its initial state.',
+    },
+  },
   escapement: {
     title: 'Escapement and balance',
     label: 'Close-up of the escapement: escape wheel, pallet fork, balance and hairspring',
@@ -166,16 +204,24 @@ export const en: Text = {
     reserveText: (left, full) => `${left} / ${full} turns`,
     beats: 'Beats',
     beatsNote: (perHour) => `${perHour} beats per hour`,
+    measured: 'Measured time',
+    measuredNote: 'read from the hands',
+    ran: 'Time the balance ran',
+    ranNote: 'since the hands were at 0',
+    difference: 'Difference',
+    differenceText: (value) => `${value} s`,
+    differenceNote: (ticking, rate) => `${ticking} s from the steps of the hand, ${rate} s from the rate of the balance`,
     none: '—',
   },
   energy: {
     title: 'Energy of the balance (this beat)',
+    kick: 'Received from the flick',
     impulse: 'Received from the impulse',
     unlock: 'Spent on unlocking',
     friction: 'Lost to friction',
     change: 'Change in the energy of the balance',
-    residual: (ratio) =>
-      `The figures are rounded, so the last digit may not add up. Before rounding, the difference is ${ratio} times the work of the impulse (calculation error). The friction is not obtained by subtraction; it is calculated separately from the motion.`,
+    residual: (ratio, kicked) =>
+      `The figures are rounded, so the last digit may not add up. ${ratio === null ? '' : `Before rounding, the difference is ${ratio} times ${kicked ? 'the sum of the flick and the work of the impulse' : 'the work of the impulse'} (calculation error). `}The friction is not obtained by subtraction; it is calculated separately from the motion.`,
     stopped: 'The watch has stopped, so no energy goes in or out.',
   },
   part: {
@@ -213,17 +259,33 @@ export const en: Text = {
       inertia: 'Moment of inertia',
       quality: 'Q factor',
       stiffness: 'Hairspring stiffness',
+      columns: 'Columns',
+      pushes: 'Times pressed',
+      step: 'Turn per press',
+      now: 'Now',
+      kick: 'Strength of the flick',
+      carrier: 'Held by friction on',
     },
     turn: (time, direction) => `${time} (${direction})`,
     reserve: (turns, time) => `${turns} turns (${time})`,
     wheel: (teeth, diameter) => `${teeth} teeth, ${diameter} across the tips`,
     frequency: (perHour, hertz) => `${perHour} beats per hour (${hertz} Hz)`,
+    columnCount: (count) => `${count}`,
+    pushCount: (count) => count,
+    hammer: { pressing: 'pressing on both heart cams', lifted: 'clear of the heart cams' },
+    lever: { pressing: 'pressing on the rim of the balance', lifted: 'clear of the balance' },
+    kick: (degrees) => `enough to swing ${degrees}° without friction (placeholder)`,
     notes: {
       ratchet: 'It sits on the barrel arbor and turns only when the watch is wound. The torque is that of the mainspring trying to unwind the arbor.',
       click: 'It rests in the teeth of the ratchet wheel and keeps the mainspring from unwinding backwards. The model does not include its pivot or the direction of contact, so the force on the click is not calculated.',
       fork: 'The efficiency is the share of the work done by the escape wheel in the impulse that reaches the balance. This model gathers all the losses on the way into it.',
       balance: 'The hairspring stiffness follows from the moment of inertia and the beat rate. The higher the Q factor, the more slowly the swing dies away.',
       outside: 'The motion work has no torque because the weight and friction of the hands are ignored.',
+      counter: 'The minute counter has no torque because the weight and friction of the hands are ignored.',
+      column: 'Each press of the button turns it by one tooth. A nose is lifted when it rides on a column and drops when it comes between two columns. This position alone decides the next action.',
+      hammer: 'Its two flat faces push both heart cams at once. Whichever way a heart cam is facing, it turns until its notch faces the hammer.',
+      lever: 'It presses on the rim of the balance to stop it, and flicks the balance as it moves away. Without the flick, the balance could not start from some positions. The strength of the flick is a placeholder, not a value from a real stopwatch.',
+      heart: 'This arbor carries a hand and its heart cam. It is held on a gear train arbor by friction: the two normally turn together, and when the hammer pushes, only this arbor turns. The model does not calculate the friction.',
     },
   },
   parts: {
@@ -232,10 +294,11 @@ export const en: Text = {
     columns: { name: 'Part', state: 'Now', torque: 'Torque', angle: 'Angle', speed: 'Speed' },
     states: { turning: 'moving', pushing: 'pushing, waiting', still: 'still' },
     outside: (from) => `Motion work (branches off the ${from.toLowerCase()} and carries the hands)`,
+    counter: (from) => `Minute counter and hands (branches off the ${from.toLowerCase()} and carries the two hands)`,
     perMinute: (value) => `${value} rev/min`,
     perSecond: (value) => `${value} °/s`,
     speedNote:
-      'Gears: angles and speeds are positive clockwise, and speeds are averages at the nominal beat rate. Pallet fork and balance: positive in the direction the escape wheel turns, and speeds are the values at this instant. This model does not calculate the torque on the pallet fork. The motion work has no torque because the weight and friction of the hands are ignored.',
+      'Gears: angles and speeds are positive clockwise, and speeds are averages at the nominal beat rate. Pallet fork and balance: positive in the direction the escape wheel turns, and speeds are the values at this instant. This model does not calculate the torque on the pallet fork.',
   },
   enjoy: {
     label: 'The watch',

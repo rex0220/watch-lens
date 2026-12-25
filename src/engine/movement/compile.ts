@@ -3,18 +3,24 @@ import { absolute, equals, multiply, negate, type Ratio, ratio, ZERO } from '../
 import type {
   Balance,
   Click,
+  ColumnWheel,
   Diagnostic,
   DiagnosticCode,
   EscapementLink,
   EscapeWheel,
   Fixed,
   Gear,
+  Hammer,
   HandKind,
+  HeartCam,
   Mainspring,
   Mesh,
   MovementDefinition,
   PalletFork,
   Part,
+  Slip,
+  StopLever,
+  StopwatchLink,
   WindingLink,
 } from './types';
 
@@ -33,8 +39,10 @@ export interface Body {
   readonly rate: Ratio;
   /** 香箱のトルクを 1 としたときの、この軸のトルク。力の道の外では null */
   readonly torqueRatio: number | null;
-  /** 分針の軸（無ければガンギ車の軸）を原点とした位置。力の届かない軸は null */
+  /** 分針の軸（ストップウォッチでは秒針の軸、無ければガンギ車の軸）を原点とした位置。力の届かない軸は null */
   readonly position: Position | null;
+  /** 摩擦ではまっている、元の軸の番号。0 に戻すときだけ、元の軸と別に回る（5.16）。はまっていなければ null */
+  readonly slipsOn: number | null;
 }
 
 export interface MeshLink {
@@ -81,6 +89,23 @@ export interface Winding {
   readonly teethPerBeat: Ratio;
 }
 
+/** ハートカムの付いた針 */
+export interface HeartAxis {
+  readonly kind: 'second' | 'minute';
+  readonly heart: HeartCam;
+  /** 針とハートカムの軸の番号 */
+  readonly body: number;
+}
+
+/** ストップウォッチの、ボタンのしくみ（docs/architecture.md 5.16）。 */
+export interface Control {
+  readonly columnWheel: ColumnWheel;
+  readonly hammer: Hammer;
+  readonly lever: StopLever;
+  /** 秒針、分針の順 */
+  readonly hearts: readonly [HeartAxis, HeartAxis];
+}
+
 /** 計算の済んだ機構。中の値まで凍結してある。 */
 export interface Movement {
   readonly name: string;
@@ -97,6 +122,8 @@ export interface Movement {
   readonly escapeBody: number;
   /** ゼンマイが 1 ビートにほどける量（回転） */
   readonly unwindPerBeat: Ratio;
+  /** ストップウォッチでなければ null */
+  readonly control: Control | null;
 }
 
 export type CompileResult =
@@ -116,6 +143,9 @@ function deepFreeze<T>(value: T): T {
 
 /** 中心距離（MOV-06）。 */
 export const centerDistance = (a: Gear, b: Gear): number => (a.module * (a.teeth + b.teeth)) / 2;
+
+/** 回り続ける軸ではない部品 */
+const OUTSIDE: ReadonlySet<Part['type']> = new Set(['pallet_fork', 'balance', 'click', 'column_wheel', 'hammer', 'stop_lever']);
 
 // 環境の言語で順が変わらないように、localeCompare は使わない
 const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -154,8 +184,8 @@ export function compileMovement(definition: MovementDefinition): CompileResult {
   const windingLink = definition.connections.find((c): c is WindingLink => c.type === 'winding');
   const ratchet = all.find((part): part is Gear => part.type === 'gear' && part.id === windingLink?.parts[1]);
   const click = all.find((part): part is Click => part.type === 'click');
-  // アンクル・テンプ・コハゼは回り続ける軸ではなく、角穴車は輪列とは別に回るので、グラフに入れない
-  const parts = all.filter((part) => part !== ratchet && part.type !== 'pallet_fork' && part.type !== 'balance' && part.type !== 'click');
+  // アンクル・テンプ・コハゼとボタンのしくみは回り続ける軸ではなく、角穴車は輪列とは別に回るので、グラフに入れない
+  const parts = all.filter((part) => part !== ratchet && !OUTSIDE.has(part.type));
   const partById = new Map(parts.map((part) => [part.id, part]));
   const fixed = definition.connections.filter((c): c is Fixed => c.type === 'fixed');
   const meshes = definition.connections
@@ -243,9 +273,19 @@ export function compileMovement(definition: MovementDefinition): CompileResult {
   }
   const springBody = bodyOf.get(spring.id) ?? -1;
   const escapeBody = bodyOf.get(escapeWheel.id) ?? -1;
+  // 摩擦ではまっている軸は、噛み合いを持たない。回転の比と位置は、元の軸と同じにする（5.16）
+  const slipsOn = new Map<number, number>();
+  for (const { parts: ids } of definition.connections.filter((c): c is Slip => c.type === 'slip')) {
+    const [axis, heart] = ids.map((id) => bodyOf.get(id) ?? -1) as [number, number];
+    const others = (bodyParts[heart] ?? []).filter((part) => part.id !== ids[1]);
+    if (axis === heart || bodyParts[axis]?.some((part) => part.type === 'heart_cam')) report('error', 'wrong-slip', ids, 'ハートカムは、ほかの部品と一緒に回る軸に、摩擦ではめてください。');
+    else if (others.length !== 1 || others[0]?.type !== 'hand') report('error', 'wrong-slip', ids, 'ハートカムの軸には、針を 1 本だけ留めてください。');
+    slipsOn.set(heart, axis);
+  }
   const handBody = (kind: HandKind): number | undefined => {
     const hand = parts.find((part) => part.type === 'hand' && part.kind === kind);
-    return hand === undefined ? undefined : bodyOf.get(hand.id);
+    const body = hand === undefined ? undefined : bodyOf.get(hand.id);
+    return body === undefined ? undefined : (slipsOn.get(body) ?? body);
   };
 
   // 2〜4. まとまりごとに回転の比を決め、2 通りに決まるところを探す（MOV-07）
@@ -275,7 +315,7 @@ export function compileMovement(definition: MovementDefinition): CompileResult {
   }
   const apart: number[] = []; // ガンギ車とつながらないまとまりの、始まりの軸
   for (const index of bodyParts.keys()) {
-    if (seen.has(index)) continue;
+    if (seen.has(index) || slipsOn.has(index)) continue;
     apart.push(index);
     const group = solveRates(index, ratio(1));
     for (const body of group) {
@@ -283,6 +323,11 @@ export function compileMovement(definition: MovementDefinition): CompileResult {
       rates.set(body, ZERO);
     }
     if (!group.has(springBody)) report('warning', 'unreached', idsOf(group), '力が届かない部品です。');
+  }
+
+  for (const [heart, axis] of slipsOn) {
+    if (!main.has(axis)) report('error', 'wrong-slip', idsOf([heart]), 'ハートカムのはまる軸に、力が届いていません。');
+    rates.set(heart, rates.get(axis) ?? ZERO);
   }
 
   // 全体の向きは、分針（無ければ秒針、どちらも無ければガンギ車）が時計回りになるように決める
@@ -314,10 +359,15 @@ export function compileMovement(definition: MovementDefinition): CompileResult {
       },
     );
   };
-  const minuteBody = handBody('minute');
-  solvePositions(minuteBody !== undefined && main.has(minuteBody) ? minuteBody : escapeBody);
+  const stopwatch = definition.connections.find((c): c is StopwatchLink => c.type === 'stopwatch');
+  const originBody = handBody(stopwatch === undefined ? 'minute' : 'second');
+  solvePositions(originBody !== undefined && main.has(originBody) ? originBody : escapeBody);
   // 力の届かないまとまりは、矛盾だけを調べる。ほかのまとまりとの位置の関係は決まらない
   for (const start of apart) for (const body of solvePositions(start)) positions.delete(body);
+  for (const [heart, axis] of slipsOn) {
+    const position = positions.get(axis);
+    if (position !== undefined) positions.set(heart, position);
+  }
 
   const finish = (): CompileResult => ({ ok: false, diagnostics });
   if (diagnostics.some((d) => d.severity === 'error')) return finish();
@@ -354,8 +404,19 @@ export function compileMovement(definition: MovementDefinition): CompileResult {
       rate: rates.get(index) ?? ZERO,
       torqueRatio: torqueRatios.get(index) ?? null,
       position: positions.get(index) ?? null,
+      slipsOn: slipsOn.get(index) ?? null,
     }),
   );
+  const heartOf = (kind: 'second' | 'minute'): HeartAxis => {
+    const body = bodies.find((each) => each.parts.some((part) => part.type === 'hand' && part.kind === kind));
+    const heart = body?.parts.find((part): part is HeartCam => part.type === 'heart_cam');
+    if (body === undefined || heart === undefined) throw new Error('針にハートカムがありません（parseMovement と、上の検査が確かめる）');
+    return { kind, heart, body: body.index };
+  };
+  const ofType = <T extends Part['type']>(type: T) => all.find((part): part is Extract<Part, { type: T }> => part.type === type);
+  const [columnWheel, hammer, lever] = [ofType('column_wheel'), ofType('hammer'), ofType('stop_lever')];
+  const control: Control | null =
+    stopwatch === undefined || !columnWheel || !hammer || !lever ? null : { columnWheel, hammer, lever, hearts: [heartOf('second'), heartOf('minute')] };
   const springRate = rates.get(springBody) ?? ZERO;
   const unwindPerBeat = absolute(springRate);
   return {
@@ -381,6 +442,7 @@ export function compileMovement(definition: MovementDefinition): CompileResult {
       escapement: solveEscapement(escapeWheel, fork, balance, link.angle, definition.beatsPerHour),
       escapeBody,
       unwindPerBeat,
+      control,
     }),
   };
 }

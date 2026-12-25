@@ -1,6 +1,6 @@
 import type { Condition, Happening, Scene } from '../explain';
 import { en } from './en';
-import { clock, digits, fixed, orLess, signed, signedWithUnit, withUnit } from './format';
+import { clock, digits, fixed, lap, orLess, signed, signedWithUnit, withUnit } from './format';
 import { ja } from './ja';
 
 // 言語ごとの辞書と、解説の値から文を作る関数（docs/architecture.md 5.7、AD-19）。
@@ -15,14 +15,14 @@ export const languageFor = (preferred: string): Language => (/^ja\b/i.test(prefe
 export const TEXTS: Readonly<Record<Language, Text>> = { ja, en };
 
 /** いまの場面の説明。 */
-export function tellScene(scene: Scene, { scene: t, pallets }: Text): string {
-  if (scene.kind === 'stopped') return t.stopped[scene.reason];
+export function tellScene(scene: Scene, { lang, scene: t, pallets }: Text): string {
+  if (scene.kind === 'stopped') return [t.stopped[scene.reason], ...(scene.next === null ? [] : [t.next[scene.next]])].join(lang === 'ja' ? '' : ' ');
   const { energy } = scene;
   const [holding, catching] = [pallets[scene.holding], pallets[scene.catching]];
   const ms = digits(scene.seconds * 1000);
   switch (scene.phase) {
     case 'rest':
-      return t.rest(holding, fixed(scene.from, 1), ms);
+      return t.rest(holding, fixed(scene.from, 1), ms, scene.kicked);
     case 'unlock':
       return t.unlock(holding, withUnit(energy.unlock, 'J'), ms);
     case 'impulse':
@@ -40,9 +40,9 @@ export function tellHappening(happening: Happening, text: Text): readonly string
   const turns = (value: number): string => orLess(value, 3, text.less);
   switch (happening.kind) {
     case 'beat': {
-      const { impulse, unlock, friction, change } = happening.energy;
+      const { kick, impulse, unlock, friction, change } = happening.energy;
       const energy = t.beat(withUnit(impulse, 'J'), withUnit(unlock, 'J'), withUnit(friction, 'J'), signedWithUnit(change, 'J'));
-      return happening.secondHand === null ? [energy] : [energy, t.secondHand(digits(happening.secondHand))];
+      return [energy, ...(kick === 0 ? [] : [t.kicked(withUnit(kick, 'J'))]), ...(happening.secondHand === null ? [] : [t.secondHand(digits(happening.secondHand))])];
     }
     case 'skip': {
       const { beats, before, after, weakened } = happening;
@@ -60,6 +60,20 @@ export function tellHappening(happening: Happening, text: Text): readonly string
     }
     case 'hands':
       return [t.hands(clock(happening.clock))];
+    case 'start': {
+      const { launch } = happening;
+      if (launch === null) return [t.startEmpty];
+      return [t.start(fixed(launch.angle, 1), withUnit(launch.energy, 'J'), fixed(launch.first, 1)), ...(launch.weakened ? [t.softened] : []), t.settling];
+    }
+    case 'stop': {
+      const { phase, angle, moving, kept, shown } = happening;
+      const stopped = phase === null ? t.stopTurned(fixed(angle, 1), withUnit(kept, 'J')) : t.stop(text.stage.fullNames[phase], fixed(angle, 1), withUnit(moving, 'J'), withUnit(kept, 'J'));
+      return [stopped, t.measured(lap(shown)), ...(phase === 'impulse' ? [t.betweenMarks] : [])];
+    }
+    case 'zero': {
+      const [second, minute] = happening.turns.map((turn) => (turn === 0 ? t.turned('0', null) : t.turned(fixed(Math.abs(turn), 1), turn > 0))) as [string, string];
+      return [t.zero(second, minute)];
+    }
     case 'open':
       return [t.open(text.name(happening.name), happening.beat.toLocaleString('en-US'))];
   }

@@ -4,9 +4,10 @@ import { fixed } from '../../text/format';
 import type { Text } from '../../text';
 import { Button, Segments } from './Button';
 import { SpeedSelect } from './SpeedSelect';
+import { StopwatchButton } from './StopwatchButton';
 
-/** まとめて進める長さ（秒） */
-const SKIPS = [60, 3600, 21_600, 86_400] as const;
+/** まとめて進める長さ（秒）。ストップウォッチでは短くする（SWT-07） */
+const SKIPS = { clock: [60, 3600, 21_600, 86_400], stopwatch: [10, 60, 600, 3600] } as const;
 const SLIDER = 'min-w-0 w-full accent-accent disabled:cursor-not-allowed disabled:opacity-50';
 const OUTPUT = 'font-mono text-sm whitespace-nowrap tabular-nums text-ink';
 
@@ -18,7 +19,8 @@ export function ControlPanel({ player, act, sync, text, compact = false }: Playe
   const [more, setMore] = useState(false);
   const extra = compact && !more ? 'contents max-sm:hidden' : 'contents';
   const t = text.controls;
-  const { motion, behind, record, oldest, latest, beat, seconds, progress } = player;
+  const { motion, behind, record, oldest, latest, beat, seconds, progress, action } = player;
+  const timing = action !== null;
   const busy = motion === 'run' || motion === 'live' || motion === 'skip';
   const past = record.position < latest;
   const canAdvance = past || beat !== null;
@@ -28,10 +30,11 @@ export function ControlPanel({ player, act, sync, text, compact = false }: Playe
   return (
     <section aria-label={t.title} className="rounded-b-lg border border-t-0 border-line bg-panel lg:sticky lg:top-0 lg:z-10">
       <div className="flex flex-wrap items-center gap-2 px-4 py-2">
-        <Button primary disabled={busy || !canAdvance} onClick={() => act((p) => p.run())}>
+        <StopwatchButton player={player} act={act} text={text} />
+        <Button tone="run" disabled={busy || !canAdvance} onClick={() => act((p) => p.run())}>
           {t.run}
         </Button>
-        <Button disabled={!busy} onClick={() => act((p) => p.pause())}>
+        <Button disabled={!busy} {...(timing ? { note: t.timing.pause } : {})} onClick={() => act((p) => p.pause())}>
           {t.pause}
         </Button>
         <Button disabled={behind || (record.position === oldest && seconds === 0)} onClick={() => act((p) => p.stepBack())}>
@@ -46,7 +49,7 @@ export function ControlPanel({ player, act, sync, text, compact = false }: Playe
           </button>
         ) : null}
         <div className={extra}>
-          <Button disabled={behind} onClick={() => act((p) => p.reset())}>
+          <Button disabled={behind} {...(timing ? { note: t.timing.reset } : {})} onClick={() => act((p) => p.reset())}>
             {t.reset}
           </Button>
           <SpeedSelect player={player} act={act} text={text} />
@@ -55,16 +58,19 @@ export function ControlPanel({ player, act, sync, text, compact = false }: Playe
             <Segments
               label={t.skip}
               disabled={busy || !canAdvance}
-              choices={SKIPS.map((key) => ({ key, label: t.skips[key] }))}
+              choices={SKIPS[timing ? 'stopwatch' : 'clock'].map((key) => ({ key, label: t.skips[key] }))}
               onChoose={(amount) => act((p) => p.skip(amount))}
             />
           </div>
           <Button disabled={behind} onClick={() => act((p) => p.wind())}>
             {t.wind}
           </Button>
-          <Button disabled={behind} note={t.syncNote} onClick={sync}>
-            {t.sync}
-          </Button>
+          {/* ストップウォッチには、時刻が無い */}
+          {timing ? null : (
+            <Button disabled={behind} note={t.syncNote} onClick={sync}>
+              {t.sync}
+            </Button>
+          )}
         </div>
         {past ? <span className="rounded border border-changed px-2 py-1 text-sm font-semibold text-changed">{t.past}</span> : null}
         <span role="status" className="text-sm text-changed">

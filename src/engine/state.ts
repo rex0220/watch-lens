@@ -17,13 +17,59 @@ export interface State {
   readonly swing: number;
   /** 動き始めから、実際に経過した時間（秒） */
   readonly elapsed: number;
+  /** ストップウォッチだけが持つ（5.16） */
+  readonly stopwatch?: Stopwatch;
+}
+
+/** 押さえた位置。ここから、はじいて始める（AD-23）。 */
+export interface Held {
+  /** 段階の番号。落下（3）は無い。落下の途中で止めても、ガンギ車は落ち切る */
+  readonly stage: number;
+  /** テンプの角度（ラジアン） */
+  readonly angle: number;
+  /** ビートの、過ぎた時間の割合（0〜1） */
+  readonly share: number;
+}
+
+/** 針が 0 を指していた位置（AD-25）。 */
+export interface Zero {
+  readonly beat: number;
+  /** ガンギ車が、1 ビートぶんのどこまで回っていたか（0〜1） */
+  readonly progress: number;
+  /** ビートの、過ぎた時間の割合（0〜1） */
+  readonly share: number;
+  readonly elapsed: number;
+}
+
+/** ボタンのしくみの状態。 */
+export interface Stopwatch {
+  /** ボタンを押した回数。次の動きは、これだけで決まる（AD-24） */
+  readonly pushes: number;
+  /** 「計っている」で、もう折り返しを過ぎていれば null */
+  readonly from: Held | null;
+  readonly zero: Zero;
+}
+
+/** 凍結した値。もう凍結してあれば写さない（中身がどれも数の、入れ子の無い値に使う）。 */
+const frozen = <T extends object>(value: T): T => (Object.isFrozen(value) ? value : Object.freeze({ ...value }));
+
+/** 状態を、入れ子の中まで凍結する。外から受け取った値は写して、後から書き換えられないようにする。 */
+export function frozenState(state: State): State {
+  const { stopwatch } = state;
+  if (stopwatch === undefined) return frozen(state);
+  const { pushes, from, zero } = stopwatch;
+  return Object.freeze({ ...state, stopwatch: Object.freeze({ pushes, from: from === null ? null : frozen(from), zero: frozen(zero) }) });
 }
 
 export const DAY = 86_400;
 
-/** 満巻きで、まだ 1 ビートも動いていない状態。 */
-export const initialState = ({ winding, escapement }: Movement): State =>
-  Object.freeze({ beat: 0, wound: winding.fullTeeth, hands: 0, swing: radians(escapement.balance.amplitude), elapsed: 0 });
+/** 満巻きで、まだ 1 ビートも動いていない状態。ストップウォッチでは、テンプを折り返しで押さえて「0 で待つ」。 */
+export function initialState({ winding, escapement, control }: Movement): State {
+  const swing = radians(escapement.balance.amplitude);
+  const state: State = { beat: 0, wound: winding.fullTeeth, hands: 0, swing, elapsed: 0 };
+  if (control === null) return Object.freeze(state);
+  return frozenState({ ...state, stopwatch: { pushes: 0, from: { stage: 0, angle: swing, share: 0 }, zero: { beat: 0, progress: 0, share: 0, elapsed: 0 } } });
+}
 
 /** ゼンマイの残りの巻き数。負なら、機構と合わない状態。 */
 export function remainingTurns({ winding }: Movement, { beat, wound }: State): Ratio {
@@ -60,14 +106,15 @@ export function windMainspring(movement: Movement, state: State, teeth: number):
   if (added === 0) return { state, teeth: 0 };
   const wound = state.wound + added;
   if (!Number.isSafeInteger(wound)) throw new RangeError('数えられる歯の数を超えました');
-  return { state: Object.freeze({ ...state, wound }), teeth: added };
+  return { state: frozenState({ ...state, wound }), teeth: added };
 }
 
-const isHands = (value: number): boolean => Number.isInteger(value) && value >= 0 && value < DAY * 1000;
+export const isHands = (value: number): boolean => Number.isInteger(value) && value >= 0 && value < DAY * 1000;
 
 /** 針だけを、初めの時刻から milliseconds だけ進んだところに合わせる（UI-10）。 */
 export function setHands(state: State, milliseconds: number): State {
   if (!isHands(milliseconds)) throw new RangeError('針を進める時間は、0 以上 1 日未満の整数（ミリ秒）にしてください');
+  if (state.stopwatch !== undefined) throw new Error('ストップウォッチの針は、時刻に合わせられません');
   return Object.freeze({ ...state, hands: milliseconds + 0 });
 }
 
@@ -83,26 +130,4 @@ export function clockTime({ startSeconds, beatsPerHour }: Movement, { beat, hand
 export function ratchetAngle({ winding }: Movement, wound: number): number {
   const { ratchet, sense, fullTeeth } = winding;
   return ((sense * ((wound - fullTeeth) % ratchet.teeth)) / ratchet.teeth) * 360;
-}
-
-/** 共有できるビート数の上限。経過時間の丸めが、1 ビートの長さに比べて十分小さい（5.9） */
-export const MAX_SHARED_BEATS = 1_000_000_000;
-
-/** 外から来た値を検査し、この機構の状態にする。合わなければ、合わない項目の名前を返す（SHR-02）。 */
-export function restoreState(movement: Movement, { beat, wound, hands, swing, elapsed }: State): State | keyof State {
-  const start = initialState(movement);
-  const { winding, escapement, beatsPerHour } = movement;
-  if (!Number.isInteger(beat) || beat < 0 || beat > MAX_SHARED_BEATS) return 'beat';
-  if (!Number.isSafeInteger(wound) || wound < winding.fullTeeth) return 'wound';
-  const { num, den } = winding.teethPerBeat;
-  const used = BigInt(beat) * num;
-  const left = BigInt(wound) * den - used;
-  if (left < 0n || left > BigInt(winding.fullTeeth) * den) return 'wound';
-  if (!isHands(hands)) return 'hands';
-  // 振り角の向きは、ビートごとに入れ替わる。動き始める前の値は、機構で決まっている
-  const forward = beat % 2 === 0 ? swing : -swing;
-  if (!Number.isFinite(swing) || !(forward > 0 && forward <= escapement.maxSwing) || (beat === 0 && swing !== start.swing)) return 'swing';
-  const nominal = (beat * 3600) / beatsPerHour;
-  if (!Number.isFinite(elapsed) || !(elapsed >= nominal / 2 && elapsed <= nominal * 2)) return 'elapsed';
-  return Object.freeze({ beat: beat + 0, wound, hands: hands + 0, swing, elapsed: elapsed + 0 }); // -0 を 0 にそろえる
 }

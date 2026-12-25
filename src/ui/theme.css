@@ -35,6 +35,11 @@
   --color-motion: #97a0c8; /* 日の裏など、力の通り道の外 */
   --color-jewel: #ff5555; /* ツメと振り石 */
   --color-winding: #d0d4e8; /* 角穴車とコハゼ */
+  /* ストップウォッチの、ボタンのしくみ */
+  --color-column: #ffa07a;
+  --color-hammer: #5fd9cb;
+  --color-lever: #b3e86b;
+  --color-heart: #ff7c98; /* ハートカムと、針の軸 */
 
   /* 文字盤 */
   --color-dial: #f2eee1;

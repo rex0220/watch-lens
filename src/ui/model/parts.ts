@@ -3,11 +3,15 @@ import type { Text } from '../../text';
 
 // 選べる部品（docs/architecture.md 5.6）。軸はひとまとまりで選ぶ。
 
-export type PartKey = `body-${number}` | 'ratchet' | 'click' | 'fork' | 'balance';
+export type PartKey = `body-${number}` | 'ratchet' | 'click' | 'fork' | 'balance' | ControlKey;
+/** ストップウォッチの、ボタンのしくみ（5.16） */
+export const CONTROL_KEYS = ['column', 'hammer', 'lever'] as const;
+export type ControlKey = (typeof CONTROL_KEYS)[number];
+export const isControlKey = (key: PartKey): key is ControlKey => CONTROL_KEYS.some((each) => each === key);
 
 export const bodyKey = (index: number): PartKey => `body-${index}`;
 
-/** 軸なら、その軸。軸でない部品（角穴車・コハゼ・アンクル・テンプ）なら null */
+/** 軸なら、その軸。軸でない部品（角穴車・コハゼ・アンクル・テンプ・ボタンのしくみ）なら null */
 export const bodyOf = ({ bodies }: Movement, key: PartKey): Body | null => bodies.find(({ index }) => bodyKey(index) === key) ?? null;
 
 export const gearsOf = ({ parts }: Body): readonly Gear[] => parts.filter((part): part is Gear => part.type === 'gear');
@@ -35,7 +39,10 @@ export function outsideBodies({ path, meshes }: Movement): { readonly branch: nu
   return { branch, order: [...reached].slice(path.length) };
 }
 
-/** 部品を、巻き上げからテンプまで力の通る順に並べ、その後に日の裏を並べる。 */
+/** 摩擦ではまっている、針の軸（ストップウォッチ。5.16）。秒針、分針の順 */
+export const slippingBodies = ({ control }: Movement): readonly number[] => control?.hearts.map(({ body }) => body) ?? [];
+
+/** 部品を、巻き上げからテンプまで力の通る順に並べ、その後に、分かれた輪列（日の裏か 30 分計）、針の軸、ボタンのしくみを並べる。 */
 export const partKeys = (movement: Movement): readonly PartKey[] => [
   'ratchet',
   'click',
@@ -43,18 +50,23 @@ export const partKeys = (movement: Movement): readonly PartKey[] => [
   'fork',
   'balance',
   ...outsideBodies(movement).order.map(bodyKey),
+  ...slippingBodies(movement).map(bodyKey),
+  ...(movement.control === null ? [] : CONTROL_KEYS),
 ];
 
 export function partName(movement: Movement, key: PartKey, text: Text): string {
   if (key === 'fork' || key === 'balance') return text.escapement[key];
   if (key === 'ratchet' || key === 'click') return text.winding[key];
+  if (isControlKey(key)) return text.button[key];
   return text.name(bodyOf(movement, key)?.name ?? '');
 }
 
 /** 部品の色。力の道は、香箱、中間の車、ガンギ車の順。中間の車が少なければ、後ろの色から使う。 */
-export function partColor({ path }: Movement, key: PartKey): string {
+export function partColor({ path, bodies }: Movement, key: PartKey): string {
   if (key === 'fork' || key === 'balance') return `var(--color-${key})`;
   if (key === 'ratchet' || key === 'click') return 'var(--color-winding)';
+  if (isControlKey(key)) return `var(--color-${key})`;
+  if (bodies.some(({ index, slipsOn }) => slipsOn !== null && bodyKey(index) === key)) return 'var(--color-heart)';
   const at = path.findIndex((index) => bodyKey(index) === key);
   if (at < 0) return 'var(--color-motion)';
   if (at === 0) return 'var(--color-barrel)';

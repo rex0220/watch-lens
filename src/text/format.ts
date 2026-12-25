@@ -66,6 +66,14 @@ export function duration(seconds: number): string {
   return `${Math.floor(tenths / 36_000)}:${two(Math.floor(tenths / 600) % 60)}:${two(Math.floor(tenths / 10) % 60)}.${tenths % 10}`;
 }
 
+/** 計った時間を、分:秒（小数 3 桁）に直す。1 時間からは、時:分:秒にする。 */
+export function lap(seconds: number): string {
+  const whole = Math.round(seconds * 1000);
+  const [minutes, rest] = [Math.floor(whole / 60_000), whole % 60_000];
+  const late = `${String(Math.floor(rest / 1000)).padStart(2, '0')}.${String(rest % 1000).padStart(3, '0')}`;
+  return minutes < 60 ? `${minutes}:${late}` : `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}:${late}`;
+}
+
 /** 時間の長さを、大きさに合った単位で書く。units は、単位を付ける言葉。 */
 export function span(seconds: number, units: Readonly<Record<'seconds' | 'minutes' | 'hours' | 'days', (value: string) => string>>): string {
   if (seconds < 60) return units.seconds(digits(seconds));

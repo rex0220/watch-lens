@@ -27,6 +27,8 @@ export function ForceValues({ player, reading, selected, text, tight = false }: 
   const cell = `py-1 ${gap} text-right font-mono whitespace-nowrap tabular-nums`;
   const rows = partRows(player, reading, text);
   const { branch } = outsideBodies(player.movement);
+  /** 力の道の外の軸の、呼び方と注。ストップウォッチでは、日の裏の代わりに 30 分計がある */
+  const outside = player.movement.control === null ? { heading: t.outside, note: text.part.notes.outside } : { heading: t.counter, note: text.part.notes.counter };
   const row = ({ key, name, state, torque, angle, speed }: PartRow) => (
     <tr key={key} aria-current={key === selected ? 'true' : undefined} className={`border-t border-line ${key === selected ? 'bg-here/10' : ''}`}>
       <th scope="row" className={`py-1 ${gap} text-left font-semibold whitespace-nowrap ${key === selected ? 'text-here underline underline-offset-4' : ''}`}>
@@ -64,7 +66,7 @@ export function ForceValues({ player, reading, selected, text, tight = false }: 
             <tbody>
               <tr className="border-t border-line">
                 <th scope="rowgroup" colSpan={5} className="pt-2.5 pb-1 text-left text-xs font-normal text-muted">
-                  {t.outside(text.name(player.movement.bodies[branch]?.name ?? ''))}
+                  {outside.heading(text.name(player.movement.bodies[branch]?.name ?? ''))}
                 </th>
               </tr>
               {rows.filter(({ outside }) => outside).map(row)}
@@ -72,7 +74,7 @@ export function ForceValues({ player, reading, selected, text, tight = false }: 
           )}
         </table>
       </div>
-      <p className="mt-2 text-xs text-muted">{t.speedNote}</p>
+      <p className="mt-2 text-xs text-muted">{[t.speedNote, outside.note].join(text.lang === 'ja' ? '' : ' ')}</p>
     </>
   );
 }

@@ -4,9 +4,11 @@ import type { Text } from '../../text';
 import { usePose } from '../hooks/use-player';
 import { dialOf } from '../model/dial';
 import { dimensionsOf } from '../model/dimensions';
-import { balanceCenter, bodyCenter, escapementScale, extentOf, gearPath, labelPlaces, LABEL_SIZE, mainspringPath, type Point, radiusOf, toothPhases } from '../model/geometry';
-import type { Layers, View } from '../model/look';
+import { controlLabels } from '../model/control';
+import { balanceCenter, bodyCenter, escapementScale, extentOf, gearPath, labelPlaces, LABEL_SIZE, mainspringPath, MARGIN, type Point, radiusOf, RIM, toothPhases, topMargin } from '../model/geometry';
+import { layerOfGear, type Layers, type View } from '../model/look';
 import { bodyKey, bodyOf, carriesForce, gearsOf, partColor } from '../model/parts';
+import { ControlPart, ControlParts } from './ControlParts';
 import { DialFace, Hands } from './DialParts';
 import { EscapementParts } from './EscapementParts';
 import { Moving } from './Moving';
@@ -56,7 +58,7 @@ export const WatchFigure = memo(function WatchFigure({ movement, view, layers, p
   );
   const { bodies, path, springBody, escapeBody, escapement } = movement;
   const extent = extentOf(movement);
-  const frame = extent * 1.05;
+  const [frame, top] = [extent * MARGIN, extent * topMargin(movement)];
   const [barrel, escape, balance] = [bodyCenter(movement, springBody), bodyCenter(movement, escapeBody), balanceCenter(movement)];
 
   const wheels = [...path, ...bodies.map(({ index }) => index).filter((index) => !path.includes(index))].flatMap((index) => {
@@ -64,19 +66,19 @@ export const WatchFigure = memo(function WatchFigure({ movement, view, layers, p
     const center = bodyCenter(movement, index);
     if (body === undefined || center === null) return [];
     const gears = [...gearsOf(body)].sort((a, b) => b.teeth * b.module - a.teeth * a.module);
-    return gears.map((gear, order) => ({ gear, index, center, main: carriesForce(movement, gear), spring: index === springBody && order === 0 }));
+    return gears.map((gear, order) => ({ gear, index, center, main: carriesForce(movement, gear), layer: layerOfGear(movement, gear), spring: index === springBody && order === 0 }));
   });
   const forcePoints = [...path.map((index) => bodyCenter(movement, index)), balance].filter((point) => point !== null);
   const chosen = selected === null ? null : bodyOf(movement, selected);
   const train = view !== 'dial';
 
   return (
-    <svg role="img" aria-label={text.watch.labels[view]} viewBox={`${-frame} ${-frame} ${2 * frame} ${2 * frame}`} className={className}>
+    <svg role="img" aria-label={text.watch.labels[view]} viewBox={`${-frame} ${-top} ${2 * frame} ${frame + top}`} className={className}>
       {train ? (
         <>
-          <circle r={extent * 1.035} fill="#2b2d3a" stroke="var(--color-line)" strokeWidth={0.6} />
-          {wheels.map(({ gear, index, center, main, spring }) => {
-            if (!layers[main ? 'main' : 'motion']) return null;
+          <circle r={extent * RIM} fill="#2b2d3a" stroke="var(--color-line)" strokeWidth={0.6} />
+          {wheels.map(({ gear, index, center, main, layer, spring }) => {
+            if (!layers[layer]) return null;
             const color = main ? partColor(movement, bodyKey(index)) : 'var(--color-motion)';
             // 香箱は、中のゼンマイを見せるので抜かない
             const shape = gearPath(gear, gear.teeth >= 30 && !spring);
@@ -99,9 +101,10 @@ export const WatchFigure = memo(function WatchFigure({ movement, view, layers, p
               <EscapementParts movement={movement} detail={false} selected={selected} onSelect={onSelect} />
             </g>
           ) : null}
+          {layers.control ? <ControlParts movement={movement} selected={selected} onSelect={onSelect} /> : null}
           {/* 選んだ軸の輪郭は、ほかの歯車に隠れないように、上に重ねる */}
           {wheels
-            .filter(({ index, main }) => index === chosen?.index && layers[main ? 'main' : 'motion'])
+            .filter(({ index, layer }) => index === chosen?.index && layers[layer])
             .map(({ gear, index, center, spring }) => (
               <Moving key={gear.id} place={(pose) => `translate(${center[0]} ${center[1]}) rotate(${(pose.bodies[index] ?? 0) + (phases.get(gear.id) ?? 0)})`}>
                 <path data-outline={gear.id} pointerEvents="none" d={gearPath(gear, gear.teeth >= 30 && !spring)} fill="none" stroke="var(--color-ink)" strokeWidth={0.9} />
@@ -109,7 +112,9 @@ export const WatchFigure = memo(function WatchFigure({ movement, view, layers, p
             ))}
           {layers.force && powered ? <ForcePath points={forcePoints} /> : null}
         </>
-      ) : null}
+      ) : (
+        <ControlPart movement={movement} part="pusher" layer="flat" onSelect={null} />
+      )}
       {view === 'train' ? null : (
         <>
           <DialFace dial={dial} movement={movement} solid={!train} text={text} />
@@ -138,6 +143,13 @@ export const WatchFigure = memo(function WatchFigure({ movement, view, layers, p
               {text.escapement.balance}
             </text>
           )}
+          {layers.control
+            ? controlLabels(movement, (key) => text.button[key]).map(({ key, at, name }) => (
+                <text key={key} x={at[0]} y={at[1] + LABEL_SIZE * 0.36} fill={partColor(movement, key)}>
+                  {name}
+                </text>
+              ))
+            : null}
         </g>
       ) : null}
       {train && layers.sizes && selected !== null ? <SizeMarks dimensions={dimensionsOf(movement, selected, layers)} /> : null}

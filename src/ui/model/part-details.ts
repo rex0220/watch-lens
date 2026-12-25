@@ -1,5 +1,6 @@
 import { type Beat, type Movement, poseAt, type Ratio, ratio, type Reading, toNumber } from '../../engine';
 import type { Text } from '../../text';
+import { controlShape, hammerLifted, leverLifted } from './control';
 import { digits, fixed, orLess, span, withUnit } from '../../text/format';
 import { bodyOf, gearsOf, type PartKey, partName } from './parts';
 import type { Player } from './player';
@@ -68,7 +69,7 @@ function gearFacts(movement: Movement, key: PartKey, text: Text): readonly GearF
 }
 
 /** 選んだ部品の値を並べる。reading は、いまの記録のもの。 */
-export function partDetails({ movement, beat }: Player, reading: Reading, key: PartKey, text: Text): PartDetails {
+export function partDetails({ movement, beat, record }: Player, reading: Reading, key: PartKey, text: Text): PartDetails {
   const t = text.part;
   const { escapement, winding, spring, beatsPerHour } = movement;
   const degrees = (value: number): string => `${digits(value)}°`;
@@ -110,9 +111,25 @@ export function partDetails({ movement, beat }: Player, reading: Reading, key: P
         t.notes.balance,
       );
   }
+  const { control } = movement;
+  const shape = controlShape(movement);
+  if (control !== null && shape !== null) {
+    const pushes = record.state.stopwatch?.pushes ?? 0;
+    switch (key) {
+      case 'column':
+        return result(
+          facts({ columns: t.columnCount(shape.column.columns), pushes: t.pushCount(pushes.toLocaleString('en-US')), step: degrees(shape.column.step) }),
+          t.notes.column,
+        );
+      case 'hammer':
+        return result(facts({ now: t.hammer[hammerLifted(pushes) ? 'lifted' : 'pressing'], travel: degrees(Math.abs(shape.hammer.lift)) }), t.notes.hammer);
+      case 'lever':
+        return result(facts({ now: t.lever[leverLifted(pushes) ? 'lifted' : 'pressing'], travel: degrees(Math.abs(shape.lever.lift)), kick: t.kick(digits(control.lever.kick)) }), t.notes.lever);
+    }
+  }
   const body = bodyOf(movement, key);
   if (body === null) throw new RangeError('部品がありません');
-  const { index, rate, parts } = body;
+  const { index, rate, parts, slipsOn } = body;
   const perBeat = Math.abs(toNumber(rate));
   const now = reading.bodies[index];
   const hands = parts.flatMap((part) => (part.type === 'hand' ? [t.hands[part.kind]] : []));
@@ -123,6 +140,7 @@ export function partDetails({ movement, beat }: Player, reading: Reading, key: P
       speed: text.parts.perMinute(digits((now?.turnsPerSecond ?? 0) * 60)),
       torque: torque(now?.torque ?? null),
       ...(hands.length === 0 ? {} : { hands: hands.join(t.and) }),
+      ...(slipsOn === null ? {} : { carrier: text.name(movement.bodies[slipsOn]?.name ?? '') }),
       ...(index !== movement.springBody
         ? {}
         : {
@@ -137,6 +155,6 @@ export function partDetails({ movement, beat }: Player, reading: Reading, key: P
             drop: degrees(escapement.fork.drop),
           }),
     }),
-    now?.torque === null ? t.notes.outside : null,
+    slipsOn !== null ? t.notes.heart : now?.torque !== null ? null : control === null ? t.notes.outside : t.notes.counter,
   );
 }

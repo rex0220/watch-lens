@@ -76,9 +76,9 @@ export function FitScreen({ handle, reading, energy, look, text, figure, onFigur
             <div className="flex min-h-0 flex-col md:h-full">
               {choosing ? (
                 <div>
-                  <LayerChoices look={look} text={text} />
+                  <LayerChoices movement={movement} look={look} text={text} />
                   {flat ? null : <OrbitControls turn={look.turn} text={text} />}
-                  <FigureNote turn={look.turn} flat={flat} text={text} className="mb-2" />
+                  <FigureNote movement={movement} turn={look.turn} flat={flat} text={text} className="mb-2" />
                 </div>
               ) : null}
               {/* 「図に出すもの」を開いて高さが足りないときは、図をつぶさずに、欄の中を送る */}

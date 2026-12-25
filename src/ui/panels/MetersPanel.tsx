@@ -1,6 +1,6 @@
 import type { BeatEnergy, Reading } from '../../engine';
 import { toNumber } from '../../engine';
-import { aligned, clock, duration, fixed, orLess, power, signed } from '../../text/format';
+import { aligned, clock, duration, fixed, lap, orLess, power, signed } from '../../text/format';
 import type { Player } from '../model/player';
 import type { Text } from '../../text';
 import { Panel } from './Panel';
@@ -27,12 +27,24 @@ interface MetersProps {
   readonly text: Text;
 }
 
+/** 時刻の代わりに出す、計った時間と、テンプの動いていた時間と、その差（SWT-04）。時計なら空 */
+function timesOf({ player: { measured }, text: { meters: t } }: MetersProps): readonly MeterProps[] {
+  if (measured === null) return [];
+  const { shown, ran, difference, ticking, rate } = measured;
+  const three = (value: number): string => signed(value, 3);
+  return [
+    { label: t.measured, value: lap(shown), note: t.measuredNote },
+    { label: t.ran, value: lap(ran), note: t.ranNote },
+    { label: t.difference, value: t.differenceText(three(difference)), note: t.differenceNote(three(ticking), three(rate)) },
+  ];
+}
+
 /** 計測（UI-05）の値。時刻と経過は、いまのところまで。ほかは、いまの記録（ビートの初め）の値。 */
 function metersOf({ player, reading, text }: MetersProps): readonly MeterProps[] {
   const t = text.meters;
   const { movement } = player;
   return [
-    { label: t.time, value: clock(player.clock), note: t.elapsed(duration(reading.elapsed + player.seconds)) },
+    ...(player.measured === null ? [{ label: t.time, value: clock(player.clock), note: t.elapsed(duration(reading.elapsed + player.seconds)) }] : timesOf({ player, reading, text })),
     { label: t.amplitude, value: `${fixed(reading.amplitude, 1)}°` },
     { label: t.rate, value: reading.dailyRate === null ? t.none : t.rateText(signed(reading.dailyRate, 2)), note: t.rateNote },
     { label: t.reserve, value: t.reserveText(orLess(toNumber(reading.remaining), 3, text.less), movement.spring.turns) },
@@ -84,7 +96,9 @@ interface EnergyValuesProps {
 export function EnergyValues({ energy, text }: EnergyValuesProps) {
   const t = text.energy;
   if (energy === null) return <p className="text-sm text-muted">{t.stopped}</p>;
+  const given = energy.kick + energy.impulse;
   const rows = [
+    ...(energy.kick === 0 ? [] : [{ key: 'kick', label: t.kick, sign: '+', value: energy.kick }]),
     { key: 'impulse', label: t.impulse, sign: '+', value: energy.impulse },
     { key: 'unlock', label: t.unlock, sign: '−', value: energy.unlock },
     { key: 'friction', label: t.friction, sign: '−', value: energy.friction },
@@ -105,13 +119,13 @@ export function EnergyValues({ energy, text }: EnergyValuesProps) {
                 {sign} {texts[index]}
               </td>
               <td aria-hidden="true" className="w-2/5 py-1">
-                <div className={`h-2 rounded-sm ${key === 'impulse' ? 'bg-ok' : key === 'change' ? 'bg-accent' : 'bg-changed'}`} style={{ width: `${(value / most) * 100}%` }} />
+                <div className={`h-2 rounded-sm ${key === 'impulse' || key === 'kick' ? 'bg-ok' : key === 'change' ? 'bg-accent' : 'bg-changed'}`} style={{ width: `${(value / most) * 100}%` }} />
               </td>
             </tr>
           ))}
         </tbody>
       </table>
-      <p className="mt-2 text-xs text-muted">{t.residual(power(Math.abs(energy.residual) / energy.impulse))}</p>
+      <p className="mt-2 text-xs text-muted">{t.residual(given === 0 ? null : power(Math.abs(energy.residual) / given), energy.kick > 0)}</p>
     </>
   );
 }
