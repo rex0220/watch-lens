@@ -107,6 +107,10 @@ export function tellHappening(happening: Happening, text: Text): readonly string
     }
     case 'fault':
       return [...tellFault(happening, text), ...(happening.sound ? [t.fault.sound] : []), t.fault.compare(conditionText(happening.before, text), conditionText(happening.after, text)), ...(happening.going === 'beating' ? [t.fault.settling] : [])];
+    case 'restore': {
+      const { what, others, before, after } = happening;
+      return [t.restore.back[what], ...(others === 'none' ? [] : [t.restore.others[others]]), t.restore.compare(conditionText(before, text), conditionText(after, text))];
+    }
     case 'wind': {
       const { teeth, remaining, torque } = happening;
       const [before, after] = torque;

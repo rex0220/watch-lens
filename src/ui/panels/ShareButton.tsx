@@ -1,7 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { SampleId } from '../../samples';
 import type { Text } from '../../text';
-import { addressOf } from '../hooks/use-shared';
 import type { Player } from '../model/player';
 
 /** player は、コピーしたときの時計。見本を替えたら、前の時計の知らせは出さない */
@@ -10,8 +8,15 @@ type Outcome = { readonly player: Player } & ({ readonly kind: 'copied' | 'too-f
 /** 「コピーしました」を出しておく時間（ミリ秒） */
 const NOTICE = 5000;
 
-/** 「URL をコピー」（SHR-01）。押したときの状態の URL を作る。 */
-export function ShareButton({ player, sample, text }: { readonly player: Player; readonly sample: SampleId; readonly text: Text }) {
+interface ShareButtonProps {
+  readonly player: Player;
+  /** いまの状態と見え方の URL。作れなければ null */
+  readonly addressNow: () => string | null;
+  readonly text: Text;
+}
+
+/** 「URL をコピー」（SHR-01・SHR-03）。押したときの状態と見え方の URL を作る。 */
+export function ShareButton({ player, addressNow, text }: ShareButtonProps) {
   const t = text.share;
   const [last, setOutcome] = useState<Outcome | null>(null);
   const outcome = last?.player === player ? last : null;
@@ -28,7 +33,7 @@ export function ShareButton({ player, sample, text }: { readonly player: Player;
     const show = (next: Outcome): void => {
       if (turn === asked.current) setOutcome(next);
     };
-    const address = addressOf(sample, player);
+    const address = addressNow();
     if (address === null) {
       show({ player, kind: 'too-far' });
       return;

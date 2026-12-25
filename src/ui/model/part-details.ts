@@ -70,7 +70,7 @@ function gearFacts(movement: Movement, key: PartKey, text: Text): readonly GearF
 }
 
 /** 選んだ部品の値を並べる。reading は、いまの記録のもの。 */
-export function partDetails({ movement, beat, record, pose, healthy }: Player, reading: Reading, key: PartKey, text: Text): PartDetails {
+export function partDetails({ movement, beat, record, pose }: Player, reading: Reading, key: PartKey, text: Text): PartDetails {
   const t = text.part;
   const { faults } = record.state;
   const { escapement, winding, spring, beatsPerHour } = movement;
@@ -85,7 +85,11 @@ export function partDetails({ movement, beat, record, pose, healthy }: Player, r
   const loose = record.state.train !== undefined;
   const join = (...notes: readonly (string | null)[]): string | null => notes.filter((each) => each !== null).join(text.lang === 'ja' ? '' : ' ') || null;
 
-  if (isRemoved(key, faults)) return result([], healthy === null ? t.notes.removedForGood : t.notes.removed);
+  // 戻せるかは、部品ごとに決まる。開いた後に自分で外した部品は、いつでも戻せる（5.19）
+  if (isRemoved(key, faults)) {
+    const loss = record.losses.find(({ part }) => part === key);
+    return result([], loss === undefined ? t.notes.removedForGood : t.notes.removed(text.lab.restore[loss.part]));
+  }
   switch (key) {
     case 'ratchet':
       return result(

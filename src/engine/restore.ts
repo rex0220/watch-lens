@@ -110,3 +110,19 @@ export function restoreState(movement: Movement, given: State): State | keyof St
   }
   return isStopwatch(movement, state, stopwatch) ? state : 'stopwatch';
 }
+
+/**
+ * 故障を入れる前の時計 before が、いまの時計 now より前のものとして、ありうるか（LAB-10・5.19）。どちらも、restoreState の検査を通ったもの。
+ * 実際にたどり着けるかまでは調べず、2 つの値を比べるだけで分かる矛盾を断る。
+ */
+export function isEarlier(movement: Movement, before: State, now: State): boolean {
+  const beats = now.beat - before.beat;
+  const passed = now.elapsed - before.elapsed;
+  const nominal = (beats * 3600) / movement.beatsPerHour;
+  if (beats < 0 || now.wound < before.wound) return false;
+  if (beats === 0 ? passed !== 0 || now.swing !== before.swing : !within(passed, nominal / 2, nominal * 2)) return false;
+  if (now.train !== undefined && now.train.beat < before.beat) return false;
+  const tooth = now.faults?.tooth ?? null;
+  const driver = tooth === null ? null : driverAt(movement, tooth.mesh);
+  return tooth === null || driver === null || BigInt(tooth.at) >= teethPassed(movement, before, driver) + 2n;
+}

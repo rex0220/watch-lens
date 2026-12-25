@@ -30,7 +30,7 @@ export interface Faults extends Readonly<Record<Knob, number>> {
 
 export type RemovablePart = 'fork' | 'click';
 
-/** 故障の変え方。欠けた歯と外した部品は、付け直せない。履歴で前へ戻る（P19）。 */
+/** 故障の変え方。欠けた歯と外した部品は、その場では付け直せない。外す前の時計に戻す（P19・P30。session.ts の restore） */
 export type FaultChange =
   | { readonly type: 'knob'; readonly knob: Knob; readonly level: number }
   | { readonly type: 'tooth'; readonly mesh: number }

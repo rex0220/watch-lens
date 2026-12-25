@@ -1,6 +1,7 @@
-import { beatFrom, type Faults, type Held, isLevel, KNOBS, MAX_SHARED_BEATS, type MissingTooth, type Movement, type Place, placeOf, restoreState, secondsOf, type State, type Train, type Zero } from '../engine';
+import { beatFrom, type Before, type Faults, type Held, isEarlier, isLevel, KNOBS, MAX_SHARED_BEATS, type MissingTooth, type Movement, type Place, placeOf, restoreState, secondsOf, type State, type Train, type Zero } from '../engine';
 
-// 共有 URL の `#` の後ろ（docs/architecture.md 5.9・5.16・5.17）。機構は見本の ID で、状態は、その値で表す。
+// 共有 URL の `#` の後ろ（docs/architecture.md 5.9・5.16・5.17・5.19）。機構は見本の ID で、状態は、その値で表す。
+// 見え方の値の意味は、ここでは調べない。画面は、すべてを調べる `src/ui/model/shared-look.ts` だけを使う。
 
 /** これより長い文字は読まない */
 const MAX_LENGTH = 1000;
@@ -13,22 +14,43 @@ const ZERO = ['beat', 'progress', 'share', 'elapsed'] as const satisfies readonl
 const FAULTS = [...KNOBS, 'fork', 'click'] as const satisfies readonly (keyof Faults)[];
 const TOOTH = ['mesh', 'at'] as const satisfies readonly (keyof MissingTooth)[];
 const TRAIN = ['beat', 'progress', 'speed'] as const satisfies readonly (keyof Train)[];
-/** 版ごとの鍵。1 は時計、2 はストップウォッチ、3 は故障のある時計 */
-const KEYS = {
-  '1': ['v', 'm', 'beat', 'wound', 'hands', 'swing', 'elapsed', 'stage', 'part'],
-  '2': ['v', 'm', 'beat', 'wound', 'swing', 'elapsed', 'pushes', 'from', 'zero', 'stage', 'part'],
-  '3': ['v', 'm', 'beat', 'wound', 'hands', 'swing', 'elapsed', 'faults', 'tooth', 'train', 'stage', 'part'],
-} as const satisfies Readonly<Record<string, readonly string[]>>;
-/** 持つときだけ書く鍵。押さえた位置、欠けた歯、輪列の位置 */
-const OPTIONAL: ReadonlySet<string> = new Set(['from', 'tooth', 'train']);
-type Version = keyof typeof KEYS;
-const isVersion = (value: string | undefined): value is Version => value !== undefined && Object.hasOwn(KEYS, value);
+/** 図の見え方の鍵（SHR-03）。表示、大きく見る図、見え方、立体か分解か、向き、裏ぶたの側か、図に出すもの、選んだ部品、下に出す値 */
+export const LOOK_KEYS = ['mode', 'figure', 'view', 'stance', 'orbit', 'back', 'layers', 'pick', 'value'] as const;
+export type LookKey = (typeof LOOK_KEYS)[number];
+/** 見え方の鍵と、書いてある文字。初めの見え方と同じものは書かない */
+export type LookText = Readonly<Partial<Record<LookKey, string>>>;
+
+type Kind = 'clock' | 'stopwatch' | 'faulty';
+interface Format {
+  readonly kind: Kind;
+  readonly keys: readonly string[];
+}
+/** 版ごとの、書くものと鍵の順。1 は時計、2 はストップウォッチ、3 は故障のある時計。4〜6 は、1〜3 に、見え方と、故障を入れる前の時計を足したもの */
+const FORMATS = {
+  '1': { kind: 'clock', keys: ['v', 'm', 'beat', 'wound', 'hands', 'swing', 'elapsed', 'stage', 'part'] },
+  '2': { kind: 'stopwatch', keys: ['v', 'm', 'beat', 'wound', 'swing', 'elapsed', 'pushes', 'from', 'zero', 'stage', 'part'] },
+  '3': { kind: 'faulty', keys: ['v', 'm', 'beat', 'wound', 'hands', 'swing', 'elapsed', 'faults', 'tooth', 'train', 'stage', 'part'] },
+  '4': { kind: 'clock', keys: ['v', 'm', 'beat', 'wound', 'hands', 'swing', 'elapsed', 'stage', 'part', ...LOOK_KEYS] },
+  '5': { kind: 'stopwatch', keys: ['v', 'm', 'beat', 'wound', 'swing', 'elapsed', 'pushes', 'from', 'zero', 'stage', 'part', ...LOOK_KEYS] },
+  '6': { kind: 'faulty', keys: ['v', 'm', 'beat', 'wound', 'hands', 'swing', 'elapsed', 'faults', 'tooth', 'train', 'before', 'stage', 'part', ...LOOK_KEYS] },
+} as const satisfies Readonly<Record<string, Format>>;
+type Version = keyof typeof FORMATS;
+/** 足す鍵が無いときと、あるときの版 */
+const VERSIONS = { clock: ['1', '4'], stopwatch: ['2', '5'], faulty: ['3', '6'] } as const satisfies Readonly<Record<Kind, readonly [Version, Version]>>;
+const ALL_KEYS: ReadonlySet<string> = new Set(Object.values(FORMATS).flatMap(({ keys }) => keys));
+/** 持つときだけ書く鍵。押さえた位置、欠けた歯、輪列の位置、故障を入れる前の時計、見え方 */
+const OPTIONAL: ReadonlySet<string> = new Set(['from', 'tooth', 'train', 'before', ...LOOK_KEYS]);
+const isVersion = (value: string | undefined): value is Version => value !== undefined && Object.hasOwn(FORMATS, value);
 
 export interface Shared<Id extends string = string> {
   /** 見本の ID */
   readonly sample: Id;
   readonly state: State;
   readonly place: Place;
+  /** 故障があるとき、それを入れる直前の時計。分からなければ省く */
+  readonly clean?: Before | undefined;
+  /** 見え方。読んだものは、まだ文字のまま */
+  readonly look?: LookText | undefined;
 }
 
 /**
@@ -39,10 +61,13 @@ export type ShareProblem = 'unreadable' | 'newer' | 'unknown-sample' | 'impossib
 export type ShareResult<Id extends string> = { readonly ok: true; readonly shared: Shared<Id> } | { readonly ok: false; readonly problem: ShareProblem };
 
 /** `#` の後ろに書く文字を作る。ビート数が多すぎて、開けるものにならなければ null。 */
-export function encodeShare({ sample, state, place }: Shared): string | null {
+export function encodeShare({ sample, state, place, clean, look = {} }: Shared): string | null {
   const { stopwatch, faults, train } = state;
   if (state.beat > MAX_SHARED_BEATS || (stopwatch !== undefined && stopwatch.pushes > MAX_SHARED_BEATS) || (train !== undefined && train.beat > MAX_SHARED_BEATS)) return null;
-  const version: Version = faults !== undefined ? '3' : stopwatch === undefined ? '1' : '2';
+  const before = faults === undefined ? undefined : clean;
+  // 足すものが無ければ、前からの版で書く。前からのページでも開ける（SHR-01）
+  const extended = before !== undefined || Object.keys(look).length > 0;
+  const version = VERSIONS[faults !== undefined ? 'faulty' : stopwatch === undefined ? 'clock' : 'stopwatch'][extended ? 1 : 0];
   // String は、読み戻すとビットまで同じ値になる、いちばん短い 10 進で書く（言語仕様）
   const values: Readonly<Record<string, string | number | undefined>> = {
     v: version,
@@ -59,8 +84,10 @@ export function encodeShare({ sample, state, place }: Shared): string | null {
     faults: faults === undefined ? undefined : FAULTS.map((key) => Number(faults[key])).join(),
     tooth: faults?.tooth == null ? undefined : TOOTH.map((key) => faults.tooth?.[key]).join(),
     train: train === undefined ? undefined : TRAIN.map((key) => train[key]).join(),
+    before: before === undefined ? undefined : NUMBERS.map((key) => ({ ...before.state, ...before.place })[key]).join(),
+    ...look,
   };
-  return KEYS[version].flatMap((key) => (values[key] === undefined ? [] : [`${key}=${values[key]}`])).join('&');
+  return FORMATS[version].keys.flatMap((key) => (values[key] === undefined ? [] : [`${key}=${values[key]}`])).join('&');
 }
 
 /** 数を読む。同じ値の書き方を 1 通りにするため、書き戻して同じ文字になるものだけを受け付ける。ほかは NaN。 */
@@ -70,13 +97,38 @@ function readNumber(written = ''): number {
 }
 
 /** `,` でつないだ数を読む。数が合わないか、読めないものがあれば null。 */
-function readGroup<Key extends string>(written: string | undefined, keys: readonly Key[]): Readonly<Record<Key, number>> | null {
+export function readGroup<Key extends string>(written: string | undefined, keys: readonly Key[]): Readonly<Record<Key, number>> | null {
   const values = (written ?? '').split(',').map(readNumber);
   if (values.length !== keys.length || values.some(Number.isNaN)) return null;
   return Object.fromEntries(keys.map((key, index) => [key, values[index]])) as Record<Key, number>;
 }
 
-/** 共有 URL の `#` の後ろを読む。他人が作ったものとして検査する（SHR-02）。例外は出さない。 */
+/** そのビートの中に、ありうる位置か。 */
+function isPlace(movement: Movement, state: State, { stage, part }: Place): boolean {
+  const next = beatFrom(movement, state);
+  if (typeof next === 'string') return stage === 0 && part === 0;
+  const last = next.segments.length - 1;
+  if (!Number.isInteger(stage) || stage < 0 || stage > last) return false;
+  // 段階の終わり（割合 1）は、次の段階の初めと同じところなので、最後の段階でだけ使う
+  if (part < 0 || part > 1 || (part === 1 && stage !== last)) return false;
+  // 長さが 0 の段階（振り石がアンクルに触れる角度ちょうどからの、初めの静止。途中から始まるビートの、飛ばした段階）には、いられない
+  return placeOf(next, secondsOf(next, { stage, part })).stage === stage;
+}
+
+/** 故障を入れる直前の時計を読む。故障の無い時計として、また、いまの時計 now より前のものとして、ありうることを調べる（5.19）。 */
+function readBefore(movement: Movement, now: State, written: string | undefined): Before | ShareProblem {
+  const numbers = readGroup(written, NUMBERS);
+  if (numbers === null) return 'unreadable';
+  const { stage, part, ...given } = numbers;
+  const state = restoreState(movement, given);
+  if (typeof state === 'string' || !isPlace(movement, state, { stage, part }) || !isEarlier(movement, state, now)) return 'impossible';
+  return { state, place: { stage, part } };
+}
+
+/**
+ * 共有 URL の `#` の後ろを読む。他人が作ったものとして検査する（SHR-02）。例外は出さない。
+ * 見え方は、鍵の過不足だけを調べ、値は文字のまま返す。
+ */
 export function decodeShare<Id extends string>(
   text: string,
   isSample: (value: string) => value is Id,
@@ -89,28 +141,28 @@ export function decodeShare<Id extends string>(
     const at = item.indexOf('=');
     const key = item.slice(0, Math.max(at, 0));
     // 同じ鍵が 2 つあると、どちらの値か決まらない。知らない鍵は、知らない版のものかもしれないので、後で見る
-    if (values.has(key) && Object.values(KEYS).some((keys) => (keys as readonly string[]).includes(key))) return no('unreadable');
+    if (values.has(key) && ALL_KEYS.has(key)) return no('unreadable');
     values.set(key, item.slice(at + 1));
   }
   // 版が違えば、ほかの鍵の意味も分からないので、先に見る
   const version = values.get('v');
   if (!isVersion(version)) return no(version !== undefined && /^[1-9]\d{0,3}$/.test(version) ? 'newer' : 'unreadable');
-  const keys: readonly string[] = KEYS[version];
+  const { kind, keys }: Format = FORMATS[version];
   if ([...values.keys()].some((key) => !keys.includes(key)) || keys.some((key) => !OPTIONAL.has(key) && !values.has(key))) return no('unreadable');
 
-  // 2 では、針を合わせないので hands を書かない
-  const numbers = Object.fromEntries(NUMBERS.map((key) => [key, key === 'hands' && version === '2' ? 0 : readNumber(values.get(key))])) as Record<NumberKey, number>;
+  // ストップウォッチでは、針を合わせないので hands を書かない
+  const numbers = Object.fromEntries(NUMBERS.map((key) => [key, key === 'hands' && kind === 'stopwatch' ? 0 : readNumber(values.get(key))])) as Record<NumberKey, number>;
   const { stage, part, ...base } = numbers;
   if (Object.values(numbers).some(Number.isNaN)) return no('unreadable');
   let given: State = base;
-  if (version === '2') {
+  if (kind === 'stopwatch') {
     const pushes = readNumber(values.get('pushes'));
     const from = values.has('from') ? readGroup(values.get('from'), HELD) : null;
     const zero = readGroup(values.get('zero'), ZERO);
     if (Number.isNaN(pushes) || zero === null || (from === null && values.has('from'))) return no('unreadable');
     given = { ...base, stopwatch: { pushes, from, zero } };
   }
-  if (version === '3') {
+  if (kind === 'faulty') {
     const faults = readGroup(values.get('faults'), FAULTS);
     const tooth = values.has('tooth') ? readGroup(values.get('tooth'), TOOTH) : null;
     const train = values.has('train') ? readGroup(values.get('train'), TRAIN) : null;
@@ -125,12 +177,9 @@ export function decodeShare<Id extends string>(
   const movement = movementOf(sample);
   const state = restoreState(movement, given);
   if (typeof state === 'string') return no('impossible');
-  const next = beatFrom(movement, state);
-  const last = typeof next === 'string' ? 0 : next.segments.length - 1;
-  // 段階の終わり（割合 1）は、次の段階の初めと同じところなので、最後の段階でだけ使う
-  const inside = part >= 0 && (part < 1 || (part === 1 && stage === last));
-  if (!Number.isInteger(stage) || stage < 0 || stage > last || !inside || (last === 0 && part !== 0)) return no('impossible');
-  // 長さが 0 の段階（振り石がアンクルに触れる角度ちょうどからの、初めの静止。途中から始まるビートの、飛ばした段階）には、いられない
-  if (typeof next !== 'string' && placeOf(next, secondsOf(next, { stage, part })).stage !== stage) return no('impossible');
-  return { ok: true, shared: { sample, state, place: { stage, part } } };
+  if (!isPlace(movement, state, { stage, part })) return no('impossible');
+  const clean = values.has('before') ? readBefore(movement, state, values.get('before')) : undefined;
+  if (typeof clean === 'string') return no(clean);
+  const look: LookText = Object.fromEntries(LOOK_KEYS.flatMap((key) => (values.has(key) ? [[key, values.get(key)]] : [])));
+  return { ok: true, shared: { sample, state, place: { stage, part }, ...(clean === undefined ? {} : { clean }), ...(Object.keys(look).length === 0 ? {} : { look }) } };
 }

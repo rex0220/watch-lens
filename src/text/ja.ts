@@ -1,4 +1,4 @@
-import type { ButtonAction, Knob, Phase, StopReason } from '../engine';
+import type { ButtonAction, Knob, Lost, Phase, Restored, StopReason } from '../engine';
 
 // 画面の文（docs/architecture.md 5.7）。英語の辞書（en.ts）は、これと同じ鍵と引数を持つ。
 // 数値は、書き方をそろえるため、文字にしてから渡す。
@@ -72,6 +72,8 @@ export const ja = {
     choose: '段階を選ぶ',
     previous: '前の段階',
     next: '次の段階',
+    /** 過去の位置から進めて、前の時計に戻した記録の手前で止まったとき（5.19） */
+    takesBack: '履歴では、この後で時計を戻しています。Run か Step で、戻した先の時計に移ります。',
     names: { rest: '静止', unlock: '解放', impulse: '衝撃', drop: '落下', hold: '静止' } satisfies Record<Phase, string>,
     /** 読み上げの名前。2 つの「静止」を区別する */
     fullNames: { rest: '解放の前の静止', unlock: '解放', impulse: '衝撃', drop: '落下', hold: '落下の後の静止' } satisfies Record<Phase, string>,
@@ -194,6 +196,18 @@ export const ja = {
         `故障の前の振り角は ${before[0]}、日差は ${before[1]} でした。いまは ${after[0]} と ${after[1]} です。`,
       settling: '落ち着くまでは、値が動くことがあります。',
       sound: '故障は、すべて無くなりました。',
+    },
+    /** 前の時計に戻したこと（5.19）。戻る先は、外した瞬間とは限らないので、「直前」とは書かない */
+    restore: {
+      back: {
+        fork: 'アンクルを外す前の時計に戻しました。',
+        click: 'コハゼを外す前の時計に戻しました。',
+        tooth: '歯を欠く前の時計に戻しました。',
+        all: '故障を入れる前の時計に戻しました。',
+      } satisfies Record<Restored, string>,
+      others: { knobs: 'ほかの故障は、いまの強さでかけ直しました。', parts: 'ほかの故障は、かけ直しました。' },
+      compare: (before: readonly [amplitude: string, rate: string], after: readonly [amplitude: string, rate: string]) =>
+        `戻す前の振り角は ${before[0]}、日差は ${before[1]} でした。いまは ${after[0]} と ${after[1]} です。`,
     },
     open: (name: string, beat: string) => `共有された URL から、${name}の ${beat} ビート目の状態を開きました。`,
   },
@@ -373,9 +387,10 @@ export const ja = {
       healthyBarrel: '1 回転と満巻きの時間は、故障の無いときの値です。',
       magnetized: 'ヒゲゼンマイの強さには、磁気帯びで強くなったぶんも入っています。振動数は、故障の無いときの値です。Q 値が大きいほど、振動が減りにくくなります。',
       ratchetFree: '香箱の軸に付いています。コハゼが無いので、巻いてもゼンマイがすぐに逆にほどけ、巻けません。',
-      removed: '外してあります。付け直すことはできません。「故障の前へ戻る」か Step Back で、外す前に戻ります。',
-      /** 故障の無かったときの記録が、残っていないとき */
-      removedForGood: '外してあります。付け直すことはできません。外す前の記録が残っていれば、Step Back で戻れます。残っていなければ、「故障の無い時計を開く」で始め直します。',
+      /** button は、戻すボタンの名前 */
+      removed: (button: string) => `外してあります。「${button}」で、外す前の時計に戻ります。`,
+      /** 故障の前の時計が書かれていない URL から、開いたとき */
+      removedForGood: '開いた URL に、外す前の時計が書かれていないので、この部品は戻せません。「故障の無い時計を開く」で始め直します。',
       heart: '針とハートカムの付いた軸です。輪列の軸に摩擦ではまっていて、ふだんは一緒に回り、ハンマーに押されると、この軸だけが回ります。摩擦の大きさは、この計算では求めていません。',
     },
   },
@@ -407,17 +422,19 @@ export const ja = {
     },
     parts: '部品',
     remove: { fork: 'アンクルを外す', click: 'コハゼを外す' },
+    /** 外した部品の短い名前。戻せないときは、ボタンにも出す */
     removed: { fork: 'アンクルなし', click: 'コハゼなし' },
+    restore: { fork: 'アンクルを戻す', click: 'コハゼを戻す', tooth: '歯を戻す' } satisfies Record<Lost, string>,
     gear: '歯を欠く歯車',
     breakTooth: '歯を 1 枚欠く',
     broken: (gear: string) => `${gear}の歯欠け`,
     leave: '故障の前へ戻る',
     renew: '故障の無い時計を開く',
-    renewNote: '故障の無かったときの記録が残っていないので、同じモデルを、満巻きの初めの状態で開きます。',
-    /** 振り角と日差。前の値が残っていなければ「—」 */
+    renewNote: '開いた URL に、故障を入れる前の時計が書かれていないので、同じモデルを、満巻きの初めの状態で開きます。',
+    /** 振り角と日差。前の値が分からなければ「—」 */
     compare: (before: readonly [string, string], after: readonly [string, string]) => `故障の前 ${before[0]}・${before[1]} → いま ${after[0]}・${after[1]}`,
     settling: '（落ち着くまで動く）',
-    provisional: '効き目の強さは、仮の値です。外した部品と欠けた歯は、付け直せません。',
+    provisional: '効き目の強さは、仮の値です。「戻す」は、部品を外す前の時計に戻します。',
     level: (name: string, level: number) => `${name} ${level}`,
     /** 読み上げる、つまみの値 */
     valueText: (level: number, effect: string) => `${level}、${effect}`,
@@ -443,7 +460,7 @@ export const ja = {
     jumpsText: (count: string, seconds: string | null) => (seconds === null ? `${count} 回（針は飛ばない）` : `${count} 回、${seconds} 秒`),
     silence: {
       start: 'まだ 3 ビートの音がそろっていません。',
-      changed: '故障を変えたか、巻いた直後です。3 ビートの音がそろうと、値が出ます。',
+      changed: '故障を変えたか、時計を戻したか、巻いた直後です。3 ビートの音がそろうと、値が出ます。',
       stopped: '止まっているので、音がしません。',
       'no-fork': 'アンクルが無いので、音がしません。',
       'no-click': '輪列を押す力が無いので、音がしません。',
@@ -475,9 +492,9 @@ export const ja = {
   },
   share: {
     copy: 'URL をコピー',
-    copied: 'いまの状態の URL をコピーしました。',
+    copied: 'いまの状態と見え方の URL をコピーしました。',
     manual: 'コピーできませんでした。この欄の URL を選んで、コピーしてください。',
-    field: 'いまの状態の URL',
+    field: 'いまの状態と見え方の URL',
     tooFar: 'ビート数が 10 億を超えているので、URL を作れません。',
     close: '閉じる',
     problems: {

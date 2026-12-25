@@ -36,9 +36,10 @@ export const helpEn: HelpTexts = {
         ['Set [Speed] to [Real speed] and press [Run]', 'The ticking appears in the [Timegrapher] as a line of dots. If you cannot see it with [One screen], choose [Sound].'],
         ['Move the [Beat error] slider to the right', 'The line splits in two, because “tick” and “tock” are no longer evenly spaced.'],
         ['Move the [Dry balance pivots] slider to the right', 'Friction increases. The [Amplitude] gradually drops and the watch loses time, as the [Rate] shows. To see it sooner, press [Pause] and then [1 min] next to [Advance].'],
-        ['Press [Back to before the faults]', 'You return to the watch as it was before any fault. If you press [Run] here, it follows the records and the same faults come back.'],
+        ['Press [Pause] if the watch is running, then [Back to before the faults]', 'You return to the watch as it was before any fault. The faults do not come back when you press [Run] from here.'],
         ['Choose [Fourth wheel] under [Wheel to break a tooth off], press [Break a tooth], then [1 h] next to [Advance]', 'The hands jump each time the gap comes round, about once a minute. [Hand jumps] shows how often and by how much. The sound does not change, so the dots do not show it.'],
         ['Press [Back to before the faults], then [Remove fork] and [Run]', 'Nothing holds the teeth any more, so the gears keep racing until the mainspring has run down.'],
+        ['Press [Restore fork]', '[Remove fork] has changed to [Restore fork]. It takes the watch back to before the fork was removed. If the watch is running, it keeps running.'],
       ],
       enjoy: [
         ['Choose [Dial], [Escapement] or another view', 'The drawing changes. With [Overlay] and [Gear train] you can also choose [3D] or [Exploded].'],
@@ -77,7 +78,7 @@ export const helpEn: HelpTexts = {
       part: [{ fit: '[Part]', all: '[Part details]' }, 'Click a part in the drawing, or its name, to see its teeth, diameter, speed, torque and more.'],
       force: [{ fit: '[Path of force]', all: '[Path of force and motion of the parts]' }, 'A table of the parts in the order the force passes through them, from the barrel to the balance.'],
       energy: [{ fit: '[Energy]', all: '[Energy of the balance (this beat)]' }, 'The energy the balance receives and spends during one beat.'],
-      faults: ['[Faults]', 'This is where you put faults in. The sliders go from 0 to 10, and 0 means no fault. The amplitude and rate before the faults and now are shown below. Removed parts and broken teeth cannot be put back; use [Back to before the faults] or [Step Back]. If there is no record from before the faults, as when you open a shared URL with faults in it, [Open a watch without faults] appears instead. It gives you a new, fully wound watch, and the history is lost.'],
+      faults: ['[Faults]', 'This is where you put faults in. The sliders go from 0 to 10, and 0 means no fault. The amplitude and rate before the faults and now are shown below. Press the button for a removed part or a broken tooth again to take the watch back to before that. It does not refit the part in place. [Back to before the faults] goes back to before any fault. If you open a URL that does not say what the watch was like before its faults (one made with v1.5.0 or earlier), [Open a watch without faults] appears instead. It gives you a new, fully wound watch, and the history is lost.'],
       timegrapher: ['[Timegrapher]', 'Works out the rate, the amplitude and the beat error from the times of the ticking sounds and values fixed for each model, without looking inside the watch. With [One screen], choose [Sound] to see it. If the line of dots rises to the right, the watch is gaining; if it falls, it is losing.'],
       jumps: ['[Hand jumps]', 'How many times the hands jumped at a missing tooth, and by how much time. With some wheels, no hand jumps.'],
       sound: ['[♪ Sound]', 'Turns the ticking on and off.'],
@@ -100,9 +101,9 @@ export const helpEn: HelpTexts = {
     {
       heading: 'Going back',
       rows: [
-        ['[Step Back]', 'Undoes the last beat or the last action, such as winding, setting the hands or adding a fault. From the middle of a beat, it returns to the beginning of that beat.'],
+        ['[Step Back]', 'Undoes the last beat or the last action, such as winding, setting the hands, adding a fault or restoring a part. From the middle of a beat, it returns to the beginning of that beat.'],
         ['[History]', 'Move the slider to go to an earlier record. [Latest] returns to the newest one.'],
-        ['After going back', '[Step] and [Run] follow the records again. If you do something new there, or choose [Watch] with a watch, the records after that point are lost.'],
+        ['After going back', '[Step] and [Run] follow the records again. They stop where you restored a part or a tooth, or pressed [Back to before the faults]. Press again to move on to that earlier watch. If you do something new after going back, or choose [Watch] with a watch, the records after that point are lost.'],
       ],
       note: 'The newest 100,000 records are kept. For a watch with 8 beats per second, that is about three and a half hours, so after advancing by [1 day] you cannot return to where you started.',
     },
@@ -156,7 +157,7 @@ export const helpEn: HelpTexts = {
     },
     {
       heading: 'Showing someone else',
-      rows: [['[Copy URL]', 'Makes a link that opens the current state, with the same position within the beat and the same faults. The history is not included.']],
+      rows: [['[Copy URL]', 'Makes a link that opens the current state and view: the same position within the beat, the same faults, the watch before those faults, and the same angle and chosen part in the drawing. The language, [One screen] or [All panels], the speed and the sound stay as the other person has them. The history is not included.']],
     },
     {
       heading: 'What is lost and what is kept',

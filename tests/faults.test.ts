@@ -524,7 +524,7 @@ describe('故障の操作と履歴（LAB-03・LAB-09）', () => {
     const copy = structuredClone(first);
     expect(session.setFault(knob('magnet', 3), true)).toBe('unchanged');
     expect(session.setFault(knob('magnet', 7), true)).toBe('replaced');
-    expect(session.current).toMatchObject({ position: 4, cause: { type: 'fault', change: { knob: 'magnet', level: 7 } }, state: { faults: { magnet: 7 }, beat: 3 }, clean: 3 });
+    expect(session.current).toMatchObject({ position: 4, cause: { type: 'fault', change: { knob: 'magnet', level: 7 } }, state: { faults: { magnet: 7 }, beat: 3 }, clean: { state: before.state, place: { stage: 0, part: 0 } } });
     expect([session.latest, first]).toEqual([4, copy]); // 前に受け取った記録は変わらない
     expect(session.setFault(knob('magnet', 0), true)).toBe('removed');
     expect(session.current).toBe(before);
@@ -556,21 +556,26 @@ describe('故障の操作と履歴（LAB-03・LAB-09）', () => {
     expect([two.oldest, two.latest, two.current.state.beat]).toEqual([4, 4, 4]);
   });
 
-  it('最後に故障の無かった記録の位置を、引き継ぐ', () => {
+  it('いま続いている故障の入る直前の時計を、引き継ぐ。写しは増やさない', () => {
     const session = createSession(small);
     steps(session, 2);
-    session.setFault(knob('magnet', 3), true);
+    const sound = session.current;
+    expect([sound.clean, sound.losses]).toEqual([null, []]);
+    session.setFault(knob('magnet', 3), true, { stage: 2, part: 0.25 });
+    const { clean } = session.current;
+    expect(clean).toEqual({ state: sound.state, place: { stage: 2, part: 0.25 } });
     steps(session, 2);
-    session.setFault({ type: 'tooth', mesh: 1 }, true);
+    session.setFault({ type: 'tooth', mesh: 1 }, true, { stage: 4, part: 0.5 });
     steps(session, 1);
-    expect(session.current.clean).toBe(2);
+    expect(session.current.clean).toBe(clean);
     session.seek(1);
-    expect(session.current.clean).toBe(1); // 過去へ戻れば、そこから見た位置
+    expect(session.current.clean).toBeNull(); // 過去へ戻れば、まだ故障は無い
     session.seek(3);
     session.setFault(knob('magnet', 0), true);
     steps(session, 1);
+    const mended = session.current.state;
     session.setFault(knob('trainOil', 1), true);
-    expect(session.current.clean).toBe(session.current.position - 1); // 一度直した後の故障は、直した後まで戻る
+    expect(session.current.clean!.state).toEqual(mended); // 一度直した後の故障は、直した後まで戻る
 
     const start = session.current.state;
     const opened = createSession(small, { start });
@@ -649,24 +654,25 @@ describe('故障の操作と履歴（LAB-03・LAB-09）', () => {
     expect(restoreState(small, { ...initialState(small), faults, train })).toStrictEqual({ ...initialState(small), faults: { ...NO_FAULTS, tooth: { mesh: 0, at: 2 }, fork: true }, train: { beat: 0, progress: 0, speed: 0 } });
   });
 
-  it('でたらめな操作でも、最後に故障の無かった記録が、単純に探したものと同じ。どの記録も、検査を通って URL から戻せる（LAB-10）', () => {
+  it('でたらめな操作でも、故障の入る直前の時計が、単純に探したものと同じ。どの記録も、検査を通って URL から戻せる（LAB-10）', () => {
     const random = randomNumbers(23);
     const seen: Record<string, number> = {};
     for (const [round, limit] of [1, 2, 3, 15, 1000].entries()) {
       const id = CLOCK_IDS[round % CLOCK_IDS.length]!;
       const movement = sampleMovement(id);
       const session = createSession(movement, { limit });
-      /** 記録ごとに、故障があったか。捨てた記録のぶんも残す */
-      const faulted = [false];
+      /** 記録ごとの、故障の無い状態。故障があれば null。捨てた記録のぶんも残す */
+      const plain = (): State | null => (session.current.state.faults === undefined ? session.current.state : null);
+      const sound = [plain()];
       const add = (): void => {
-        faulted.length = session.current.position;
-        faulted.push(session.current.state.faults !== undefined);
+        sound.length = session.current.position;
+        sound.push(plain());
       };
       for (let i = 0; i < 1500; i += 1) {
         const kind = random();
         const at = session.current.position;
         if (kind < 0.35) {
-          for (let count = Math.floor(random() * 6); count >= 0; count -= 1) if (session.current.position < session.latest || session.step() === null) if (session.current.position === faulted.length) add();
+          for (let count = Math.floor(random() * 6); count >= 0; count -= 1) if (session.current.position < session.latest || session.step() === null) if (session.current.position === sound.length) add();
         } else if (kind < 0.4) session.seek(session.oldest + Math.floor(random() * (session.latest - session.oldest + 1)));
         else if (kind < 0.45) session.stepBack();
         else if (kind < 0.5) {
@@ -676,20 +682,28 @@ describe('故障の操作と履歴（LAB-03・LAB-09）', () => {
           add();
         } else if (kind < 0.56) {
           session.reset();
-          faulted.length = 1;
+          sound.length = 1;
+        } else if (kind < 0.62) {
+          const what = (['fork', 'click', 'tooth', 'all'] as const)[Math.floor(random() * 4)]!;
+          const { faults } = session.current.state;
+          const lost = what === 'all' ? faults !== undefined : what === 'tooth' ? faults?.tooth != null : faults?.[what] === true;
+          expect(session.restore(what)).toBe(lost);
+          seen[`restore ${lost}`] = (seen[`restore ${lost}`] ?? 0) + 1;
+          if (lost) add();
         } else {
           const change: FaultChange =
             random() < 0.94 ? knob(KNOBS[Math.floor(random() * 2)]!, Math.floor(random() * 3)) : random() < 0.7 ? { type: 'tooth', mesh: 1 } : { type: 'remove', part: random() < 0.5 ? 'fork' : 'click' };
           const result = session.setFault(change, random() < 0.8);
           seen[result] = (seen[result] ?? 0) + 1;
           if (result === 'added') add();
-          if (result === 'replaced') faulted[at] = session.current.state.faults !== undefined;
-          if (result === 'removed') faulted.length = at;
+          if (result === 'replaced') sound[at] = plain();
+          if (result === 'removed') sound.length = at;
         }
-        const { state, position, clean } = session.current;
-        expect(faulted.length).toBe(session.latest + 1);
-        const expected = faulted.lastIndexOf(false, position);
-        expect([round, i, clean]).toEqual([round, i, expected < 0 ? null : expected]);
+        const { state, position, clean, losses } = session.current;
+        expect(sound.length).toBe(session.latest + 1);
+        const expected = state.faults === undefined ? null : sound.slice(0, position).filter((each) => each !== null).at(-1);
+        expect([round, i, clean?.state ?? null]).toEqual([round, i, expected]);
+        expect(losses.map(({ part }) => part).sort()).toEqual((['click', 'fork', 'tooth'] as const).filter((part) => (part === 'tooth' ? state.faults?.tooth != null : state.faults?.[part] === true)));
         const beat = beatFrom(movement, state);
         const place = typeof beat === 'string' ? { stage: 0, part: 0 } : placeOf(beat, beat.seconds * random());
         const text = encodeShare({ sample: id, state, place })!;
@@ -698,7 +712,7 @@ describe('故障の操作と履歴（LAB-03・LAB-09）', () => {
         expect(opened.shared.state).toStrictEqual(state);
       }
     }
-    expect(Object.keys(seen).sort()).toEqual(['added', 'removed', 'replaced', 'unchanged']);
+    expect(Object.keys(seen).sort()).toEqual(['added', 'removed', 'replaced', 'restore false', 'restore true', 'unchanged']);
     for (const [result, count] of Object.entries(seen)) expect([result, count > 30]).toEqual([result, true]);
   });
 

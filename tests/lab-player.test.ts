@@ -141,7 +141,7 @@ describe('つまみを動かしたときの、履歴と位置（LAB-09・STP-02�
     expect(player.behind).toBe(true);
     const { position } = player.record;
     for (const change of [knob('magnet', 5), FORK, { type: 'tooth', mesh: 1 } as const]) player.setFault(change);
-    player.leaveFaults();
+    player.restore('all');
     expect([player.record.position, player.record.state.faults]).toEqual([position, undefined]);
   });
 });
@@ -208,33 +208,7 @@ describe('部品を外したときの位置と、角穴車（LAB-05）', () => {
   });
 });
 
-describe('「故障の前へ戻る」と、さかのぼって読む記録（LAB-03・LAB-07）', () => {
-  it('最後に故障の無かった記録へ移る。故障が無いか、記録が残っていなければ、何もしない', () => {
-    const player = ran(make(), 2);
-    expect(player.healthy).toBeNull();
-    const before = player.record;
-    player.setFault(knob('magnet', 5));
-    ran(player, 1);
-    player.setFault(FORK);
-    ran(player, 1);
-    expect(player.healthy).toBe(before);
-    player.leaveFaults();
-    expect([player.record, player.seconds, player.healthy]).toEqual([before, 0, null]);
-    player.leaveFaults();
-    expect(player.record).toBe(before);
-
-    const opened = make(small, { opening: { state: player.latest > 0 ? { ...initialState(small), faults: { trainOil: 1, palletOil: 0, balanceOil: 0, magnet: 0, beatError: 0, tooth: null, fork: false, click: false } } : initialState(small), place: { stage: 0, part: 0 } } });
-    ran(opened, 1);
-    const kept = at(opened);
-    opened.leaveFaults();
-    expect([opened.healthy, at(opened)]).toEqual([null, kept]);
-
-    const short = make(small, { limit: 5 });
-    short.setFault(knob('magnet', 5));
-    ran(short, 2);
-    expect(short.healthy).toBeNull();
-  });
-
+describe('さかのぼって読む記録（LAB-07）', () => {
   it('さかのぼった記録は、頼んだ秒数を覆い、古い順で、いまの記録で終わる。位置は動かない', () => {
     const player = ran(make(), 40.05);
     player.setFault(knob('magnet', 5));

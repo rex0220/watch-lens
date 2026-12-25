@@ -38,7 +38,7 @@ export {
   type Zero,
   windMainspring,
 } from './state';
-export { type Beat, type BeatEnergy, beatFrom, energyOf, type Phase, type Place, placeOf, type Pose, poseAt, restingPose, secondsOf, type Segment, shareOf, type StopReason } from './beat';
+export { type Beat, type BeatEnergy, beatFrom, carryPlace, energyOf, type Phase, type Place, placeOf, type Pose, poseAt, restingPose, secondsOf, type Segment, shareOf, type StopReason } from './beat';
 export {
   type Breakable,
   breakable,
@@ -57,6 +57,18 @@ export {
 export { beatsLeft, jumpsAt, SPIN_SECONDS, type Spin, type Train, turnedAt } from './train';
 export { BALANCE_DRAG, MAGNET_STIFFNESS, PALLET_LOSS, TRAIN_LOSS } from './works';
 export { type ButtonAction, type ButtonCause, kickOf, type Measured, measure, nextAction, pressButton } from './stopwatch';
-export { MAX_SHARED_BEATS, restoreState } from './restore';
+export { isEarlier, MAX_SHARED_BEATS, restoreState } from './restore';
 export { type BodyReading, DIAL_SECONDS, dialSeconds, type HandReading, inspect, type Reading } from './inspect';
-export { type Cause, createSession, DEFAULT_HISTORY_LIMIT, type FaultResult, type HistoryRecord, type Session, type SessionOptions } from './session';
+export {
+  type Before,
+  type Cause,
+  createSession,
+  DEFAULT_HISTORY_LIMIT,
+  type FaultResult,
+  type HistoryRecord,
+  type Loss,
+  type Lost,
+  type Restored,
+  type Session,
+  type SessionOptions,
+} from './session';

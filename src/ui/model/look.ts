@@ -1,4 +1,4 @@
-import type { Gear, Movement, State } from '../../engine';
+import type { Gear, Movement } from '../../engine';
 import { bodyKey, carriesForce, isControlKey, type PartKey } from './parts';
 
 // 画面の見え方（docs/architecture.md 5.6・5.14・5.17）。見本を替えても保つ。
@@ -7,11 +7,8 @@ import { bodyKey, carriesForce, isControlKey, type PartKey } from './parts';
 export const MODES = ['learn', 'lab', 'enjoy'] as const;
 export type Mode = (typeof MODES)[number];
 
-/** 別の時計を開いた後の表示。故障があれば「試す」で開き、ストップウォッチは「試す」に出さない（LAB-01・LAB-12）。state は、渡された状態（共有 URL） */
-export function modeAfter(mode: Mode, { control }: Movement, state?: State): Mode {
-  if (state?.faults !== undefined) return 'lab';
-  return mode === 'lab' && control !== null ? 'learn' : mode;
-}
+/** 別のモデルを選んだ後の表示。ストップウォッチは「試す」に出さない（LAB-12） */
+export const modeAfter = (mode: Mode, { control }: Movement): Mode => (mode === 'lab' && control !== null ? 'learn' : mode);
 
 /** 表示のボタンを押したときに、すること。 */
 export interface Switching {
@@ -50,6 +47,7 @@ export interface LayerSets {
   readonly usual: Layers;
   readonly spread: Layers;
 }
+export const FIRST_LAYERS: LayerSets = { usual: INITIAL_LAYERS, spread: SPREAD_LAYERS };
 /** いまの見方で使う層は、どちらか */
 export const layerSide = (stance: Stance): keyof LayerSets => (stance === 'spread' ? 'spread' : 'usual');
 

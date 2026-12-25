@@ -3,6 +3,7 @@ import {
   type Beat,
   type BeatEnergy,
   beatFrom,
+  type Before,
   clockJumped,
   energyOf,
   type FaultChange,
@@ -14,6 +15,7 @@ import {
   jumpingOf,
   jumpsAt,
   kickOf,
+  KNOBS,
   MAGNET_STIFFNESS,
   measure,
   type Movement,
@@ -22,6 +24,7 @@ import {
   type Phase,
   type Place,
   poseAt,
+  type Restored,
   secondsOf,
   springTorque,
   type State,
@@ -112,7 +115,7 @@ export type Happening =
   | { readonly kind: 'beat'; readonly energy: BeatEnergy; readonly secondHand: number | null; readonly jumps: Jumps | null; readonly free: boolean }
   /** まとめて進めた。weakened は、もらう仕事が減って、振り角も下がったか */
   | { readonly kind: 'skip'; readonly beats: number; readonly before: Condition; readonly after: Condition; readonly weakened: boolean; readonly jumps: Jumps | null }
-  /** 故障を変えた。before は、故障の無かったときの調子で、その記録がもう無ければ null。after は、いまの調子（LAB-11） */
+  /** 故障を変えた。before は、故障の入る直前の調子で、分からなければ null。after は、いまの調子（LAB-11） */
   | {
       readonly kind: 'fault';
       readonly change: FaultChange;
@@ -131,6 +134,15 @@ export type Happening =
       readonly train: FreeTrain | null;
       /** 変える前から、ゼンマイがほどけきっていたか */
       readonly empty: boolean;
+    }
+  /** 前の時計に戻した。before は、戻す前の調子で、前の記録が残っていなければ null。after は、いまの調子（5.19） */
+  | {
+      readonly kind: 'restore';
+      readonly what: Restored;
+      /** 戻した後も残っている故障。knobs は、つまみの故障がある、parts は、つまみは 0 で、部品（歯）だけ */
+      readonly others: 'none' | 'knobs' | 'parts';
+      readonly before: Condition | null;
+      readonly after: Condition;
     }
   /** 巻いた。残りの巻き数と、ゼンマイのトルク（N·m）の、前と後 */
   | {
@@ -285,10 +297,10 @@ function halted(movement: Movement, before: State, state: State, place: Place): 
 
 /**
  * 記録ができたわけを求める。previous は 1 つ前の記録で、残っていなければ null。opened は、共有 URL の状態から始めたか。
- * healthy は、この記録より前で、最後に故障の無かった記録で、残っていなければ null。now は、いまの状態で、省けばこの記録のもの。
+ * healthy は、故障の入る直前の時計で、分からなければ null。now は、いまの状態で、省けばこの記録のもの。
  * 説明することが無ければ null。「0 に戻す」で針が回る向きは、ハンマーとハートカムの形で決まるので、図の側（`model/story.ts`）で求める。
  */
-export function happeningOf(movement: Movement, { cause, state }: HistoryRecord, previous: HistoryRecord | null, opened: boolean, healthy: HistoryRecord | null = null, now: State = state): Happening | null {
+export function happeningOf(movement: Movement, { cause, state }: HistoryRecord, previous: HistoryRecord | null, opened: boolean, healthy: Before | null = null, now: State = state): Happening | null {
   if (cause.type === 'initial') return opened ? { kind: 'open', name: movement.name, beat: state.beat } : null;
   if (cause.type === 'hands') return { kind: 'hands', clock: cause.clock };
   if (cause.type === 'start') return launched(movement, state);
@@ -308,6 +320,16 @@ export function happeningOf(movement: Movement, { cause, state }: HistoryRecord,
       going: typeof next === 'string' ? 'stopped' : next.spin === null ? 'beating' : 'free',
       train: now.train === undefined ? null : freeTrain(now, next),
       empty: previous !== null && isUnwound(movement, previous.state),
+    };
+  }
+  if (cause.type === 'restore') {
+    const { faults } = state;
+    return {
+      kind: 'restore',
+      what: cause.what,
+      others: faults === undefined ? 'none' : KNOBS.some((knob) => faults[knob] !== 0) ? 'knobs' : 'parts',
+      before: previous === null ? null : conditionOf(movement, previous.state),
+      after: conditionOf(movement, now),
     };
   }
   if (previous === null) return null;

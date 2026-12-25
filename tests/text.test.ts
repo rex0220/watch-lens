@@ -270,7 +270,7 @@ describe('いまの状態になったわけの解説（UI-04・5.7）', () => {
   it('1 歯だけ巻けたときは、英語の数をそろえる', () => {
     const state = initialState(small);
     const wound = { ...state, wound: state.wound + 1 };
-    const found = happeningOf(small, { position: 1, cause: { type: 'wind', teeth: 1 }, state: wound, clean: 1 }, { position: 0, cause: { type: 'initial' }, state, clean: 0 }, false);
+    const found = happeningOf(small, { position: 1, cause: { type: 'wind', teeth: 1 }, state: wound, clean: null, losses: [] }, { position: 0, cause: { type: 'initial' }, state, clean: null, losses: [] }, false);
     expect(tellHappening(found!, en)[0]).toContain('by 1 tooth (0.0');
   });
 

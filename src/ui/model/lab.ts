@@ -31,7 +31,7 @@ export function faultNames(movement: Movement, faults: Faults | undefined, text:
   ];
 }
 
-/** 故障の前と、いまの、振り角と日差（LAB-11）。前の記録が残っていなければ「—」 */
+/** 故障の前と、いまの、振り角と日差（LAB-11）。前の時計が分からなければ「—」 */
 export function comparison({ movement, healthy, record }: Player, text: Text): string {
   const [before, after] = [healthy === null ? null : conditionOf(movement, healthy.state), conditionOf(movement, record.state)];
   return text.lab.compare(conditionText(before, text), conditionText(after, text));

@@ -97,7 +97,7 @@ describe('表示の切り替え（LAB-01・LAB-12）', () => {
 });
 
 describe('故障の操作（LAB-02〜04）', () => {
-  it('つまみ・部品を外す・歯を欠くで故障が入り、「故障の前へ戻る」で、入れる前に戻る', async () => {
+  it('つまみ・部品を外す・歯を欠くで故障が入り、「戻す」と「故障の前へ戻る」で、入れる前に戻る', async () => {
     show();
     press('試す');
     press('Step');
@@ -110,18 +110,44 @@ describe('故障の操作（LAB-02〜04）', () => {
     const broken = await shared();
     expect(broken).toMatch(/faults=[^&]*4/);
     expect(broken).toMatch(/tooth=/);
-    expect(button(TEXTS.ja.lab.removed.click).disabled).toBe(true);
+    press('コハゼを戻す');
+    expect([buttonNames().includes('コハゼを外す'), (await shared()) === broken]).toEqual([true, false]);
+    press('コハゼを外す');
     press('故障の前へ戻る');
     expect(await shared()).toBe(before);
   });
 
-  it('故障のある URL から開くと「試す」になり、「故障の無い時計を開く」で始め直せる', async () => {
+  it.each(['ja', 'en'] as const)('「外す」と「戻す」が、押すたびに替わる。キーボードの位置は、ボタンに残る（%s）', async (language) => {
+    show();
+    if (language === 'en') press('EN');
+    const { lab, modes } = TEXTS[language];
+    press(modes.lab);
+    const before = await shared(language);
+    for (const [out, back] of [[lab.remove.fork, lab.restore.fork], [lab.remove.click, lab.restore.click], [lab.breakTooth, lab.restore.tooth]] as const) {
+      const pressing = button(out);
+      pressing.focus();
+      for (let i = 0; i < 2; i += 1) {
+        press(out);
+        expect([button(back) === pressing, document.activeElement === pressing, buttonNames().includes(out)]).toEqual([true, true, false]);
+        press(back);
+        expect([button(out) === pressing, await shared(language)]).toEqual([true, before]);
+      }
+    }
+  });
+
+  it('故障のある URL から開くと「試す」になり、「戻す」も使える。故障の前の時計が書かれていなければ、「故障の無い時計を開く」で始め直せる', async () => {
     show();
     press('試す');
+    const before = await shared();
     press('アンクルを外す');
     const broken = await shared();
     cleanup();
     show({ hash: broken });
+    expect([pressed('試す'), buttonNames().includes('故障の無い時計を開く')]).toEqual(['true', false]);
+    press('アンクルを戻す');
+    expect(await shared()).toBe(before);
+    cleanup();
+    show({ hash: broken.replace('v=6', 'v=3').replace(/&before=[^&]*/, '') });
     expect([pressed('試す'), buttonNames().includes('故障の前へ戻る')]).toEqual(['true', false]);
     press('故障の無い時計を開く');
     expect([location.hash, buttonNames().includes('アンクルを外す'), buttonNames().includes('故障の前へ戻る')]).toEqual(['', true, true]);

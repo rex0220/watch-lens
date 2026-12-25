@@ -70,12 +70,10 @@ const html = <Props extends object>(component: (props: Props) => ReactNode, prop
 const handle = (player: Player) => ({ player, act: nothing, sync: nothing, watch: () => nothing, open: nothing, text: ja });
 
 describe('表示の切り替え（LAB-01・LAB-12）', () => {
-  it('故障のある状態を開くと「試す」。ストップウォッチは「試す」に出さない。ほかは変えない', () => {
+  it('モデルを替えても、表示は変えない。ストップウォッチだけは「試す」に出さない', () => {
     const stopwatch = sampleMovement('stopwatch-1');
-    const plain = initialState(small);
-    const faulty = changeFault(small, plain, knob('magnet', 1));
     for (const mode of ['learn', 'lab', 'enjoy'] as const) {
-      expect([mode, modeAfter(mode, small), modeAfter(mode, small, plain), modeAfter(mode, small, faulty)]).toEqual([mode, mode, mode, 'lab']);
+      expect([mode, modeAfter(mode, small)]).toEqual([mode, mode]);
       expect(modeAfter(mode, stopwatch)).toBe(mode === 'lab' ? 'learn' : mode);
     }
   });
@@ -111,7 +109,7 @@ describe('表示の切り替え（LAB-01・LAB-12）', () => {
       const written = page(hash);
       expect([hash, pressed(written), lab(written).includes('aria-disabled="true"'), written.includes('id="fault-magnet"')]).toEqual([hash, mode, barred, mode === '試す']);
     }
-    // 故障のある URL から開いたら、前の記録が無いので「故障の無い時計を開く」になる
+    // 故障の前の時計が書かれていない URL から開いたら、「故障の無い時計を開く」になる
     expect(page(urlOf('small-second-1', FORK))).toContain(ja.lab.renew);
   });
 
@@ -161,16 +159,18 @@ describe('故障の名前と、効き目（LAB-02・LAB-11）', () => {
     expect(KNOBS.map((name) => effectOf(small, undefined, name, ja))).toEqual(Array.from({ length: 5 }, () => 'なし'));
   });
 
-  it('故障の前と、いまの、振り角と日差を並べる。前の記録が無ければ「—」', () => {
+  it('故障の前と、いまの、振り角と日差を並べる。前の記録が捨てられていてもよい。前の時計が分からなければ「—」', () => {
     const player = ran(make(), 60);
     player.setFault(knob('balanceOil', 5));
     ran(player, 240);
     expect(comparison(player, ja)).toMatch(/^故障の前 283\.\d°・-4\.\d+ 秒\/日 → いま 151\.7°・-30\.\d+ 秒\/日$/);
-    const lost = createPlayer(small, { limit: 3 });
-    lost.setAnimated(false);
-    lost.setFault(knob('balanceOil', 5));
-    for (let i = 0; i < 5; i += 1) lost.step();
-    expect(comparison(lost, ja)).toMatch(/^故障の前 —・— → いま 2\d\d/);
+    const short = createPlayer(small, { limit: 3 });
+    short.setAnimated(false);
+    short.setFault(knob('balanceOil', 5));
+    for (let i = 0; i < 5; i += 1) short.step();
+    expect(comparison(short, ja)).toMatch(/^故障の前 284\.0°・-4\.\d+ 秒\/日 → いま 2\d\d/);
+    const opened = createPlayer(small, { opening: { state: short.record.state, place: short.place } });
+    expect(comparison(opened, ja)).toMatch(/^故障の前 —・— → いま 2\d\d/);
   });
 });
 
@@ -184,16 +184,42 @@ describe('故障の欄（LAB-02・LAB-03）', () => {
     expect(page).toContain(ja.lab.provisional);
   });
 
-  it('戻れる記録があれば「故障の前へ戻る」、残っていなければ「故障の無い時計を開く」', () => {
-    const button = (page: string, label: string): string | undefined => [...page.matchAll(/<button[^>]*>/g)].map(({ 0: tag, index }) => (page.slice(index + tag.length).startsWith(label) ? tag : '')).find((tag) => tag !== '');
-    expect(button(panel(make()), ja.lab.leave)).toContain('disabled=""');
+  /** ボタンの、見える名前と、タグ。幅を決めるための見えない名前は、読み上げにも出ない */
+  const buttons = (page: string): ReadonlyMap<string, string> =>
+    new Map([...page.matchAll(/(<button[^>]*>)(.*?)<\/button>/g)].map(([, tag = '', inside = '']) => [inside.replaceAll(/<span[^>]*aria-hidden="true"[^>]*>[^<]*<\/span>/g, '').replaceAll(/<[^>]*>/g, ''), tag]));
+  const off = (tag: string | undefined): boolean | null => (tag === undefined ? null : tag.includes('disabled=""'));
+  const CHANGED = 'border-changed text-changed';
+
+  it('外すボタンは、外すと、故障の色の「戻す」に替わる。歯車の欄は、欠けた歯車を出したまま、選べなくなる', () => {
+    for (const text of [ja, en]) {
+      const shown = (player: Player): string => html(FaultPanel, { ...handle(player), text, selected: null, onRenew: nothing });
+      const { remove, restore, breakTooth, leave } = text.lab;
+      const names = (player: Player) => [...buttons(shown(player))].map(([name, tag]) => [name, off(tag), tag.includes(CHANGED)]);
+      expect(names(make())).toEqual([[leave, true, false], [remove.fork, false, false], [remove.click, false, false], [breakTooth, false, false]]);
+      const broken = make(small, FORK, CLICK, toothOf(small, '二番車'));
+      expect(names(broken)).toEqual([[leave, false, false], [restore.fork, false, true], [restore.click, false, true], [restore.tooth, false, true]]);
+      const [tag = ''] = /<select[^>]*>/.exec(shown(broken)) ?? [];
+      expect([off(tag), /<option value="\d" selected="">([^<]*)/.exec(shown(broken))?.[1]]).toEqual([true, text.name('二番車')]);
+      broken.restore('click');
+      expect(names(broken).slice(1)).toEqual([[restore.fork, false, true], [remove.click, false, false], [restore.tooth, false, true]]);
+      // 替わる名前は、どちらも幅を決めるのに使う
+      for (const page of [shown(make()), shown(broken)]) for (const name of [remove.fork, restore.fork, breakTooth, restore.tooth]) expect(page).toContain(`invisible col-start-1 row-start-1">${name}</span>`);
+      expect(shown(broken)).toContain(text.lab.provisional);
+    }
+  });
+
+  it('故障の前の時計が分からなければ、初めから外れていた部品は戻せず、「故障の無い時計を開く」を出す。後から外した部品は戻せる', () => {
     const broken = make(small, FORK, toothOf(small, '四番車'));
-    expect(button(panel(broken), ja.lab.leave)).not.toContain('disabled=""');
-    for (const label of ['アンクルなし', '四番車の歯欠け']) expect(button(panel(broken), label)).toContain('disabled=""');
-    expect(button(panel(broken), 'コハゼを外す')).not.toContain('disabled=""');
     const opened = createPlayer(small, { opening: { state: broken.record.state, place: { stage: 0, part: 0 } } });
-    expect([button(panel(opened), ja.lab.leave), button(panel(opened), ja.lab.renew)]).toEqual([undefined, expect.not.stringContaining('disabled=""')]);
+    const names = () => [...buttons(panel(opened))].map(([name, tag]) => [name, off(tag)]);
+    expect(names()).toEqual([[ja.lab.renew, false], ['アンクルなし', true], ['コハゼを外す', false], ['四番車の歯欠け', true]]);
     expect(panel(opened)).toContain(`${ja.lab.renewNote}</p>`);
+    opened.setFault(CLICK);
+    expect(names()).toEqual([[ja.lab.renew, false], ['アンクルなし', true], ['コハゼを戻す', false], ['四番車の歯欠け', true]]);
+    // 故障の前の時計が分かれば、開いた後でも戻せる
+    const shared = createPlayer(small, { opening: { state: broken.record.state, place: broken.place, clean: broken.healthy! } });
+    expect([...buttons(panel(shared)).keys()]).toEqual([ja.lab.leave, 'アンクルを戻す', 'コハゼを外す', '歯を戻す']);
+    expect(panel(shared)).not.toContain(ja.lab.renewNote);
   });
 
   it('歯を欠く歯車は、図で選んだ歯車か、いちばん早く飛ぶ歯車から始める。どの時計でも、歯を欠ける歯車だけを並べる', () => {
@@ -369,12 +395,62 @@ describe('解説（LAB-11）', () => {
     player.advance(1, always);
     player.setFault(knob('balanceOil', 0));
     expect(said(player)).toContain(ja.happening.fault.sound); // 動いている間も
-    // 前の記録が残っていなければ「—」
-    const short = createPlayer(small, { limit: 2 });
-    short.setFault(knob('balanceOil', 10));
-    ran(short, 10);
-    short.setFault(knob('balanceOil', 0));
-    expect(said(short)).toContain('故障の前の振り角は —、日差は — でした');
+    // 故障の前の時計が分からなければ「—」
+    const opened = createPlayer(small, { opening: { state: make(small, knob('balanceOil', 10)).record.state, place: { stage: 0, part: 0 } } });
+    ran(opened, 10);
+    opened.setFault(knob('balanceOil', 0));
+    expect(said(opened)).toContain('故障の前の振り角は —、日差は — でした');
+  });
+
+  it('前の時計に戻したら、何を戻したか、ほかの故障をどうしたか、戻す前といまの値を、先に書く（5.19）', () => {
+    for (const text of [ja, en]) {
+      const { back, others } = text.happening.restore;
+      for (const [changes, what, other] of [
+        [[FORK], 'fork', null],
+        [[CLICK, knob('magnet', 3)], 'click', others.knobs],
+        [[toothOf(small, '四番車'), FORK], 'tooth', others.parts],
+        [[FORK, knob('magnet', 3)], 'all', null],
+      ] as const) {
+        const player = make();
+        for (const change of changes) player.setFault(change);
+        ran(player, 3);
+        const [before, wasRate] = [inspect(small, player.record.state).amplitude.toFixed(1), inspect(small, player.record.state).dailyRate];
+        player.restore(what);
+        const page = html(StagePanel, { ...handle(player), text });
+        const [first] = /<p class="mb-1">.*?<\/p>/.exec(page) ?? [''];
+        const after = inspect(small, player.record.state);
+        expect([what, first.includes(back[what]), first.includes(`${before}°`), first.includes(`${after.amplitude.toFixed(1)}°`)]).toEqual([what, true, true, true]);
+        expect([others.knobs, others.parts].map((each) => first.includes(each))).toEqual([other === others.knobs, other === others.parts]);
+        expect(first.includes('—')).toBe(wasRate === null || after.dailyRate === null);
+        expect(page.indexOf(first)).toBeLessThan(page.indexOf('<p class="">'));
+        // 動いている間も出しておき、次に操作するか止まると消える
+        const running = make(small, ...changes);
+        running.run();
+        running.advance(1, always);
+        expect(storyOf(running).happening).toBeNull();
+        running.restore(what);
+        running.advance(1, always);
+        expect([running.motion, said(running, text).includes(back[what])]).toEqual(['run', true]);
+        running.pause();
+        expect(storyOf(running).happening).toBeNull();
+      }
+    }
+  });
+
+  it('過去から進めて、時計を戻した記録の手前で止まったら、わけをいちばん先に書く（5.19）', () => {
+    const player = ran(make(), 1);
+    player.setFault(knob('magnet', 3));
+    ran(player, 2);
+    const { position } = player.record;
+    player.restore('all');
+    player.seek(2);
+    const page = (text: typeof ja): string => html(StagePanel, { ...handle(player), text });
+    expect(page(ja)).not.toContain(ja.stage.takesBack);
+    ran(player, 5);
+    expect(player.record.position).toBe(position);
+    for (const text of [ja, en]) expect(page(text)).toMatch(new RegExp(`px?[^>]*"><p class="mb-1 font-semibold">${text.stage.takesBack}</p>`));
+    player.run();
+    expect(page(ja)).not.toContain(ja.stage.takesBack);
   });
 
   it('部品を外して止まったときは、計算できないとは書かない', () => {
@@ -565,8 +641,8 @@ describe('部品の表と値（UI-05・UI-08・LAB-11）', () => {
       expect([name, state, speed.startsWith('-')]).toEqual([name, 'turning', before.speed.startsWith('-')]);
       expect(Math.abs(Number.parseFloat(speed.replaceAll(',', '')))).toBeGreaterThan(1000 * Math.abs(Number.parseFloat(before.speed)));
     }
-    expect(facts(player, 'fork').note).toBe(ja.part.notes.removed);
-    // 前の記録が無ければ、「故障の前へ戻る」は使えない
+    expect(facts(player, 'fork').note).toBe('外してあります。「アンクルを戻す」で、外す前の時計に戻ります。');
+    // 外す前の時計が分からなければ、戻せない
     const opened = createPlayer(small, { opening: { state: player.record.state, place: { stage: 4, part: 0 } } });
     expect([opened.healthy, facts(opened, 'fork').note]).toEqual([null, ja.part.notes.removedForGood]);
   });
@@ -574,7 +650,11 @@ describe('部品の表と値（UI-05・UI-08・LAB-11）', () => {
   it('コハゼを外すと、輪列は止まり、トルクは 0。アンクルは、振り石に合わせて動く', () => {
     const list = rows(make(small, CLICK));
     for (const { key, state } of list.filter(({ key }) => key !== 'fork' && key !== 'balance')) expect([key, state]).toEqual([key, 'still']);
-    expect(facts(make(small, CLICK), 'click').note).toBe(ja.part.notes.removed);
+    expect(facts(make(small, CLICK), 'click').note).toBe('外してあります。「コハゼを戻す」で、外す前の時計に戻ります。');
+    // 開いた後に自分で外した部品は、故障の前の時計が分からなくても、戻せる
+    const opened = createPlayer(small, { opening: { state: make(small, FORK).record.state, place: { stage: 4, part: 0 } } });
+    opened.setFault(CLICK);
+    expect([facts(opened, 'fork').note, facts(opened, 'click').note]).toEqual([ja.part.notes.removedForGood, expect.stringContaining('「コハゼを戻す」')]);
     // 1 件の間に、アンクルの速さが 0 でないところがある
     const player = make(small, CLICK);
     const speeds = Array.from({ length: 200 }, (_, i) => {

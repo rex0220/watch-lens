@@ -522,7 +522,7 @@ describe('音の予約と取り消し（UI-11・AD-20）', () => {
         play(player, box, 1);
         expect(box.log.booked).toHaveLength(silentFrom);
         // 故障の前へ戻って動かせば、また鳴る
-        player.leaveFaults();
+        player.restore('all');
         box.ticker.follow(player, true);
         player.run();
         box.ticker.follow(player, true);

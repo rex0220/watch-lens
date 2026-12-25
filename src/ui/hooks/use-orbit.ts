@@ -1,6 +1,6 @@
 import { type MouseEvent, type PointerEvent, useCallback, useRef, useState, useSyncExternalStore } from 'react';
 import type { PartKey } from '../model/parts';
-import { createTurntable, type Shown, type Turntable } from '../model/turntable';
+import { createTurntable, type Facing, type Shown, type Turntable } from '../model/turntable';
 import type { Selecting } from '../panels/Selectable';
 
 // 図の向き（model/turntable.ts）を、描画の時刻と画面につなぐ。
@@ -17,8 +17,9 @@ export interface Turn {
   readonly subscribe: (listener: () => void) => () => void;
 }
 
-function createTurn(): Turn {
+function createTurn(first: Facing): Turn {
   const table = createTurntable();
+  table.face(first);
   const listeners = new Set<() => void>();
   let frame = 0;
   let before = 0;
@@ -60,8 +61,8 @@ function createTurn(): Turn {
   };
 }
 
-/** 向きは、画面を替えても保つ。ブラウザーには覚えない */
-export const useTurn = (): Turn => useState(createTurn)[0];
+/** 向きは、画面を替えても保つ。ブラウザーには覚えない。first は、初めの姿 */
+export const useTurn = (first: Facing): Turn => useState(() => createTurn(first))[0];
 
 /** 向きから読んだ値。変わったときだけ、使った部品を描き直す。 */
 export const useShown = <T>({ table, subscribe }: Turn, read: (shown: Shown) => T): T => useSyncExternalStore(subscribe, () => read(table.shown));

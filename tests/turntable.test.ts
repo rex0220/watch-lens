@@ -10,7 +10,7 @@ import { forceRoute, frameOf, letteringOf, namedDiscs, routePaths, type Size, si
 import { bounded, FACING, FIRST_ORBITS, type Frame, GAPS, type Lens, lensOf, LIMIT, type Orbit, project } from '../src/ui/model/orbit';
 import { partKeys, type PartKey, partName } from '../src/ui/model/parts';
 import { floorsOf, stackOf } from '../src/ui/model/stack';
-import { createTurntable, PULL, SETTLE, SWING, type Turntable } from '../src/ui/model/turntable';
+import { createTurntable, FRONT, PULL, SETTLE, SWING, type Turntable } from '../src/ui/model/turntable';
 import { randomNumbers } from './helpers';
 
 // 図の向きの操作と、図に重ねる力の道・寸法・名前（UI-12・5.15）
@@ -133,6 +133,28 @@ describe('図の向き（UI-12）', () => {
       change();
       expect(table.shown).toMatchObject({ stance: 'front', orbit: FACING, turning: false });
     }
+  });
+
+  it('決めた姿に、動きを付けずに替わる。使っていない見方の向きは、初めに戻る。行き先の姿は、切り替えの途中でも読める（SHR-03）', () => {
+    const table = entered('solid');
+    table.drag(20, 0);
+    table.flip();
+    table.enter('spread', true);
+    run(table, SWING / 2);
+    expect([table.facing, table.shown.turning]).toEqual([{ stance: 'spread', back: true, orbit: spread }, true]);
+    const facing = { stance: 'spread', back: false, orbit: { yaw: 45.1, pitch: -25, gap: 28 } } as const;
+    table.face(facing);
+    expect([table.facing, table.shown, table.moving]).toEqual([facing, { ...facing, lens: lensOf(facing.orbit, false), turning: false }, false]);
+    table.enter('solid', false);
+    expect(table.shown.orbit).toEqual(solid);
+    table.face(FRONT);
+    expect([table.facing, table.shown.orbit]).toEqual([FRONT, FACING]);
+    table.enter('spread', false);
+    expect(table.shown).toMatchObject({ back: false, orbit: spread });
+    // 初めの向きの値は、書き換えない
+    table.drag(30, 30);
+    expect(createTurntable().facing).toEqual(FRONT);
+    expect(entered('spread').shown.orbit).toEqual({ yaw: 60, pitch: 20, gap: 24 });
   });
 
   it('引いている間は回っている印が付き、手を止めると消える', () => {

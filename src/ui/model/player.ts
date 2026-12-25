@@ -1,7 +1,10 @@
 import {
   type Beat,
   beatFrom,
+  type Before,
   type ButtonAction,
+  carryPlace,
+  type Cause,
   clockRun,
   clockTime,
   createSession,
@@ -19,8 +22,8 @@ import {
   poseAt,
   ratchetTeeth,
   restingPose,
+  type Restored,
   secondsOf,
-  type Cause,
   type State,
   type StopReason,
 } from '../../engine';
@@ -101,6 +104,8 @@ export interface Stretch {
 export interface Opening {
   readonly state: State;
   readonly place: Place;
+  /** 故障があるとき、それを入れる直前の時計。分からなければ省く */
+  readonly clean?: Before | undefined;
 }
 
 export interface PlayerOptions {
@@ -109,11 +114,11 @@ export interface PlayerOptions {
   readonly opening?: Opening | undefined;
 }
 
-/** 動いている間に、故障を変えたこと。previous と healthy は、変えたときのもの */
+/** 動いている間に、故障を変えたか、前の時計に戻したこと。previous と healthy は、変えたときのもの */
 export interface Meddled {
   readonly record: HistoryRecord;
   readonly previous: HistoryRecord | null;
-  readonly healthy: HistoryRecord | null;
+  readonly healthy: Before | null;
 }
 
 export interface Player {
@@ -171,8 +176,8 @@ export interface Player {
   readonly tempo: number;
   /** コハゼを外したので、角穴車がほどける向きに回っているところか */
   readonly unwinding: boolean;
-  /** 故障の入る前の、故障の無い記録。故障が無いか、もう残っていなければ null */
-  readonly healthy: HistoryRecord | null;
+  /** いま続いている故障が入る直前の時計。故障が無いか、開いた URL に書かれていなければ null */
+  readonly healthy: Before | null;
   /** ストップウォッチのボタンを、次に押したときの動き。時計なら null */
   readonly action: ButtonAction | null;
   /** 追い付いてから止めるところか。「ストップ」を、追い付いている間に押した（5.16） */
@@ -183,8 +188,10 @@ export interface Player {
   readonly started: HistoryRecord | null;
   /** 動いている時計の故障を変えてから、止まるか、次に操作するまでの、その変更。解説に出しておく（LAB-11） */
   readonly meddled: Meddled | null;
-  /** いまの記録より前で、最後に故障の無かった記録。healthy と違い、故障をすべて 0 に戻した記録でも求める。残っていなければ null */
-  readonly reference: HistoryRecord | null;
+  /** 解説で比べる、故障の入る直前の時計。healthy と違い、故障をすべて 0 に戻した記録でも求める。分からなければ null */
+  readonly reference: Before | null;
+  /** 止まっていて、次の記録が「前の時計に戻した」ことか。過去の位置から動かすと、その手前で止まる（5.19） */
+  readonly takesBack: boolean;
   /** 1 回の描画で、画面の時間が何秒進んでいるか。描画が遅れたら長くなる。速く回る歯車を描けるかを決める（5.17） */
   readonly interval: number;
   /** ボタンを押したときの、図の動きの進み具合（0〜1）。動いていなければ 1 */
@@ -212,8 +219,8 @@ export interface Player {
   wind(): void;
   /** 故障を変える（LAB-02・03）。同じつまみを、時計を動かさずに続けて動かしたら、履歴の 1 件にまとめる（LAB-09） */
   setFault(change: FaultChange): void;
-  /** 「故障の前へ戻る」。いま続いている故障の入る前の、故障の無い記録へ移る。残っていなければ、何もしない */
-  leaveFaults(): void;
+  /** 外した部品か、欠けた歯を、外す前の時計に戻す。all は「故障の前へ戻る」（AD-34）。戻る先が分からなければ、何もしない */
+  restore(what: Restored): void;
   /** いまの位置までの、seconds 秒ぶんの記録。古い順で、最後がいまの記録。位置は動かない */
   recent(seconds: number): readonly HistoryRecord[];
   /** 針をいまの時刻に合わせ、実時間で動かす。now は、現地の 0 時からのミリ秒（UI-10） */
@@ -227,14 +234,14 @@ export interface Player {
   press(expected: ButtonAction): void;
   /** 「眺める」か。ストップウォッチは、速さを 1 にし、動いていれば、外の時計の差で計る動きに替える（SWT-06） */
   setTimed(on: boolean): void;
-  /** いまの位置から先に続くビートを、記録にあるものから順に返す。「ストップ」の記録か、止まるところで終わる。音の予約に使う */
+  /** いまの位置から先に続くビートを、記録にあるものから順に返す。「ストップ」の記録か、時計を戻した記録か、止まるところで終わる。音の予約に使う */
   coming(): Iterable<Stretch>;
   /** 前の呼び出しから seconds 秒たった。まとめて進めるときと追い付くときは、keepGoing が false を返すまで計算する */
   advance(seconds: number, keepGoing: () => boolean): void;
 }
 
 export function createPlayer(movement: Movement, { limit, opening }: PlayerOptions = {}): Player {
-  const session = createSession(movement, { limit, start: opening?.state });
+  const session = createSession(movement, { limit, start: opening?.state, clean: opening?.clean });
   const control = controlShape(movement);
   let beat: Beat | null = null;
   let stopped: StopReason | null = null;
@@ -311,16 +318,11 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
     pressing = null;
     places = [];
   };
-  /**
-   * 移った記録のビートで、前のビート before の at 秒に当たるところに合わせる。
-   * 巻くか故障を変えると、段階の長さも変わるので、時刻でなく「どの段階の、どこまで進んだか」を保つ。
-   * 部品を外した後の、衝撃の無い 1 件には、段階が無いので、過ぎた時間の割合を保つ（5.17）。
-   */
+  /** 移った記録のビートで、前のビート before の at 秒と同じ場面に合わせる。 */
   const carry = (before: Beat | null, at: number): void => {
     load(0);
     if (beat === null || before === null) return;
-    const same = beat.spin === null ? secondsOf(beat, placeOf(before, at)) : (at / before.seconds) * beat.seconds;
-    seconds = Math.min(same, until);
+    seconds = Math.min(secondsOf(beat, carryPlace(before, placeOf(before, at), beat)), until);
   };
   /** 操作の記録へ移る。ビートの中の位置は保つ。 */
   const keepingPlace = (move: () => void): void => {
@@ -333,8 +335,26 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
     return cause !== null && isOperation(cause);
   };
   const stopAhead = (): boolean => nextCause()?.type === 'stop';
+  const restoreAhead = (): boolean => nextCause()?.type === 'restore';
+  /** 前の時計に戻した記録に移ったら、戻った先の、ビートの中の位置に合わせる。 */
+  const land = (): void => {
+    const { cause } = session.current;
+    if (cause.type !== 'restore') return;
+    load(0);
+    if (beat !== null) seconds = Math.min(secondsOf(beat, cause.place), until);
+  };
+  /** 操作の記録へ、1 つ移る。 */
+  const passOne = (): void => {
+    keepingPlace(() => session.step());
+    land();
+  };
+  /** 時間を進めない操作の記録を、通り過ぎる。時計の時間が戻る記録は、越えずに、その手前で止まる（5.19） */
+  const passUntilRestore = (): void => {
+    if (operationAhead() && !restoreAhead()) keepingPlace(() => { while (operationAhead() && !restoreAhead()) session.step(); });
+  };
+  /** 動かし始めるときは、時計の時間が戻る記録も越える */
   const passOperations = (): void => {
-    if (operationAhead()) keepingPlace(() => { while (operationAhead()) session.step(); });
+    for (passUntilRestore(); restoreAhead(); passUntilRestore()) passOne();
   };
   const stageAt = (at: number): number => (beat === null ? 0 : placeOf(beat, at).stage);
   const startOf = (stage: number): number => beat?.segments[stage]?.from ?? 0;
@@ -356,7 +376,7 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
   };
   /** まだ進めていない時間のぶん、進める。keepGoing が false を返したら、残りは次に回す。止まったら捨てる。 */
   const consume = (keepGoing: () => boolean): void => {
-    passOperations();
+    passUntilRestore();
     for (let count = 1; ; count += 1) {
       if (beat === null) {
         crossStop();
@@ -374,12 +394,12 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
       }
       const cut = stopAhead();
       finishBeat();
-      if (cut) {
-        // 計ったときも、「ストップ」で画面の時間が止まっていた
+      if (!cut) passUntilRestore();
+      if (cut || restoreAhead()) {
+        // 計ったときも、「ストップ」で画面の時間が止まっていた。前の時計に戻した記録は、動いている間に時計の時間が戻らないように、越えない
         halt();
         return;
       }
-      passOperations();
       if (beat !== null && count % CHUNK === 0 && !keepGoing()) return;
     }
   };
@@ -507,8 +527,7 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
       return turning !== null && turning.to < turning.from;
     },
     get healthy() {
-      const { clean, position } = session.current;
-      return clean === null || clean === position || clean < session.oldest ? null : session.record(clean);
+      return session.current.clean;
     },
     get action() {
       return actionOf(session.current.state);
@@ -526,10 +545,12 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
       return meddled;
     },
     get reference() {
-      const { clean, position, cause } = session.current;
+      const { clean, state, cause } = session.current;
       // 故障をすべて 0 に戻した記録は、それ自身が故障の無い記録なので、1 つ前の記録から求める
-      const at = clean !== position ? clean : cause.type === 'fault' ? (player.previous?.clean ?? null) : null;
-      return at === null || at < session.oldest ? null : session.record(at);
+      return state.faults === undefined && cause.type === 'fault' ? (player.previous?.clean ?? null) : clean;
+    },
+    get takesBack() {
+      return motion === IDLE && restoreAhead();
     },
     get interval() {
       return interval;
@@ -570,7 +591,7 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
       if (operationAhead()) {
         halt();
         places.push(seconds);
-        keepingPlace(() => session.step());
+        passOne();
         return;
       }
       begin();
@@ -687,7 +708,7 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
       const before = beat;
       const from = player.woundShown;
       // places があるのは、前の操作の後で、時計を（ビートの中でも）動かしていないとき
-      const result = session.setFault(change, places.length > 0);
+      const result = session.setFault(change, places.length > 0, player.place);
       if (result === 'unchanged') return;
       const { kind } = motion;
       if (kind !== 'run' && kind !== 'live') halt(); // 動いている時計は、故障が入っても動き続ける
@@ -710,18 +731,30 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
       meddled = result !== 'removed' && (motion.kind === 'run' || motion.kind === 'live') ? { record: session.current, previous: player.previous, healthy: player.reference } : null;
       if (change.type === 'remove' && change.part === 'click') turning = animated ? { from, to: ratchetTeeth(movement, session.current.state), share: 0 } : null;
     }),
-    leaveFaults: guarded(() => {
-      const { healthy } = player;
-      if (healthy === null) return;
-      begin();
-      session.seek(healthy.position);
-      load(0);
+    restore: guarded((what) => {
+      const at = seconds;
+      if (!session.restore(what)) return;
+      const going = motion.kind === 'run' || motion.kind === 'live';
+      halt();
+      skippedFrom = null;
+      turning = null;
+      places.push(at);
+      land();
+      if (!going || beat === null) return;
+      // 動いている時計は、戻しても動き続ける。時計が前の時刻に戻るので、実時間からは離れる
+      motion = { kind: 'run' };
+      meddled = { record: session.current, previous: player.previous, healthy: player.reference };
     }),
     recent(span) {
       const { position, state } = session.current;
       const since = state.elapsed + seconds - span;
       let at = position;
-      while (at > session.oldest && session.record(at).state.elapsed > since) at -= 1;
+      for (;;) {
+        const { cause, state: then } = session.record(at);
+        // 前の時計に戻した記録より前は、時刻が前後するので、さかのぼらない
+        if (at === session.oldest || then.elapsed <= since || cause.type === 'restore') break;
+        at -= 1;
+      }
       return Array.from({ length: position - at + 1 }, (_, i) => session.record(at + i));
     },
     sync: guarded((now) => {
@@ -762,6 +795,7 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
       let { state } = session.current;
       for (;;) {
         const cause = causeAt(at + 1);
+        if (cause?.type === 'restore') return; // 再生も、その手前で止まる
         if (cause !== null && isOperation(cause)) {
           at += 1;
           state = session.record(at).state;
@@ -804,7 +838,7 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
         do {
           for (let i = 0; i < CHUNK && left > 0; i += 1) {
             const { beat: before } = session.current.state;
-            if (session.step() !== null) left = 0; // 止まった
+            if (restoreAhead() || session.step() !== null) left = 0; // 時計を戻した記録の手前か、止まったところで終わる
             else left -= session.current.state.beat - before;
           }
         } while (left > 0 && keepGoing());

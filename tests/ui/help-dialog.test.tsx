@@ -165,11 +165,12 @@ describe('「始める前に」（HLP-07）', () => {
   ];
 
   it.each(states.flatMap(([name, reach, linked]) => (['learn', 'lab'] as const).map((mode) => [`${name}・${mode}`, reach, linked, mode] as const)))('%s: 書いたとおりにすれば、モデルを選んだすぐ後と同じに始められる', async (_name, reach, linked, mode) => {
+    const chosenMode = TEXTS.ja.modes[mode];
     show();
+    press(chosenMode);
     const fresh = await shared();
     cleanup();
     reach();
-    const chosenMode = TEXTS.ja.modes[mode];
     if (button(chosenMode).getAttribute('aria-pressed') === 'false') press(chosenMode);
     for (let count = 0; count < 5; count += 1) frame();
     // 文の順: Pause → Reset。共有 URL なら、Reset の代わりに、モデルを選び直す
@@ -183,7 +184,7 @@ describe('「始める前に」（HLP-07）', () => {
     // 初めの手順（「試す」は Run、「学ぶ」は Step）で、故障の無い時計が動く
     press(mode === 'lab' ? 'Run' : 'Step');
     for (let count = 0; count < 200; count += 1) frame();
-    expect(await shared()).toMatch(/^#v=1&.*&beat=[1-9]/);
+    expect(await shared()).toMatch(mode === 'lab' ? /^#v=4&.*&beat=[1-9].*&mode=lab$/ : /^#v=1&.*&beat=[1-9]/);
   });
 });
 

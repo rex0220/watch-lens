@@ -21,8 +21,20 @@ export interface Shown {
   readonly turning: boolean;
 }
 
+/** 見方と、裏ぶたの側から見ているかと、向き。切り替えの途中でない、行き先の姿 */
+export interface Facing {
+  readonly stance: Stance;
+  readonly back: boolean;
+  readonly orbit: Orbit;
+}
+
+/** 正面。初めの見方 */
+export const FRONT: Facing = { stance: 'front', back: false, orbit: FACING };
+
 export interface Turntable {
   readonly shown: Shown;
+  /** 切り替えが終わったときの姿。共有 URL に書く */
+  readonly facing: Facing;
   /** 時間を進める必要があるか */
   readonly moving: boolean;
   /** 「正面・立体・分解」を切り替える。向きは、それぞれが覚えておく */
@@ -35,6 +47,8 @@ export interface Turntable {
   flip(): void;
   /** 初めの向きと、表の側に戻す */
   restore(animated: boolean): void;
+  /** 動きを付けずに、その姿にする。使っていない見方の向きは、初めに戻す（共有 URL。5.19） */
+  face(facing: Facing): void;
   advance(seconds: number): void;
 }
 
@@ -48,8 +62,9 @@ export function createTurntable(): Turntable {
   let still = Infinity;
   let shown: Shown = { stance: 'front', back: false, orbit: FACING, lens: lensOf(FACING, false), turning: false };
 
+  const goalOf = (stance: Stance): Orbit => (stance === 'front' ? FACING : orbits[stance]);
   const show = (stance: Stance, back: boolean): void => {
-    const goal = stance === 'front' ? FACING : orbits[stance];
+    const goal = goalOf(stance);
     const share = swing === null ? 1 : swing.passed / SWING;
     const orbit = swing === null ? goal : between(swing.from, goal, share * share * (3 - 2 * share));
     shown = { stance, back, orbit, lens: lensOf(orbit, back), turning: swing !== null || still < SETTLE };
@@ -79,6 +94,10 @@ export function createTurntable(): Turntable {
     get shown() {
       return shown;
     },
+    get facing() {
+      const { stance, back } = shown;
+      return { stance, back, orbit: goalOf(stance) };
+    },
     get moving() {
       return shown.turning;
     },
@@ -100,6 +119,11 @@ export function createTurntable(): Turntable {
       if (stance === 'front') return;
       orbits[stance] = FIRST_ORBITS[stance];
       go(stance, false, animated);
+    },
+    face({ stance, back, orbit }) {
+      Object.assign(orbits, FIRST_ORBITS);
+      if (stance !== 'front') orbits[stance] = bounded(orbit);
+      go(stance, back, false);
     },
     advance(seconds) {
       if (!shown.turning) return;

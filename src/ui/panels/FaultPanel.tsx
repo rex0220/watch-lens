@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { breakable, type FaultChange, KNOBS, MAX_LEVEL } from '../../engine';
+import { breakable, type FaultChange, KNOBS, type Lost, MAX_LEVEL } from '../../engine';
 import type { Text } from '../../text';
 import type { PlayerHandle } from '../hooks/use-player';
 import { brokenGear, comparison, effectOf, gearToBreak } from '../model/lab';
@@ -13,7 +13,34 @@ interface FaultPanelProps extends Pick<PlayerHandle, 'player' | 'act'> {
   readonly onRenew: () => void;
 }
 
-const BUTTON = 'rounded border border-line px-2.5 py-0.5 text-sm font-semibold text-ink enabled:hover:bg-raised disabled:cursor-not-allowed disabled:text-faint';
+const SHAPE = 'rounded border px-2.5 py-0.5 text-sm font-semibold enabled:hover:bg-raised disabled:cursor-not-allowed disabled:text-faint';
+const BUTTON = `${SHAPE} border-line text-ink`;
+
+interface LossButtonProps {
+  /** 替わりうる名前。いちばん長いものに、幅を合わせる */
+  readonly names: readonly string[];
+  readonly name: string;
+  /** 「戻す」か */
+  readonly out: boolean;
+  readonly disabled: boolean;
+  readonly onClick: () => void;
+}
+
+/** 「外す」と「戻す」が、押すたびに替わるボタン（LAB-03）。幅を決めてあるので、替わっても、隣のボタンが動かない。 */
+function LossButton({ names, name, out, disabled, onClick }: LossButtonProps) {
+  return (
+    <button type="button" disabled={disabled} onClick={onClick} className={out ? `${SHAPE} border-changed text-changed` : BUTTON}>
+      <span className="grid justify-items-center">
+        {names.map((each) => (
+          <span key={each} aria-hidden="true" className="invisible col-start-1 row-start-1">
+            {each}
+          </span>
+        ))}
+        <span className="col-start-1 row-start-1">{name}</span>
+      </span>
+    </button>
+  );
+}
 
 /** 故障の操作（LAB-02〜04・LAB-11）。追い付いている間は、どれも動かせない（5.4）。 */
 export function FaultPanel({ player, act, selected, text, onRenew }: FaultPanelProps) {
@@ -26,7 +53,11 @@ export function FaultPanel({ player, act, selected, text, onRenew }: FaultPanelP
   const mesh = picked?.selected === selected && gears.some((gear) => gear.mesh === picked.mesh) ? picked.mesh : gearToBreak(movement, selected);
   const broken = brokenGear(movement, faults, text);
   const change = (next: FaultChange): void => act((p) => p.setFault(next));
+  /** 故障の前の時計が、分からないか。それを書いていない URL から開いたとき */
   const lost = faults !== undefined && healthy === null;
+  const restorable = (part: Lost): boolean => record.losses.some((loss) => loss.part === part);
+  /** 欠けた歯の噛み合い。戻せるなら、歯車の欄に出したまま、選べなくする */
+  const missing = faults?.tooth?.mesh;
   return (
     <Panel
       title={t.faults}
@@ -36,7 +67,7 @@ export function FaultPanel({ player, act, selected, text, onRenew }: FaultPanelP
             {t.renew}
           </button>
         ) : (
-          <button type="button" disabled={behind || healthy === null} onClick={() => act((p) => p.leaveFaults())} className={BUTTON}>
+          <button type="button" disabled={behind || healthy === null} onClick={() => act((p) => p.restore('all'))} className={BUTTON}>
             {t.leave}
           </button>
         )
@@ -74,18 +105,27 @@ export function FaultPanel({ player, act, selected, text, onRenew }: FaultPanelP
         })}
       </div>
       <div role="group" aria-label={t.parts} className="mt-2 flex flex-wrap items-center gap-1.5">
-        {(['fork', 'click'] as const).map((part) => (
-          <button key={part} type="button" disabled={behind || faults?.[part] === true} onClick={() => change({ type: 'remove', part })} className={BUTTON}>
-            {faults?.[part] === true ? t.removed[part] : t.remove[part]}
-          </button>
-        ))}
-        {broken === null ? (
+        {(['fork', 'click'] as const).map((part) => {
+          const gone = faults?.[part] === true;
+          const out = gone && restorable(part);
+          return (
+            <LossButton
+              key={part}
+              names={[t.remove[part], t.restore[part]]}
+              name={out ? t.restore[part] : gone ? t.removed[part] : t.remove[part]}
+              out={out}
+              disabled={behind || (gone && !out)}
+              onClick={() => (out ? act((p) => p.restore(part)) : change({ type: 'remove', part }))}
+            />
+          );
+        })}
+        {broken === null || restorable('tooth') ? (
           <>
             <select
               aria-label={t.gear}
               title={t.gear}
-              value={mesh}
-              disabled={behind}
+              value={missing ?? mesh}
+              disabled={behind || missing !== undefined}
               onChange={({ target }) => pick({ mesh: Number(target.value), selected })}
               className="rounded border border-line bg-raised px-1.5 py-0.5 text-sm font-semibold text-ink disabled:cursor-not-allowed disabled:text-faint"
             >
@@ -95,9 +135,13 @@ export function FaultPanel({ player, act, selected, text, onRenew }: FaultPanelP
                 </option>
               ))}
             </select>
-            <button type="button" disabled={behind} onClick={() => change({ type: 'tooth', mesh })} className={BUTTON}>
-              {t.breakTooth}
-            </button>
+            <LossButton
+              names={[t.breakTooth, t.restore.tooth]}
+              name={missing === undefined ? t.breakTooth : t.restore.tooth}
+              out={missing !== undefined}
+              disabled={behind}
+              onClick={() => (missing === undefined ? change({ type: 'tooth', mesh }) : act((p) => p.restore('tooth')))}
+            />
           </>
         ) : (
           <button type="button" disabled className={BUTTON}>

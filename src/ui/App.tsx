@@ -1,16 +1,17 @@
 import { useCallback, useRef, useState } from 'react';
 import { energyOf, inspect } from '../engine';
 import { type SampleId, sampleMovement } from '../samples';
-import type { ShareProblem, ShareResult } from '../share';
+import type { ShareProblem } from '../share';
 import { type HelpTab, TEXTS } from '../text';
 import { useLanguage } from './hooks/use-language';
 import { useTurn } from './hooks/use-orbit';
 import { PoseContext, usePlayer } from './hooks/use-player';
-import { clearAddress, readAddress, useAddressChange } from './hooks/use-shared';
+import { addressOf, clearAddress, firstOpened, useAddressChange } from './hooks/use-shared';
 import { useLayout } from './hooks/use-layout';
 import { CLOSED_HELP, helpPlace, helpTop, type HelpView } from './model/help';
-import { type EnjoyView, type Figure, INITIAL_LAYERS, type LabValues, type Layers, type LayerSets, layerSide, LAYOUTS, type Mode, modeAfter, revealing, SPREAD_LAYERS, switchMode, type Values, type View } from './model/look';
+import { type EnjoyView, type Figure, type LabValues, type Layers, type LayerSets, layerSide, LAYOUTS, type Mode, modeAfter, revealing, switchMode, type Values, type View } from './model/look';
 import type { PartKey } from './model/parts';
+import type { Opened } from './model/shared-look';
 import { AllScreen } from './panels/AllScreen';
 import { Segments } from './panels/Button';
 import { ControlPanel } from './panels/ControlPanel';
@@ -21,28 +22,26 @@ import { HelpDialog } from './panels/HelpDialog';
 import { LabAllScreen, LabScreen } from './panels/LabScreen';
 import { ShareButton } from './panels/ShareButton';
 
-const FIRST: SampleId = 'small-second-1';
-
 /** 画面の全体（docs/architecture.md 5.10・5.14・5.17）。「学ぶ」と「試す」には、「1 画面」と「全部並べる」の 2 つの配置がある。 */
 export function App() {
   const [language, setLanguage] = useLanguage();
   const text = TEXTS[language];
-  const [address] = useState(readAddress);
-  const [sample, setSample] = useState<SampleId>(address?.ok ? address.shared.sample : FIRST);
-  const [problem, setProblem] = useState<ShareProblem | null>(address === null || address.ok ? null : address.problem);
-  const handle = usePlayer(() => ({ movement: sampleMovement(sample), opening: address?.ok ? address.shared : undefined }));
-  const [mode, setMode] = useState<Mode>(() => modeAfter('learn', handle.player.movement, handle.player.record.state));
+  const [first] = useState(firstOpened);
+  const [sample, setSample] = useState<SampleId>(first.sample);
+  const [problem, setProblem] = useState<ShareProblem | null>(first.problem);
+  const handle = usePlayer(() => ({ movement: sampleMovement(first.sample), opening: first.opening }));
+  const [mode, setMode] = useState<Mode>(first.look.mode);
   /** ストップウォッチで「試す」を選べないわけを、出しているか（LAB-12） */
   const [barred, setBarred] = useState(false);
-  const [view, setView] = useState<View>('skeleton');
+  const [view, setView] = useState<View>(first.look.view);
   const [enjoyView, setEnjoyView] = useState<EnjoyView>('skeleton');
-  const [layers, setLayers] = useState<LayerSets>({ usual: INITIAL_LAYERS, spread: SPREAD_LAYERS });
-  const turn = useTurn();
-  const [selected, setSelected] = useState<PartKey | null>(null);
+  const [layers, setLayers] = useState<LayerSets>(first.look.layers);
+  const turn = useTurn(first.look.facing);
+  const [selected, setSelected] = useState<PartKey | null>(first.look.selected);
   const [layout, setLayout] = useLayout();
-  const [figure, setFigure] = useState<Figure>(() => (matchMedia('(min-width: 48rem)').matches ? 'both' : 'watch')); // 狭い窓では、並べると小さすぎる
-  const [values, setValues] = useState<Values>('part');
-  const [labValues, setLabValues] = useState<LabValues>('sound');
+  const [figure, setFigure] = useState<Figure>(first.look.figure);
+  const [values, setValues] = useState<Values>(first.look.values);
+  const [labValues, setLabValues] = useState<LabValues>(first.look.labValues);
   const [help, setHelp] = useState<HelpView>(CLOSED_HELP);
   const helpButton = useRef<HTMLButtonElement>(null);
   const { player, act, watch, open, sync } = handle;
@@ -72,20 +71,23 @@ export function App() {
     // 実時間で動いている時計と、「眺める」のストップウォッチから時計に替えたら、針を合わせて動かす。ストップウォッチには、時刻が無い（5.5・5.16）
     open(next, { live: movement.control === null ? player.motion === 'live' : mode === 'enjoy' });
   };
-  // 開いた後に `#` の後ろが変わったときも、同じように開く（5.9）。開けなければ、初めの見本を見せる
+  // 開いた後に `#` の後ろが変わったときも、ページを開いたときと同じ時計と見え方にする。前の見え方も、動かし方も残さない（5.19）
   const change = useCallback(
-    (result: ShareResult<SampleId>): void => {
-      const id = result.ok ? result.shared.sample : FIRST;
-      const next = sampleMovement(id);
-      const opening = result.ok ? result.shared : undefined;
-      setMode((now) => modeAfter(now, next, opening?.state));
-      setBarred(false);
+    ({ sample: id, opening, look, problem: why }: Opened): void => {
       setSample(id);
-      setProblem(result.ok ? null : result.problem);
-      setSelected(null);
-      open(next, { opening, timed: opening?.state.faults === undefined ? undefined : false });
+      setProblem(why);
+      setBarred(false);
+      setMode(look.mode);
+      setView(look.view);
+      setLayers(look.layers);
+      setSelected(look.selected);
+      setFigure(look.figure);
+      setValues(look.values);
+      setLabValues(look.labValues);
+      turn.act((table) => table.face(look.facing));
+      open(sampleMovement(id), { opening, timed: false });
     },
-    [open],
+    [open, turn],
   );
   useAddressChange(change);
   const changeMode = (next: Mode): void => {
@@ -110,7 +112,7 @@ export function App() {
       <Header onHelp={() => setHelp((before) => ({ ...before, open: true }))} helpButton={helpButton} text={text} language={language} onLanguage={setLanguage} mode={mode} onMode={changeMode} barred={movement.control !== null} sample={sample} onSample={choose} locked={player.behind}>
         {mode === 'enjoy' ? null : (
           <>
-            <ShareButton player={player} sample={sample} text={text} />
+            <ShareButton player={player} addressNow={() => addressOf(sample, player, { mode, figure, view, facing: turn.table.facing, layers, selected, values, labValues }, layout)} text={text} />
             <Segments toggle label={text.layout} current={layout} choices={LAYOUTS.map((key) => ({ key, label: text.layouts[key] }))} onChoose={setLayout} />
           </>
         )}

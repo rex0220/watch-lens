@@ -34,15 +34,15 @@ export interface Tick {
   readonly beat: number;
   /** 聞こえた音の時刻（動き始めからの秒数）。1〜3 個 */
   readonly at: readonly number[];
-  /** このビートの初めに、音の変わる操作（故障を変えた、巻いた）があったか */
+  /** このビートの初めに、音の変わる操作（故障を変えた、前の時計に戻した、巻いた）があったか */
   readonly changed: boolean;
 }
 
 export interface Listening {
   readonly ticks: readonly Tick[];
-  /** いちばん新しい音より後に、音の変わる操作（故障を変えた、巻いた）があったか。次の音が鳴るまで、前の値を出さないようにする */
+  /** いちばん新しい音より後に、音の変わる操作があったか。次の音が鳴るまで、前の値を出さないようにする */
   readonly changed: boolean;
-  /** 故障を変えた時刻（動き始めからの秒数） */
+  /** 故障を変えた時刻と、前の時計に戻した時刻（動き始めからの秒数） */
   readonly changes: readonly number[];
   /** いまの時刻（動き始めからの秒数） */
   readonly now: number;
@@ -57,8 +57,9 @@ export function listen(player: Player): Listening {
   const changes: number[] = [];
   let changed = false;
   for (const [index, { cause, state }] of records.entries()) {
-    if (cause.type === 'fault' || cause.type === 'wind') changed = true;
-    if (cause.type === 'fault' && state.elapsed > now - SPAN) changes.push(state.elapsed);
+    const faulted = cause.type === 'fault' || cause.type === 'restore';
+    if (faulted || cause.type === 'wind') changed = true;
+    if (faulted && state.elapsed > now - SPAN) changes.push(state.elapsed);
     const next = records[index + 1];
     if (next !== undefined && next.cause.type !== 'beat') continue; // 次は操作で、時計は進んでいない
     const beat = next === undefined ? playing : beatFrom(movement, state);

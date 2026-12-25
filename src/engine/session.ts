@@ -1,12 +1,30 @@
-import { beatFrom, type StopReason } from './beat';
-import { changeFault, type FaultChange, frozenChange } from './faults';
+import { beatFrom, carryPlace, type Place, type StopReason } from './beat';
+import { changeFault, type FaultChange, frozenChange, KNOBS, type RemovablePart } from './faults';
 import { type ButtonCause, pressButton } from './stopwatch';
 import type { Movement } from './movement/compile';
 import { clockTime, frozenState, initialState, setHands, type State, windMainspring } from './state';
 
+/** 失うもの。外した部品か、欠けた歯 */
+export type Lost = RemovablePart | 'tooth';
+/** 戻すもの。all は、すべての故障 */
+export type Restored = Lost | 'all';
+
+/** 故障を入れる直前の時計。place は、入れたときの、ビートの中の位置 */
+export interface Before {
+  readonly state: State;
+  readonly place: Place;
+}
+
+/** 失ったものと、その直前の時計。 */
+export interface Loss {
+  readonly part: Lost;
+  readonly before: Before;
+}
+
 /**
  * その記録ができた理由。wind の teeth は、実際に巻けた歯の数。hands の clock は、合わせた時刻（0 時からの秒数）。
  * stop は、前の記録から place までの、途中で終わるビート（5.16）。fault の change は、変えたこと（LAB-09）。
+ * restore は、前の時計に戻したこと（AD-34）。この記録だけは、時計の時間が前に戻る。place は、戻った先の、ビートの中の位置。
  */
 export type Cause =
   | { readonly type: 'initial' }
@@ -14,6 +32,7 @@ export type Cause =
   | { readonly type: 'wind'; readonly teeth: number }
   | { readonly type: 'hands'; readonly clock: number }
   | { readonly type: 'fault'; readonly change: FaultChange }
+  | { readonly type: 'restore'; readonly what: Restored; readonly place: Place }
   | ButtonCause;
 
 /** 履歴の 1 件。中の値まで凍結してあるので、外へそのまま渡せる。 */
@@ -22,8 +41,10 @@ export interface HistoryRecord {
   readonly position: number;
   readonly cause: Cause;
   readonly state: State;
-  /** この記録か、それより前で、最後に故障の無かった記録の位置。始まりから故障があれば null。もう残っていないこともある（5.17） */
-  readonly clean: number | null;
+  /** いま続いている故障が入る直前の時計。故障が無いか、開いた URL に書かれていなければ null（5.19） */
+  readonly clean: Before | null;
+  /** いま失っているものと、その直前の時計。失った順。戻る先の分からないものは入らない（5.19） */
+  readonly losses: readonly Loss[];
 }
 
 /**
@@ -59,9 +80,15 @@ export interface Session {
   press(seconds: number): void;
   /**
    * 故障を変える。過去位置なら、後の記録を捨てる。
-   * merge なら、同じつまみを続けて動かした記録を 1 件にまとめる。その記録の後に、ビートの中で時計を動かしていれば、false を渡す
+   * merge なら、同じつまみを続けて動かした記録を 1 件にまとめる。その記録の後に、ビートの中で時計を動かしていれば、false を渡す。
+   * place は、いまのビートの中の位置。戻すときに、そこへ戻る。省くと、ビートの初め
    */
-  setFault(change: FaultChange, merge: boolean): FaultResult;
+  setFault(change: FaultChange, merge: boolean, place?: Place): FaultResult;
+  /**
+   * 失ったものを戻す。all なら、故障をすべて無くす。履歴は消さずに、直前の時計を、新しい 1 件として足す（AD-34）。
+   * ほかの故障は、かけ直す。過去位置なら、後の記録を捨てる。戻る先が分からなければ何もせず、false を返す
+   */
+  restore(what: Restored): boolean;
   /** 始まりの状態だけの履歴に戻す */
   reset(): void;
 }
@@ -70,22 +97,52 @@ export const DEFAULT_HISTORY_LIMIT = 100_000;
 
 const INITIAL: Cause = Object.freeze({ type: 'initial' });
 const BEAT: Cause = Object.freeze({ type: 'beat' });
+const NO_LOSSES: readonly Loss[] = Object.freeze([]);
+
+/** 前の時計を、写して中まで凍結する。渡した側が後で書き換えても、記録は変わらない。 */
+const frozenBefore = (state: State, { stage, part }: Place): Before => Object.freeze({ state: frozenState(state), place: Object.freeze({ stage, part }) });
 
 export interface SessionOptions {
   /** 残す記録の数 */
   readonly limit?: number | undefined;
   /** 始まりの状態。省くと、満巻きで動き始める前。外から来た値は、先に restoreState で検査する */
   readonly start?: State | undefined;
+  /** 始まりの状態に故障があるとき、それを入れる直前の時計。分からなければ省く。外から来た値は、先に検査する */
+  readonly clean?: Before | undefined;
 }
 
 export function createSession(movement: Movement, options: SessionOptions = {}): Session {
   const limit = options.limit ?? DEFAULT_HISTORY_LIMIT;
   if (!Number.isSafeInteger(limit) || limit < 1) throw new RangeError('履歴の上限は、1 以上の整数にしてください');
 
-  /** clean は、1 つ前の記録の clean */
-  const recordOf = (at: number, cause: Cause, state: State, clean: number | null): HistoryRecord =>
-    Object.freeze({ position: at, cause, state, clean: state.faults === undefined ? at : clean });
-  const first = recordOf(0, INITIAL, frozenState(options.start ?? initialState(movement)), null);
+  /** 前の時計の故障を変える。ビートの中の位置も移す */
+  const changed = (before: Before, change: FaultChange): Before => {
+    const state = changeFault(movement, before.state, change);
+    return state === before.state ? before : frozenBefore(state, carryPlace(beatFrom(movement, before.state), before.place, beatFrom(movement, state)));
+  };
+  /** 時計 before から、parts を順に失う。tooth は、歯の欠けた噛み合い */
+  const lose = (before: Before, parts: readonly Lost[], tooth: number): { readonly after: Before; readonly losses: readonly Loss[] } => {
+    let after = before;
+    const losses = parts.map((part) => {
+      const loss: Loss = Object.freeze({ part, before: after });
+      after = changed(after, part === 'tooth' ? { type: 'tooth', mesh: tooth } : { type: 'remove', part });
+      return loss;
+    });
+    return { after, losses };
+  };
+  /** 戻る先（clean と losses）は、故障が無ければ空にする */
+  const recordOf = (at: number, cause: Cause, state: State, { clean, losses }: Pick<HistoryRecord, 'clean' | 'losses'>): HistoryRecord =>
+    Object.freeze({ position: at, cause, state, ...(state.faults === undefined ? { clean: null, losses: NO_LOSSES } : { clean, losses }) });
+  const opened = (): HistoryRecord => {
+    const state = frozenState(options.start ?? initialState(movement));
+    const { faults } = state;
+    if (faults === undefined || options.clean === undefined) return recordOf(0, INITIAL, state, { clean: null, losses: NO_LOSSES });
+    const clean = frozenBefore(options.clean.state, options.clean.place);
+    // 失った順は分からないので、故障の前の時計で、歯・アンクル・コハゼの順に失ったことにする（5.19）
+    const parts: readonly Lost[] = [...(faults.tooth === null ? [] : (['tooth'] as const)), ...(['fork', 'click'] as const).filter((part) => faults[part])];
+    return recordOf(0, INITIAL, state, { clean, losses: Object.freeze(lose(clean, parts, faults.tooth?.mesh ?? 0).losses) });
+  };
+  const first = opened();
   // slots の head 番目からが、残っている記録。古い記録を 1 件捨てるたびに配列を詰めると遅いので、まとめて詰める
   let slots: (HistoryRecord | undefined)[] = [first];
   let head = 0;
@@ -98,11 +155,11 @@ export function createSession(movement: Movement, options: SessionOptions = {}):
     if (found === undefined) throw new RangeError(`記録 ${at} は残っていません（${oldest}〜${latest()}）`);
     return found;
   };
-  const append = (cause: Cause, state: State): void => {
-    const { clean } = record(position);
+  /** back は、戻る先。省くと、いまの記録から引き継ぐ */
+  const append = (cause: Cause, state: State, back: Pick<HistoryRecord, 'clean' | 'losses'> = record(position)): void => {
     slots.length = head + position - oldest + 1; // 過去位置なら、後の記録を捨てる
     position += 1;
-    slots.push(recordOf(position, cause, state, clean));
+    slots.push(recordOf(position, cause, state, back));
     if (slots.length - head <= limit) return;
     slots[head] = undefined;
     head += 1;
@@ -156,16 +213,20 @@ export function createSession(movement: Movement, options: SessionOptions = {}):
       const { state, cause } = pressButton(movement, record(position).state, seconds);
       append(cause, state);
     },
-    setFault(given, merge) {
+    setFault(given, merge, place = { stage: 0, part: 0 }) {
       const change = frozenChange(given);
-      const { cause, state } = record(position);
-      const changed = changeFault(movement, state, change);
-      if (changed === state) return 'unchanged';
+      const { cause, state, clean, losses } = record(position);
+      const next = changeFault(movement, state, change);
+      if (next === state) return 'unchanged';
       const made: Cause = Object.freeze({ type: 'fault', change });
       const before = position === latest() && position > oldest ? record(position - 1) : null;
       const same = cause.type === 'fault' && cause.change.type === 'knob' && change.type === 'knob' && cause.change.knob === change.knob;
       if (!merge || !same || before === null) {
-        append(made, changed);
+        const here = frozenBefore(state, place);
+        append(made, next, {
+          clean: state.faults === undefined ? here : clean,
+          losses: change.type === 'knob' ? losses : Object.freeze([...losses, Object.freeze({ part: change.type === 'tooth' ? 'tooth' : change.part, before: here })]),
+        });
         return 'added';
       }
       if ((before.state.faults?.[change.knob] ?? 0) === change.level) {
@@ -174,8 +235,26 @@ export function createSession(movement: Movement, options: SessionOptions = {}):
         return 'removed';
       }
       // 記録は書き換えずに、差し替える。前に渡した記録は、変わらない
-      slots[head + position - oldest] = recordOf(position, made, changed, before.clean);
+      slots[head + position - oldest] = recordOf(position, made, next, { clean: before.state.faults === undefined ? clean : before.clean, losses: before.losses });
       return 'replaced';
+    },
+    restore(what) {
+      const { state, clean, losses } = record(position);
+      const made = (place: Place): Cause => Object.freeze({ type: 'restore', what, place });
+      if (what === 'all') {
+        if (clean === null) return false;
+        append(made(clean.place), clean.state);
+        return true;
+      }
+      const index = losses.findIndex(({ part }) => part === what);
+      const loss = losses[index];
+      if (loss === undefined) return false;
+      // 直前の時計に、いまのつまみをかけ、後から失ったものを、順に失い直す。先に失ったものは、直前の時計でも失っている
+      const base = KNOBS.reduce((before, knob) => changed(before, { type: 'knob', knob, level: state.faults?.[knob] ?? 0 }), loss.before);
+      const later = losses.slice(index + 1).map(({ part }) => part);
+      const { after, losses: again } = lose(base, later, state.faults?.tooth?.mesh ?? 0);
+      append(made(after.place), after.state, { clean, losses: Object.freeze([...losses.slice(0, index), ...again]) });
+      return true;
     },
     reset() {
       slots = [first];

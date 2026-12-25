@@ -122,7 +122,7 @@ describe('画面のモデルの境界（4.7）', () => {
   });
 
   it.each(files)('%s は、画面の部品（React・DOM）を使わない', (file) => {
-    expect(violations(file, readFileSync(file, 'utf8'), [ENGINE, MODEL, SAMPLES, EXPLAIN, TEXT])).toEqual([]);
+    expect(violations(file, readFileSync(file, 'utf8'), [ENGINE, MODEL, SAMPLES, SHARE, EXPLAIN, TEXT])).toEqual([]);
   });
 
   it('違反を見つけられる', () => {

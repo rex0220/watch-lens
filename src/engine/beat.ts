@@ -248,6 +248,16 @@ export function secondsOf({ segments, seconds: whole }: Beat, { stage, part }: P
   return seconds < end ? seconds : end * (1 - 2 ** -53); // end のすぐ下の小数
 }
 
+/**
+ * 時計に手を加えて、ビートが from から to に替わったとき、同じ場面の位置。段階の長さが変わるので、時刻でなく「どの段階の、どこまで進んだか」を保つ。
+ * 部品を外した後の、衝撃の無い 1 件には、段階が無いので、過ぎた時間の割合を保つ（5.17）。どちらかが止まっていれば、初めの位置。
+ */
+export function carryPlace(from: Beat | StopReason, place: Place, to: Beat | StopReason): Place {
+  if (typeof from === 'string' || typeof to === 'string') return { stage: 0, part: 0 };
+  if (to.spin === null || from.spin !== null) return place;
+  return placeOf(to, (secondsOf(from, place) / from.seconds) * to.seconds);
+}
+
 /** ビートの初めから seconds 秒で、そのビートの時間のどれだけが過ぎたか（0〜1）。途中から始まるビートでは、残りを割り振る（5.16）。 */
 export function shareOf({ start, seconds: whole }: Beat, seconds: number): number {
   const before = start.stopwatch?.from?.share ?? 0;

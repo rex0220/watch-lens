@@ -84,7 +84,7 @@ describe('履歴（STP-01〜STP-05）', () => {
     const before = session.current.state;
     session.setHands(1234);
     // 合わせた時刻を渡さなければ、いまのビートの初めの時刻
-    expect(session.current).toEqual({ position: 11, cause: { type: 'hands', clock: clockTime(movement, { ...before, hands: 1234 }) }, state: { ...before, hands: 1234 }, clean: 11 });
+    expect(session.current).toEqual({ position: 11, cause: { type: 'hands', clock: clockTime(movement, { ...before, hands: 1234 }) }, state: { ...before, hands: 1234 }, clean: null, losses: [] });
     expect(session.latest).toBe(11);
     session.step();
     expect(session.current.state).toMatchObject({ beat: 11, hands: 1234 }); // 進めても残る
@@ -104,7 +104,7 @@ describe('履歴（STP-01〜STP-05）', () => {
     source.setHands(5);
     const start = { ...source.current.state };
     const session = createSession(movement, { start });
-    expect(session.current).toEqual({ position: 0, cause: { type: 'initial' }, state: start, clean: 0 });
+    expect(session.current).toEqual({ position: 0, cause: { type: 'initial' }, state: start, clean: null, losses: [] });
     expect(session.stepBack()).toBe(false);
     steps(session, 3);
     steps(source, 3);
@@ -206,7 +206,7 @@ describe('でたらめな操作を、別に書いた単純な実装と比べる�
   /** エンジンの記録を、上の形に直す。 */
   const simplify = ({ position, cause, state: { beat, wound, hands } }: HistoryRecord): Simple => ({
     position,
-    cause: cause.type === 'wind' ? `巻き上げ ${cause.teeth}` : { initial: '初期状態', beat: 'ビート', hands: '針合わせ', start: 'スタート', stop: 'ストップ', zero: '0 に戻す', fault: '故障' }[cause.type],
+    cause: cause.type === 'wind' ? `巻き上げ ${cause.teeth}` : { initial: '初期状態', beat: 'ビート', hands: '針合わせ', start: 'スタート', stop: 'ストップ', zero: '0 に戻す', fault: '故障', restore: '戻す' }[cause.type],
     beat,
     wound,
     hands,
