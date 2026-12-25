@@ -1,7 +1,11 @@
 import type { Condition, Effects, Happening, Jumps, Scene } from '../explain';
 import { en } from './en';
 import { clock, digits, fixed, lap, orLess, signed, signedWithUnit, span, withUnit } from './format';
+import { helpEn } from './help-en';
+import { type HelpTexts, helpJa } from './help-ja';
 import { type EffectKey, ja } from './ja';
+
+export type { HelpRow, HelpSection, HelpTab, HelpTexts, HelpTopic, ScreenRow } from './help-ja';
 
 // 言語ごとの辞書と、解説の値から文を作る関数（docs/architecture.md 5.7、AD-19）。
 
@@ -13,6 +17,8 @@ export const isLanguage = (value: unknown): value is Language => typeof value ==
 /** ブラウザーの言語から、初めの言語を決める。日本語なら日本語、ほかは英語。 */
 export const languageFor = (preferred: string): Language => (/^ja\b/i.test(preferred) ? 'ja' : 'en');
 export const TEXTS: Readonly<Record<Language, Text>> = { ja, en };
+/** 使い方の案内（5.18） */
+export const HELP_TEXTS: Readonly<Record<Language, HelpTexts>> = { ja: helpJa, en: helpEn };
 
 /** いまの場面の説明。 */
 export function tellScene(scene: Scene, { lang, scene: t, pallets }: Text): string {

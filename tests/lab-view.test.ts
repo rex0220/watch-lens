@@ -116,7 +116,7 @@ describe('表示の切り替え（LAB-01・LAB-12）', () => {
   });
 
   it('ストップウォッチでは「試す」を押せないことと、わけが分かる', () => {
-    const shared = { text: ja, language: 'ja' as const, onLanguage: nothing, mode: 'learn' as const, onMode: nothing, sample: 'small-second-1' as SampleId, onSample: nothing, locked: false, children: null };
+    const shared = { text: ja, language: 'ja' as const, onLanguage: nothing, mode: 'learn' as const, onMode: nothing, sample: 'small-second-1' as SampleId, onSample: nothing, locked: false, onHelp: nothing, children: null };
     const lab = (barred: boolean): string => /<button(?:(?!<button).)*>試す/.exec(html(Header, { ...shared, barred }))![0];
     expect(lab(true)).toContain('aria-disabled="true"');
     expect(lab(true)).toContain(ja.lab.barred);

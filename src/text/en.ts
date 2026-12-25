@@ -34,7 +34,7 @@ export const en: Text = {
     hours: (value) => `${value} h`,
     days: (value) => `${value} days`,
   },
-  sample: 'Sample',
+  sample: 'Model',
   mode: 'Mode',
   modes: { learn: 'Learn', lab: 'Lab', enjoy: 'Watch' },
   layout: 'Layout',
@@ -65,7 +65,7 @@ export const en: Text = {
     withinText: (at, whole) => `${at} / ${whole} ms`,
     timing: {
       pause: 'Stops only the time on the screen, not the balance. “Stop” ends the measurement.',
-      reset: 'Returns the sample to its initial state. “Back to 0” returns the hands to 0.',
+      reset: 'Returns the model to its initial state. “Back to 0” returns the hands to 0.',
       paused: 'Pause has stopped only the time on the screen. The lever is not holding the balance. Press “Stop” to end the measurement.',
     },
     more: 'More controls',
@@ -101,7 +101,7 @@ export const en: Text = {
       'unlock-not-reached': 'Stopped: the swing of the balance is too small for the impulse jewel to reach the pallet fork.',
       'unlock-blocked': 'Stopped: the balance is too weak to pull the pallet off the tooth.',
       'impulse-incomplete': 'Stopped: the escape wheel pushes too weakly, and the balance turns back in the middle of the impulse.',
-      'out-of-model': 'Stopped: this model cannot calculate the motion that would follow (for example, the impulse jewel hitting the outside of the pallet fork, or the balance turning back before the escape wheel tooth has landed).',
+      'out-of-model': 'Stopped: the calculation cannot handle the motion that would follow (for example, the impulse jewel hitting the outside of the pallet fork, or the balance turning back before the escape wheel tooth has landed).',
       'run-down': 'Stopped: the mainspring gives no more power, and the swing of the balance has died down (it counts as died down once it is smaller than the angle at which the impulse jewel would meet the pallet fork).',
     },
     next: {
@@ -244,7 +244,7 @@ export const en: Text = {
     notes: {
       start: 'Lifts the lever, which flicks the balance, and starts the measurement. The time on the screen starts as well.',
       stop: 'Presses the lever on the balance and ends the measurement. Pause stops only the time on the screen, not the balance.',
-      zero: 'Returns both hands to 0 with the hammer. Reset is a different action: it returns the sample to its initial state.',
+      zero: 'Returns both hands to 0 with the hammer. Reset is a different action: it returns the model to its initial state.',
     },
   },
   escapement: {
@@ -349,8 +349,8 @@ export const en: Text = {
     kick: (degrees) => `enough to swing ${degrees}° without friction (placeholder)`,
     notes: {
       ratchet: 'It sits on the barrel arbor and turns only when the watch is wound. The torque is that of the mainspring trying to unwind the arbor.',
-      click: 'It rests in the teeth of the ratchet wheel and keeps the mainspring from unwinding backwards. The model does not include its pivot or the direction of contact, so the force on the click is not calculated.',
-      fork: 'The efficiency is the share of the work done by the escape wheel in the impulse that reaches the balance. This model gathers all the losses on the way into it.',
+      click: 'It rests in the teeth of the ratchet wheel and keeps the mainspring from unwinding backwards. The calculation leaves out its pivot and the direction of contact, so the force on the click is not calculated.',
+      fork: 'The efficiency is the share of the work done by the escape wheel in the impulse that reaches the balance. The calculation gathers all the losses on the way into it.',
       balance: 'The hairspring stiffness follows from the moment of inertia and the beat rate. The higher the Q factor, the more slowly the swing dies away.',
       outside: 'The motion work has no torque because the weight and friction of the hands are ignored.',
       counter: 'The minute counter has no torque because the weight and friction of the hands are ignored.',
@@ -363,7 +363,7 @@ export const en: Text = {
       ratchetFree: 'It sits on the barrel arbor. Without the click the mainspring unwinds again at once, so the watch cannot be wound.',
       removed: 'This part was removed. It cannot be put back; use “Back to before the faults” or Step Back to return to where it was still in place.',
       removedForGood: 'This part was removed and cannot be put back. Step Back returns to where it was still in place, if that record is left. Otherwise start again with “Open a watch without faults”.',
-      heart: 'This arbor carries a hand and its heart cam. It is held on a gear train arbor by friction: the two normally turn together, and when the hammer pushes, only this arbor turns. The model does not calculate the friction.',
+      heart: 'This arbor carries a hand and its heart cam. It is held on a gear train arbor by friction: the two normally turn together, and when the hammer pushes, only this arbor turns. The friction is not calculated.',
     },
   },
   parts: {
@@ -376,7 +376,7 @@ export const en: Text = {
     perMinute: (value) => `${value} rev/min`,
     perSecond: (value) => `${value} °/s`,
     speedNote:
-      'Gears: angles and speeds are positive clockwise, and speeds are averages at the nominal beat rate. Pallet fork and balance: positive in the direction the escape wheel turns, and speeds are the values at this instant. This model does not calculate the torque on the pallet fork.',
+      'Gears: angles and speeds are positive clockwise, and speeds are averages at the nominal beat rate. Pallet fork and balance: positive in the direction the escape wheel turns, and speeds are the values at this instant. The torque on the pallet fork is not calculated.',
     speedNowNote: 'Gears: positive clockwise. Pallet fork and balance: positive in the direction the escape wheel turns. All speeds are the values at this instant.',
   },
   lab: {
@@ -398,14 +398,14 @@ export const en: Text = {
     broken: (gear) => `${gear}: tooth missing`,
     leave: 'Back to before the faults',
     renew: 'Open a watch without faults',
-    renewNote: 'There is no record left from before the faults, so this opens the same sample fully wound, in its initial state.',
+    renewNote: 'There is no record left from before the faults, so this opens the same model fully wound, in its initial state.',
     compare: (before, after) => `Before: ${before[0]}, ${before[1]} → now: ${after[0]}, ${after[1]}`,
     settling: ' (until it settles)',
     provisional: 'Placeholder strengths. Removed parts and broken teeth cannot be put back.',
     level: (name, level) => `${name} ${level}`,
     valueText: (level, effect) => `${level}, ${effect}`,
     withoutPart: (name) => `${name} (removed)`,
-    barred: 'Faults can be tried on the watch samples only, not on the stopwatch.',
+    barred: 'Faults can be tried on the watch models only, not on the stopwatch.',
     notice: (faults) => `Faults: ${faults}`,
     open: 'Open in Lab',
     whirl: (list) => `Turning too fast to draw the teeth (actual turns per second): ${list}`,
@@ -463,7 +463,7 @@ export const en: Text = {
     problems: {
       unreadable: 'The shared URL could not be read; it was cut off or changed. Showing the initial state.',
       newer: 'The shared URL was made by a newer version of this page. Reload the page. Showing the initial state.',
-      'unknown-sample': 'This page does not have the sample in the shared URL. Showing the initial state.',
+      'unknown-sample': 'This page does not have the model in the shared URL. Showing the initial state.',
       impossible: 'The values in the shared URL cannot occur in this watch. Showing the initial state.',
     },
   },

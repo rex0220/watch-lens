@@ -1,0 +1,90 @@
+import { cleanup } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { TEXTS } from '../../src/text';
+import { button, buttonNames, choose, press, settle, shared, show, slide } from './page';
+import { frame, fullscreen } from './setup';
+
+// ボタンを実際に押すテスト（付録 B.24 の B-03 で見送ったもの）: 言語・表示・故障の切り替え。
+
+const pressed = (name: string): string | null => button(name).getAttribute('aria-pressed');
+
+describe('言語の切り替え（UI-04）', () => {
+  it('「JA」「EN」。読み上げの名前は見える文字のまま、重ねると「日本語」「English」', async () => {
+    show();
+    const looks = ['JA', 'EN'].map((name) => button(name)).map((each) => [each.textContent, each.getAttribute('aria-label'), each.title, each.lang, each.getAttribute('aria-pressed')]);
+    expect(looks).toEqual([
+      ['JA', null, '日本語', 'ja', 'true'],
+      ['EN', null, 'English', 'en', 'false'],
+    ]);
+    // 切り替えても、時計の状態は変わらない
+    press('Step');
+    settle();
+    slide('within', 300);
+    const before = await shared();
+    press('EN');
+    expect([pressed('JA'), pressed('EN'), document.documentElement.lang]).toEqual(['false', 'true', 'en']);
+    expect(await shared('en')).toBe(before);
+    press('JA');
+    expect(await shared()).toBe(before);
+  });
+});
+
+describe('表示の切り替え（LAB-01・LAB-12）', () => {
+  it('「学ぶ」「試す」「眺める」を替えられる。「眺める」は針を合わせて動き、「学ぶ」へ戻っても動いている', () => {
+    show();
+    press('試す');
+    expect([pressed('試す'), buttonNames().includes('歯を 1 枚欠く')]).toEqual(['true', true]);
+    press('眺める');
+    expect([pressed('眺める'), buttonNames().includes('全画面'), buttonNames().includes('Step')]).toEqual(['true', true, false]);
+    press('全画面');
+    expect([fullscreen.element, buttonNames().includes('全画面をやめる')]).toEqual([document.documentElement, true]);
+    frame();
+    press('学ぶ');
+    expect(fullscreen.element).toBeNull(); // 「眺める」から離れたら、全画面から抜ける
+    expect([pressed('学ぶ'), button('Pause').disabled]).toEqual(['true', false]);
+    expect(document.body.textContent).toContain('10:08:');
+  });
+
+  it('ストップウォッチの「試す」は、重ねるとわけが出る。押すと、わけを書いて「学ぶ」のまま', () => {
+    show();
+    choose('stopwatch-1');
+    const { barred } = TEXTS.ja.lab;
+    expect([button('試す').title, button('学ぶ').title]).toEqual([barred, '']);
+    const told = (): boolean => [...document.querySelectorAll('[role="status"]')].some(({ textContent }) => textContent === barred);
+    expect(told()).toBe(false);
+    press('試す');
+    expect([pressed('学ぶ'), told()]).toEqual(['true', true]);
+  });
+});
+
+describe('故障の操作（LAB-02〜04）', () => {
+  it('つまみ・部品を外す・歯を欠くで故障が入り、「故障の前へ戻る」で、入れる前に戻る', async () => {
+    show();
+    press('試す');
+    press('Step');
+    settle();
+    const before = await shared();
+    expect(button('故障の前へ戻る').disabled).toBe(true);
+    slide('fault-magnet', 4);
+    press('コハゼを外す');
+    press('歯を 1 枚欠く');
+    const broken = await shared();
+    expect(broken).toMatch(/faults=[^&]*4/);
+    expect(broken).toMatch(/tooth=/);
+    expect(button(TEXTS.ja.lab.removed.click).disabled).toBe(true);
+    press('故障の前へ戻る');
+    expect(await shared()).toBe(before);
+  });
+
+  it('故障のある URL から開くと「試す」になり、「故障の無い時計を開く」で始め直せる', async () => {
+    show();
+    press('試す');
+    press('アンクルを外す');
+    const broken = await shared();
+    cleanup();
+    show({ hash: broken });
+    expect([pressed('試す'), buttonNames().includes('故障の前へ戻る')]).toEqual(['true', false]);
+    press('故障の無い時計を開く');
+    expect([location.hash, buttonNames().includes('アンクルを外す'), buttonNames().includes('故障の前へ戻る')]).toEqual(['', true, true]);
+  });
+});

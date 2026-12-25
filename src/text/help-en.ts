@@ -1,0 +1,254 @@
+import type { HelpTexts } from './help-ja';
+
+// 使い方の案内の文の英語。鍵の意味と、文の中の印は help-ja.ts にある。
+
+export const helpEn: HelpTexts = {
+  open: 'Help',
+  titles: { learn: 'Help (Learn)', lab: 'Help (Lab)', enjoy: 'Help (Watch)', stopwatch: 'Help (Stopwatch)' },
+  close: 'Close',
+  tabList: 'Help topics',
+  tabs: { start: 'Getting started', screen: 'Reading the screen', time: 'Moving time', models: 'Models and sharing', parts: 'What the parts do', words: 'Watch terms' },
+  links: { readme: 'More details (README)', newTab: '(opens in a new tab)' },
+  start: {
+    intro: {
+      learn: 'See how force travels through a mechanical watch and moves its hands, one beat at a time. One beat is a single “tick” or “tock”. Try these steps in order.',
+      lab: 'Put faults into a watch and see how its swing, its timekeeping and its ticking change. Try these steps in order.',
+      enjoy: 'The watch is running at real speed. Its hands were set to the current time when you chose [Watch].',
+      stopwatch: 'This is a mechanical stopwatch. The button at the left end of the controls changes with each press: [Start] → [Stop] → [Back to 0]. A measurement keeps running while this help is open.',
+    },
+    before: {
+      learn: 'The steps assume a model you have just chosen. If the watch is running, press [Pause]. [Reset] takes you back to the initial state (the history is lost).',
+      lab: 'If the watch is running, press [Pause]. If it still has faults, first press [Back to before the faults] or [Open a watch without faults], whichever is shown.',
+      stopwatch: 'If the button at the left end does not say [Start], press it until it does (the measured time is lost).',
+    },
+    steps: {
+      learn: [
+        ['Press [Step]', 'The watch moves on by one beat, slowly enough to see a tooth of the escape wheel slip off its pallet and push the balance through the pallet fork.'],
+        ['Press [Next stage] a few times', 'You stop at each stage of the beat in turn: [Rest], [Unlocking], [Impulse], [Drop] and [Rest]. [Current stage] tells you what is happening.'],
+        ['Press [Step Back]', 'You go back. From the middle of a beat, you first return to its beginning.'],
+        ['Press [Run], then [Pause]', 'The watch keeps running until you stop it. Change how fast with [Speed].'],
+        ['Click a gear in the drawing', '[Part details] or [Part] shows its teeth, speed, torque and more. Click it again to clear the choice. If the drawing of the watch is not shown, choose [Both].'],
+        ['Press [1 day] next to [Advance]', 'A whole day is calculated at once. The mainspring runs down, the [Amplitude] drops and the [Rate] changes.'],
+        ['Press [Wind 1 turn], then [1 h] next to [Advance]', 'Some of the force is back, and the [Amplitude] grows again.'],
+        ['Choose [3D] or [Exploded]', 'You can see how the gears are stacked. Drag the drawing to turn it. These are not available with [Dial].'],
+      ],
+      lab: [
+        ['Set [Speed] to [Real speed] and press [Run]', 'The ticking appears in the [Timegrapher] as a line of dots. If you cannot see it with [One screen], choose [Sound].'],
+        ['Move the [Beat error] slider to the right', 'The line splits in two, because “tick” and “tock” are no longer evenly spaced.'],
+        ['Move the [Dry balance pivots] slider to the right', 'Friction increases. The [Amplitude] gradually drops and the watch loses time, as the [Rate] shows. To see it sooner, press [Pause] and then [1 min] next to [Advance].'],
+        ['Press [Back to before the faults]', 'You return to the watch as it was before any fault.'],
+        ['Choose [Fourth wheel] under [Wheel to break a tooth off], press [Break a tooth], then [1 h] next to [Advance]', 'The hands jump each time the gap comes round, about once a minute. [Hand jumps] shows how often and by how much. The sound does not change, so the dots do not show it.'],
+        ['Press [Back to before the faults], then [Remove fork] and [Run]', 'Nothing holds the teeth any more, so the gears keep racing until the mainspring has run down.'],
+      ],
+      enjoy: [
+        ['Choose [Dial], [Escapement] or another view', 'The drawing changes. With [Overlay] and [Gear train] you can also choose [3D] or [Exploded].'],
+        ['Press [♪ Sound]', 'The watch ticks (or goes silent, if it was already ticking). Choose the type of sound in the box next to it.'],
+        ['Press [Full screen]', 'The watch fills the screen. Press {Esc} or [Leave full screen] to return. The button does not appear if your browser cannot do this.'],
+        ['Set [Speed] to [1/10 speed]', 'Everything slows down. Press [Real time] to set the hands to the current time and run at real speed again.'],
+        ['Choose [Learn] and press [Pause]', 'You can go through the same watch one beat at a time with [Step].'],
+      ],
+      stopwatch: [
+        ['In [Learn], press [Start]', 'The lever moves away and flicks the balance, and the stopwatch starts. The time on the screen starts too. Change how fast it runs with [Speed].'],
+        ['Press [Stop]', 'The lever presses on the rim of the balance and stops it. [Measured time] is what the hands show.'],
+        ['Press [Step Back] twice, then [Step]', 'The first press takes you to just before you pressed “Stop”, and the second to the beginning of that beat. [Step] then shows it stopping once more.'],
+        ['Press [Back to 0]', 'The hammer pushes on the heart-shaped cams, which turn both hands back to 0. The gears and the balance do not move.'],
+        ['Choose [Watch] and press [Start]', 'It runs at real speed, so you can really time something. It keeps going while you look at other browser tabs. Read the time from the hands, or go back to [Learn] to see it in figures.'],
+      ],
+    },
+    notes: [
+      'Close this help to try a step, then open it again to go on from where you were.',
+      'With [One screen] in a narrow window, [Speed] and [Advance] are under [More controls].',
+      '[Learn], [Lab], [Watch] and the stopwatch each have their own steps. Switch first, then open this help to see them.',
+    ],
+  },
+  screen: {
+    intro: 'These are the things in the view you have open.',
+    rows: {
+      button: ['[Start], [Stop], [Back to 0]', 'The button of the stopwatch. It is a single button that does something different with each press.'],
+      stage: ['[Current stage]', 'Where you are within the beat and what is happening there. It also tells you what your last action changed.'],
+      figures: ['[Both], [Watch], [Escapement]', 'Choose which drawing to enlarge. The escapement drawing is a close-up of the part that makes each beat.'],
+      views: ['[Overlay], [Gear train], [Dial]', 'What the drawing of the watch shows. [Overlay] puts the hands on top of the gears.'],
+      enjoyViews: ['[Overlay], [Gear train], [Dial], [Escapement], [Dial and escapement]', 'Choose what to look at.'],
+      stances: ['[Front], [3D], [Exploded]', '[3D] shows the watch at an angle, and [Exploded] pulls its layers apart. Drag the drawing to turn it; you can look from behind too. Available with [Overlay] and [Gear train].'],
+      layers: [{ fit: '[What to show]', all: '[Path of force], [Names], [Sizes] and others' }, 'Show or hide the path of force (yellow dashed arrows), the names of the parts, their sizes and more in the drawing.'],
+      clock: ['[Time on the watch], [Ahead of real time]', 'The time the hands show. While the watch is running in [Real time], you also see how much it has gained (+) or lost (−) since the hands were set.'],
+      meters: ['[Amplitude], [Rate], [Mainspring], [Beats]', 'Figures that tell you how the watch is doing. [Watch terms] explains amplitude and rate.'],
+      timing: ['[Measured time], [Time the balance ran], [Difference]', 'What the hands show, how long the stopwatch really ran, and the difference. The difference is split into the part from the 1/5-second steps of the hand and the part from the rate of the balance.'],
+      part: [{ fit: '[Part]', all: '[Part details]' }, 'Click a part in the drawing, or its name, to see its teeth, diameter, speed, torque and more.'],
+      force: [{ fit: '[Path of force]', all: '[Path of force and motion of the parts]' }, 'A table of the parts in the order the force passes through them, from the barrel to the balance.'],
+      energy: [{ fit: '[Energy]', all: '[Energy of the balance (this beat)]' }, 'The energy the balance receives and spends during one beat.'],
+      faults: ['[Faults]', 'This is where you put faults in. The sliders go from 0 to 10, and 0 means no fault. The amplitude and rate before the faults and now are shown below. Removed parts and broken teeth cannot be put back; use [Back to before the faults] or [Step Back]. If there is no record from before the faults, as when you open a shared URL with faults in it, [Open a watch without faults] appears instead. It gives you a new, fully wound watch, and the history is lost.'],
+      timegrapher: ['[Timegrapher]', 'Works out the rate, the amplitude and the beat error from the times of the ticking sounds and values fixed for each model, without looking inside the watch. With [One screen], choose [Sound] to see it. If the line of dots rises to the right, the watch is gaining; if it falls, it is losing.'],
+      jumps: ['[Hand jumps]', 'How many times the hands jumped at a missing tooth, and by how much time. With some wheels, no hand jumps.'],
+      sound: ['[♪ Sound]', 'Turns the ticking on and off.'],
+      fullscreen: ['[Full screen]', 'Fills the whole screen. Press {Esc} or [Leave full screen] to return. It does not appear if your browser cannot do this.'],
+      notice: ['“Faults: …”', 'Appears while there are still faults in the watch. Press it to go to [Lab].'],
+      layout: ['[One screen], [All panels]', '[One screen] fits into the window and shows only the values you choose. [All panels] lists every value down the page.'],
+    },
+  },
+  time: [
+    {
+      heading: 'Going forward',
+      rows: [
+        ['[Step]', 'Moves on by one beat, shown slowly so that you can follow it.'],
+        ['[Run], [Pause]', 'One keeps the watch running, and the other stops it.'],
+        ['[Speed]', 'How fast [Run] goes: real speed, 1/10 or 1/50.'],
+        ['[Advance]', 'Calculates from 1 minute to 1 day at once, without showing the motion in between. On the stopwatch, it goes from 10 seconds to 1 hour.'],
+      ],
+      note: 'While the watch is running, [Step] and [Advance] are not available. Press [Pause] first. [Watch] has neither of these, nor the controls under “Going back” and “Looking inside a beat” below.',
+    },
+    {
+      heading: 'Going back',
+      rows: [
+        ['[Step Back]', 'Undoes the last beat or the last action, such as winding, setting the hands or adding a fault. From the middle of a beat, it returns to the beginning of that beat.'],
+        ['[History]', 'Move the slider to go to an earlier record. [Latest] returns to the newest one.'],
+        ['After going back', '[Step] and [Run] follow the records again. If you do something new there, or choose [Watch] with a watch, the records after that point are lost.'],
+      ],
+      note: 'The newest 100,000 records are kept. For a watch with 8 beats per second, that is about three and a half hours, so after advancing by [1 day] you cannot return to where you started.',
+    },
+    {
+      heading: 'Looking inside a beat',
+      rows: [
+        ['[Previous stage], [Next stage]', 'Go to the beginning of a stage. You can also press the name of a stage.'],
+        ['[Within the beat]', 'Move the slider to go anywhere within the beat.'],
+      ],
+    },
+    {
+      heading: 'Winding, setting and starting over',
+      rows: [
+        ['[Wind 1 turn]', 'Winds the mainspring. The time on the watch does not move.'],
+        ['[Real time]', 'Sets the hands to the current time and runs at real speed. Choosing [Watch] with a watch does the same. The stopwatch does not have this.'],
+        ['[Reset]', 'Returns the watch to the state it started in: fully wound, or as in the shared URL if you opened one. The history is lost.'],
+      ],
+    },
+  ],
+  models: [
+    {
+      heading: 'What each model is like',
+      rows: [
+        [
+          '[Small seconds]',
+          'The basic model. The seconds hand turns on a small dial of its own near 6 o’clock. It sits directly on the fourth wheel, which turns once a minute. 8 beats per second, and about 42 hours when fully wound.',
+          'Look for: the [Path of force] arrows, from the barrel to the escape wheel.',
+        ],
+        [
+          '[Center seconds]',
+          'The hour, minute and seconds hands all turn at the center. The gears have the same numbers of teeth as in the small seconds model, and it runs the same way. Only the layout differs: the fourth wheel shares the center with the center wheel.',
+          'Look for: the stack at the center, in [3D] or [Exploded].',
+        ],
+        [
+          '[Low beat]',
+          'A watch that swings slowly, with 5 beats per second. Compared with [Small seconds], its balance has four times the moment of inertia, so it is harder to turn, and its escape wheel has 15 teeth instead of 20. Runs for about 42 hours.',
+          'Look for: the wider gap between ticks, with [♪ Sound] on in [Watch]. The seconds hand moves in steps of 1/5 second.',
+        ],
+        [
+          '[8-day]',
+          'Runs for about 8 days when fully wound. An intermediate wheel between the barrel and the center wheel makes the barrel turn four times slower, once in 24 hours. A mainspring four times stronger makes up for the force this costs. 8 beats per second.',
+          'Look for: how little the [Amplitude] drops when you [Advance] by [1 day]: from 284° to about 275°, while the small seconds model drops to about 240°.',
+        ],
+        [
+          '[Stopwatch]',
+          'A model for timing things, with a 60-second dial and a 30-minute dial. With 5 beats per second, it moves in steps of 1/5 second. A single button starts it, stops it and returns it to 0. It does not tell the time, and faults cannot be put into it.',
+          'Look for: the [Column wheel], which turns with each press and changes what the [Stop lever] and the [Hammer] do.',
+        ],
+      ],
+      note: 'Choose a model in the bar at the top. The dimensions and forces are placeholders of a realistic order of magnitude. The models do not reproduce real watches.',
+    },
+    {
+      heading: 'Showing someone else',
+      rows: [['[Copy URL]', 'Makes a link that opens the current state, with the same position within the beat and the same faults. The history is not included.']],
+    },
+    {
+      heading: 'What is lost and what is kept',
+      rows: [
+        ['The state of the watch and the history', 'Lost when you change the model, or close or reload the page. To keep a state, make a link with [Copy URL].'],
+        ['Your settings', 'The browser remembers the language, [One screen] or [All panels], and whether the sound is on and which one it is.'],
+      ],
+    },
+  ],
+  parts: [
+    {
+      heading: 'Storing the force',
+      rows: [
+        ['[Barrel]', 'A toothed drum with the mainspring inside. The unwinding spring turns it, and that drives the watch. It turns once in 6 hours (24 hours in the [8-day] model).'],
+        ['[Ratchet wheel]', 'The gear that winds the mainspring. It sits on the barrel arbor and turns only during winding.'],
+        ['[Click]', 'A small pawl that rests in the teeth of the ratchet wheel and keeps the wound mainspring from unwinding backward.'],
+      ],
+      note: 'Click a part in the drawing, or its name under [Part details] or [Part], to see its teeth, speed and more.',
+    },
+    {
+      heading: 'Passing the force on (gear train)',
+      rows: [
+        ['[Intermediate wheel]', 'In the [8-day] model, it sits between the barrel and the center wheel and makes the barrel turn slowly. The stopwatch has a different one, described below.'],
+        ['[Center wheel]', 'Turns once an hour. In the watches, it carries the minute hand.'],
+        ['[Third wheel]', 'Steps up the speed between the center wheel and the fourth wheel. It turns once in 7.5 minutes and carries no hand.'],
+        ['[Fourth wheel]', 'Turns once a minute, so it can carry the seconds hand. It passes the force to the escape wheel.'],
+      ],
+    },
+    {
+      heading: 'Keeping time (escapement and balance)',
+      rows: [
+        ['[Escape wheel]', 'The last wheel of the gear train. The pallet fork stops its teeth, so it moves on by only half the distance between two teeth with each beat.'],
+        ['[Pallet fork]', 'Stops the teeth of the escape wheel and lets them go with its two pallets, [Entry] and [Exit]. When a freed tooth pushes it, it passes that push to the balance.'],
+        ['Impulse jewel', 'A small jewel on the balance, drawn as a small red circle in the escapement drawing. It pushes the pallet fork to pull the pallet clear of the tooth, and a moment later the fork pushes it back.'],
+        ['[Balance]', 'A wheel that swings to and fro. Each swing takes almost the same time, and that sets the pace of the watch.'],
+        ['[Hairspring]', 'A thin spiral spring that pulls the balance back toward the middle. The stronger it is, the faster the balance swings.'],
+      ],
+    },
+    {
+      heading: 'Moving the hour hand (motion work)',
+      rows: [
+        ['[Minute wheel]', 'Slows down the motion of the center wheel and passes it to the hour wheel. It sits just behind the dial.'],
+        ['[Hour wheel]', 'Turns once in 12 hours and carries the hour hand.'],
+      ],
+    },
+    {
+      heading: 'Parts found only in the stopwatch',
+      rows: [
+        ['[Column wheel]', 'A wheel with columns that turns a little with each press of the button. The position of its columns decides what the stop lever and the hammer do.'],
+        ['[Stop lever]', 'Presses on the rim of the balance to stop it. As it moves away, it flicks the balance to start it.'],
+        ['[Hammer]', 'Pushes on two heart cams (heart-shaped plates) at once to return both hands to 0.'],
+        ['[Seconds hand arbor], [Minute hand arbor]', 'Each carries a hand and its heart cam. Held by friction, they normally turn with their gears. When the hammer pushes, they turn alone and leave the gears where they are.'],
+        ['[Intermediate wheel], [Minute counter wheel]', 'Slow down the motion of the fourth wheel for the 30-minute dial. The minute counter wheel turns once in 30 minutes.'],
+      ],
+    },
+  ],
+  words: [
+    {
+      heading: 'How the watch is doing',
+      rows: [
+        ['Beat', 'One swing of the balance, from one turning point to the next. Each beat makes one “tick” or “tock”.'],
+        ['Amplitude', 'How far the balance swings, from its middle position to where it turns back. It drops when the mainspring weakens or friction increases.'],
+        ['Rate', 'How many seconds the watch would gain (+) or lose (−) in a day if it went on as it is now.'],
+        ['Beat error', '“Tick” and “tock” are not evenly spaced.'],
+      ],
+    },
+    {
+      heading: 'Names of the mechanisms',
+      rows: [
+        ['Gear train', 'The row of gears that carries the force from the barrel to the escape wheel. Each one turns faster than the one before.'],
+        ['Escapement', 'The escape wheel and the pallet fork together. It lets the gear train move on a little with each beat and pushes the balance each time.'],
+        ['Motion work', 'The gears that branch off from the center wheel to move the hour hand.'],
+      ],
+    },
+    {
+      heading: 'The stages of a beat',
+      rows: [
+        ['[Rest]', 'A pallet holds a tooth of the escape wheel, so the gear train and the hands are still. Only the balance is moving.'],
+        ['[Unlocking]', 'The balance pushes the pallet fork and pulls the pallet clear of the tooth.'],
+        ['[Impulse]', 'The freed tooth pushes along the slope of the pallet and gives the balance a boost.'],
+        ['[Drop]', 'The tooth leaves the pallet, and the escape wheel turns until another tooth lands on the other pallet.'],
+        ['The second [Rest]', 'The other pallet has caught a tooth, and the balance swings on until it turns back.'],
+      ],
+    },
+    {
+      heading: 'Other words',
+      rows: [
+        ['Torque', 'How strongly something tries to turn a shaft. The torque of the mainspring weakens as it runs down.'],
+        ['Moment of inertia', 'How hard something is to turn. It is larger for a larger or heavier wheel. With the same spring, a balance with more of it swings more slowly.'],
+        ['Magnetized hairspring', 'The coils of the hairspring stick together because of magnetism. The watch gains a lot of time.'],
+        ['Timegrapher', 'An instrument that listens to the ticking to measure how a watch is doing.'],
+      ],
+    },
+  ],
+};

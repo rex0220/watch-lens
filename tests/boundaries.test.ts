@@ -82,14 +82,16 @@ describe('解説と辞書の境界（5.7・AD-19）', () => {
 
   it.each(filesIn(TEXT))('%s は、解説とエンジンの型のほかを使わない', (file) => {
     const source = readFileSync(file, 'utf8');
-    expect(violations(file, source, [ENGINE, EXPLAIN, TEXT])).toEqual([]);
+    // 案内の英語には「window」（窓）などのことばがあるので、引用符の中は、読み込み先のほかは見ない
+    const outsideQuotes = source.replace(/'(?:[^'\\\n]|\\.)*'/g, (quoted) => (quoted.startsWith("'.") ? quoted : "''"));
+    expect(violations(file, outsideQuotes, [ENGINE, EXPLAIN, TEXT])).toEqual([]);
     // エンジンと解説からは、型だけを読み込む
     const code = stripComments(source);
     expect([...code.matchAll(/^import (?!type\b).*from '\.\.\/.*$/gm)].map(([line]) => line)).toEqual([]);
   });
 
   it('辞書のファイルを見つけている', () => {
-    expect(filesIn(TEXT).map((file) => relative(TEXT, file)).sort()).toEqual(['en.ts', 'format.ts', 'index.ts', 'ja.ts']);
+    expect(filesIn(TEXT).map((file) => relative(TEXT, file)).sort()).toEqual(['en.ts', 'format.ts', 'help-en.ts', 'help-ja.ts', 'index.ts', 'ja.ts']);
   });
 });
 

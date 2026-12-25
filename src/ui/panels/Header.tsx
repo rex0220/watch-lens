@@ -1,10 +1,10 @@
-import type { ReactNode } from 'react';
+import type { ReactNode, Ref } from 'react';
 import { SAMPLE_IDS, type SampleId, sampleMovement } from '../../samples';
-import { type Language, LANGUAGES, type Text } from '../../text';
+import { HELP_TEXTS, type Language, LANGUAGES, type Text } from '../../text';
 import { type Mode, MODES } from '../model/look';
 import { Segments } from './Button';
 
-const LANGUAGE_CHOICES = (Object.keys(LANGUAGES) as Language[]).map((key) => ({ key, label: LANGUAGES[key] }));
+const LANGUAGE_CHOICES = (Object.keys(LANGUAGES) as Language[]).map((key) => ({ key, label: key.toUpperCase(), hint: LANGUAGES[key], lang: key }));
 
 interface HeaderProps {
   readonly text: Text;
@@ -16,14 +16,18 @@ interface HeaderProps {
   readonly barred: boolean;
   readonly sample: SampleId;
   readonly onSample: (sample: SampleId) => void;
-  /** 見本を替えられないか（実時間に追い付いている間） */
+  /** モデルを替えられないか（実時間に追い付いている間） */
   readonly locked: boolean;
+  /** 使い方の案内を開く（HLP-01）。閉じたら、`?` にフォーカスを戻すので、ボタンを指せるようにする */
+  readonly onHelp: () => void;
+  readonly helpButton?: Ref<HTMLButtonElement>;
   /** 切り替えの後に置く操作 */
   readonly children: ReactNode;
 }
 
 /** 題名と、画面全体の切り替え（5.10）。 */
-export function Header({ text, language, onLanguage, mode, onMode, barred, sample, onSample, locked, children }: HeaderProps) {
+export function Header({ text, language, onLanguage, mode, onMode, barred, sample, onSample, locked, onHelp, helpButton, children }: HeaderProps) {
+  const { open: help } = HELP_TEXTS[language];
   return (
     <header className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-t-lg border border-line bg-panel px-4 py-3">
       {/* 狭い窓で 2 段に折り返すと、その下の欄が低くなるので、なくても困らない文字から消す */}
@@ -48,6 +52,9 @@ export function Header({ text, language, onLanguage, mode, onMode, barred, sampl
       </label>
       <Segments toggle label={text.mode} current={mode} choices={MODES.map((key) => ({ key, label: text.modes[key], barred: barred && key === 'lab' ? text.lab.barred : undefined }))} onChoose={onMode} />
       <Segments toggle label={text.language} current={language} choices={LANGUAGE_CHOICES} onChoose={onLanguage} />
+      <button ref={helpButton} type="button" aria-label={help} title={help} aria-haspopup="dialog" onClick={onHelp} className="size-7.5 rounded border border-line text-sm font-semibold hover:bg-raised">
+        ?
+      </button>
     </header>
   );
 }

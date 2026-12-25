@@ -16,6 +16,10 @@ export default defineConfig({
   // GitHub Pages では /watch-lens/ の下に置く。ワークフローが VITE_BASE_PATH で渡す（docs/architecture.md 5.13）
   base: process.env['VITE_BASE_PATH'] ?? '/',
   plugins: [react(), tailwindcss(), tailwindLicense],
-  // 同梱した JavaScript の部品のライセンスの表記（REL-02）
-  build: { license: { fileName: 'third-party-licenses.md' } },
+  build: {
+    // 同梱した JavaScript の部品のライセンスの表記（REL-02）
+    license: { fileName: 'third-party-licenses.md' },
+    // 使い方の案内の文は、別のファイルに分ける（5.18）。1 つにまとめると、500 kB の警告が出る
+    rolldownOptions: { output: { codeSplitting: { groups: [{ name: 'help', test: /[\\/]src[\\/]text[\\/]help-/ }] } } },
+  },
 });

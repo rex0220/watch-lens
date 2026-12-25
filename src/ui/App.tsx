@@ -1,13 +1,14 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { energyOf, inspect } from '../engine';
 import { type SampleId, sampleMovement } from '../samples';
 import type { ShareProblem, ShareResult } from '../share';
-import { TEXTS } from '../text';
+import { type HelpTab, TEXTS } from '../text';
 import { useLanguage } from './hooks/use-language';
 import { useTurn } from './hooks/use-orbit';
 import { PoseContext, usePlayer } from './hooks/use-player';
 import { clearAddress, readAddress, useAddressChange } from './hooks/use-shared';
 import { useLayout } from './hooks/use-layout';
+import { CLOSED_HELP, helpPlace, helpTop, type HelpView } from './model/help';
 import { type EnjoyView, type Figure, INITIAL_LAYERS, type LabValues, type Layers, type LayerSets, layerSide, LAYOUTS, type Mode, modeAfter, revealing, SPREAD_LAYERS, switchMode, type Values, type View } from './model/look';
 import type { PartKey } from './model/parts';
 import { AllScreen } from './panels/AllScreen';
@@ -16,6 +17,7 @@ import { ControlPanel } from './panels/ControlPanel';
 import { EnjoyScreen } from './panels/EnjoyScreen';
 import { FitScreen } from './panels/FitScreen';
 import { Header } from './panels/Header';
+import { HelpDialog } from './panels/HelpDialog';
 import { LabAllScreen, LabScreen } from './panels/LabScreen';
 import { ShareButton } from './panels/ShareButton';
 
@@ -41,6 +43,8 @@ export function App() {
   const [figure, setFigure] = useState<Figure>(() => (matchMedia('(min-width: 48rem)').matches ? 'both' : 'watch')); // 狭い窓では、並べると小さすぎる
   const [values, setValues] = useState<Values>('part');
   const [labValues, setLabValues] = useState<LabValues>('sound');
+  const [help, setHelp] = useState<HelpView>(CLOSED_HELP);
+  const helpButton = useRef<HTMLButtonElement>(null);
   const { player, act, watch, open, sync } = handle;
   const { movement } = player;
 
@@ -93,9 +97,17 @@ export function App() {
     if (enjoy === 'enter') sync();
   };
 
+  // 案内には、描くたびに変わらない関数を渡す。時計が動いている間に、描き直さないため（5.18）
+  const changeTab = useCallback((tab: HelpTab): void => setHelp((before) => ({ ...before, tab })), []);
+  const closeHelp = useCallback((place: string, top: number): void => {
+    setHelp((before) => ({ ...before, open: false, place, top }));
+    // クリックではボタンにフォーカスが移らないブラウザーもあるので、`<dialog>` に任せない
+    helpButton.current?.focus();
+  }, []);
+
   const header = (
     <>
-      <Header text={text} language={language} onLanguage={setLanguage} mode={mode} onMode={changeMode} barred={movement.control !== null} sample={sample} onSample={choose} locked={player.behind}>
+      <Header onHelp={() => setHelp((before) => ({ ...before, open: true }))} helpButton={helpButton} text={text} language={language} onLanguage={setLanguage} mode={mode} onMode={changeMode} barred={movement.control !== null} sample={sample} onSample={choose} locked={player.behind}>
         {mode === 'enjoy' ? null : (
           <>
             <ShareButton player={player} sample={sample} text={text} />
@@ -118,6 +130,10 @@ export function App() {
       )}
     </>
   );
+  const place = helpPlace(sample, mode, layout, language, help.tab);
+  const guide = help.open ? (
+    <HelpDialog mode={mode} timing={movement.control !== null} layout={layout} language={language} tab={help.tab} place={place} startTop={helpTop(help, place)} onTab={changeTab} onClose={closeHelp} />
+  ) : null;
   if (mode === 'enjoy') {
     return (
       <PoseContext value={watch}>
@@ -125,6 +141,7 @@ export function App() {
           {header}
           <EnjoyScreen {...handle} view={enjoyView} onView={setEnjoyView} turn={turn} text={text} onLab={() => changeMode('lab')} />
         </div>
+        {guide}
       </PoseContext>
     );
   }
@@ -153,6 +170,7 @@ export function App() {
         )}
         <footer className={fit ? 'py-1.5 text-xs text-muted' : 'mt-3 text-sm text-muted'}>{text.footer}</footer>
       </div>
+      {guide}
     </PoseContext>
   );
 }

@@ -1,0 +1,98 @@
+import { act, fireEvent, render } from '@testing-library/react';
+import { StrictMode } from 'react';
+import { SAMPLE_IDS, type SampleId } from '../../src/samples';
+import { HELP_TEXTS, type Language, TEXTS } from '../../src/text';
+import { App } from '../../src/ui/App';
+import type { Layout } from '../../src/ui/model/look';
+import { copied, frame, isBooked } from './setup';
+
+// 画面全体を描いて、利用者と同じように動かす。
+
+export function show({ language = 'ja', layout = 'fit', hash = '' }: { readonly language?: Language; readonly layout?: Layout; readonly hash?: string } = {}): void {
+  localStorage.setItem('watch-lens-language', language);
+  localStorage.setItem('watch-lens-layout', layout);
+  history.replaceState(null, '', `/${hash}`);
+  render(
+    <StrictMode>
+      <App />
+    </StrictMode>,
+  );
+}
+
+/** ボタンの名前。頭の「▶ 」「⏸ 」は省く。ストップウォッチのボタンは、3 つの名前を重ねて、幅をそろえてあるので、見えているものだけを読む */
+function nameOf(element: Element): string {
+  const seen = element.cloneNode(true) as Element;
+  for (const hidden of seen.querySelectorAll('.invisible')) hidden.remove();
+  return element.getAttribute('aria-label') ?? seen.textContent.trim().replace(/^[▶⏸] /, '');
+}
+/** その名前のボタン（タブも）。案内が開いていれば、root で、案内の中を指す */
+export function button(name: string, root: ParentNode = document): HTMLButtonElement {
+  const found = [...root.querySelectorAll('button')].find((element) => nameOf(element) === name);
+  if (found === undefined) throw new Error(`ボタン「${name}」がありません`);
+  return found;
+}
+export const buttonNames = (root: ParentNode = document): readonly string[] => [...root.querySelectorAll('button')].map(nameOf);
+/** 押す。押せないボタンなら、間違いとして止める */
+export function press(name: string, root?: ParentNode): void {
+  const target = button(name, root);
+  if (target.disabled) throw new Error(`ボタン「${name}」を押せません`);
+  fireEvent.click(target);
+}
+export function slide(id: string, value: number): void {
+  const input = document.querySelector<HTMLInputElement>(`input#${id}`);
+  if (input === null || input.disabled) throw new Error(`つまみ「${id}」を動かせません`);
+  fireEvent.change(input, { target: { value: String(value) } });
+}
+/** 題名の帯の欄で、モデルを選ぶ */
+export function choose(sample: SampleId): void {
+  const select = [...document.querySelectorAll('select')].find(({ options }) => [...options].some(({ value }) => value === SAMPLE_IDS[0]));
+  fireEvent.change(select!, { target: { value: sample } });
+}
+/** アドレスの `#` の後ろを書き換える */
+export function visit(hash: string): void {
+  act(() => {
+    history.replaceState(null, '', `/${hash}`);
+    dispatchEvent(new HashChangeEvent('hashchange'));
+  });
+}
+/** 動きが終わるまで、描画を進める */
+export function settle(): void {
+  for (let count = 0; isBooked(); count += 1) {
+    if (count > 5000) throw new Error('動きが終わりません');
+    frame();
+  }
+}
+/** いまの状態の URL の、`#` から後ろ。1 ビートの中の位置と、入れた故障まで、丸めずに入る */
+export async function shared(language: Language = 'ja'): Promise<string> {
+  await act(async () => press(TEXTS[language].share.copy));
+  return copied.at(-1)!.replace(/^[^#]*/, '');
+}
+
+export const dialogOrNull = (): HTMLDialogElement | null => document.querySelector('dialog');
+export function dialog(): HTMLDialogElement {
+  const found = dialogOrNull();
+  if (found === null) throw new Error('案内が開いていません');
+  return found;
+}
+/** `?` を押す。クリックではボタンにフォーカスが移らないブラウザーと同じに、フォーカスは動かさない */
+export function openHelp(language: Language = 'ja'): HTMLDialogElement {
+  press(HELP_TEXTS[language].open);
+  return dialog();
+}
+/** Esc。ブラウザーは cancel を出し、止められなければ閉じる */
+export function pressEscape(): void {
+  const element = dialog();
+  act(() => {
+    if (element.dispatchEvent(new Event('cancel', { cancelable: true }))) element.close();
+  });
+}
+/** 案内のほかの画面。自動で付く ID は、案内を開くと番号がずれるので、出た順に付け直す */
+export function background(): string {
+  const page = document.body.cloneNode(true) as HTMLElement;
+  page.querySelector('dialog')?.remove();
+  const ids = new Map<string, string>();
+  return page.innerHTML.replace(/_r_[0-9a-z]+_/g, (id) => {
+    if (!ids.has(id)) ids.set(id, `_id${ids.size}_`);
+    return ids.get(id)!;
+  });
+}
