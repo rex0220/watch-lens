@@ -9,17 +9,16 @@ const MOVE = 'rounded border border-line px-3 py-1 text-sm font-semibold text-in
 /** 解説: いまの段階と、いまの状態になったわけ（UI-04）。段階ごとの移動（STP-06）。 */
 export function StagePanel({ player, act, text, compact = false }: PlayerHandle & { readonly text: Text; readonly compact?: boolean }) {
   const t = text.stage;
-  const { beat, stopped, record, oldest, latest, seconds, stage, behind, reachable, motion, action } = player;
+  const { beat, stopped, record, latest, stage, behind, reachable, paused } = player;
   /** 計算では動きを出せない止まり方か。レバーが押さえているのは、そこで本当に止まっている */
   const failed = stopped !== null && stopped !== 'held';
-  const paused = action === 'stop' && motion === 'idle' && record.position === latest && beat !== null;
   const { scene, happening } = storyOf(player);
   return (
     <Panel
       title={t.title}
       aside={
         <div className={`flex-wrap items-center gap-2 ${compact ? 'contents md:flex' : 'flex'}`}>
-          <button type="button" className={MOVE} disabled={behind || (record.position === oldest && seconds === 0)} onClick={() => act((p) => p.previousStage())}>
+          <button type="button" className={MOVE} disabled={behind || !player.canGoBack} onClick={() => act((p) => p.previousStage())}>
             {t.previous}
           </button>
           <Segments

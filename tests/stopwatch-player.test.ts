@@ -219,6 +219,40 @@ describe('ストップウォッチの再生（SWT-05・5.16）', () => {
     }
   });
 
+  it('Run を押したら、時間を進めない記録はその場で通り過ぎる。動いている間、ボタンの名前は変わらない（付録 B.21 の B-1・B-3）', () => {
+    const player = make();
+    measured(player, 0.3);
+    push(player);
+    measured(player, 0.4);
+    push(player);
+    push(player);
+    player.advance(0.2, always);
+    player.pause();
+    const stops = causes(player).flatMap((type, at) => (type === 'stop' ? [at + player.oldest] : []));
+    expect(stops).toHaveLength(2);
+    for (const from of [player.oldest, ...stops]) {
+      for (const go of [() => player.run(), () => player.skip(10)]) {
+        player.seek(from);
+        go();
+        expect([from, player.moving, player.action, player.beat === null]).toEqual([from, true, 'stop', false]);
+        player.pause();
+      }
+      player.seek(from);
+      player.run();
+      while (player.motion === 'run') {
+        expect(player.action).toBe('stop');
+        player.advance(1 / 60, always);
+        if (player.record.position === player.latest) break;
+      }
+      player.pause();
+    }
+    // 「ストップ」の記録は、押しただけでは通り過ぎない
+    player.seek(stops[0]! - 1);
+    player.moveTo(1);
+    player.run();
+    expect([player.record.position, player.action]).toEqual([stops[0]! - 1, 'stop']);
+  });
+
   it('まとめて進めるときは「ストップ」の記録で止まらず、ビート数で数える', () => {
     const player = make();
     for (let i = 0; i < 5; i += 1) {
@@ -645,6 +679,30 @@ describe('描画と操作の時刻（5.4・5.16）', () => {
     }
   });
 
+  it('描画の時刻が、操作の時刻より少し前でも、同じ時間を 2 度数えない（付録 B.21 の B-2）', () => {
+    // ブラウザーが渡す描画の時刻は、直前の操作で読んだ時刻より、前のことがある
+    const { player, act, draw, pace } = screen();
+    act(0, () => {
+      player.setTimed(true);
+      player.press('start');
+    });
+    draw(16);
+    act(1000, () => player.setSpeed(0.1));
+    pace.draw(1e12 + 1002, 995, always);
+    expect(player.measured!.ran).toBeCloseTo(1, 9);
+    pace.draw(1e12 + 1018, 1011, always);
+    expect(player.measured!.ran).toBeCloseTo(1.0011, 9);
+    // 描画を始めたすぐ後も同じ
+    const other = screen();
+    other.act(1000, () => {
+      other.player.setSpeed(1);
+      other.player.press('start');
+    });
+    other.draw(995);
+    other.draw(1011);
+    expect(other.player.measured!.ran).toBeCloseTo(0.011, 9);
+  });
+
   it('止まっている間に過ぎた時間は、数えない。パソコンの時計が戻されても、戻らない', () => {
     const { player, act, draw, pace } = screen();
     act(0, () => player.setTimed(true));
@@ -778,6 +836,38 @@ describe('0 に戻す動き（SWT-03・5.16）', () => {
     expect(frames).toBe(18);
     expect(hearts.map((index) => player.pose.bodies[index])).toEqual([0, 0]);
     expect([player.latest, player.record.state.elapsed, others(player.pose)]).toEqual([latest, player.previous!.state.elapsed, others(before)]);
+  });
+
+  it('スタートで針が回り出すとき、ハンマーは先に離れていて、ハートに当たらない（付録 B.21 の A-3）', () => {
+    /** 面からハートまでの、いちばん狭いすき間（図の長さ） */
+    const gap = (player: Player): number => {
+      const { hammer: degrees } = controlPose(shape, player.record.state.stopwatch!.pushes, player.pressShown);
+      return Math.min(...hammer.faces.map((face) => faceGap(hammer, face, degrees) - heartReach(face.heart, Math.abs(((((player.pose.bodies[face.body]! + 180) % 360) + 360) % 360) - 180))));
+    };
+    for (const share of [null, 0.05, 0.3, 0.6, 0.95]) {
+      const player = createPlayer(movement);
+      player.setSpeed(1);
+      if (share !== null) {
+        // 衝撃の途中で 0 に戻しておくと、スタートしたとたんに針が回る
+        player.press('start');
+        player.advance(5, always);
+        player.pause();
+        const { from, seconds } = player.beat!.segments[2]!;
+        player.moveTo(shareAt(player.beat!, from + seconds * share));
+        player.press('stop');
+        player.press('zero');
+        while (player.moving) player.advance(0.02, always);
+      }
+      player.press('start');
+      let least = Infinity;
+      for (let i = 0; i < 350; i += 1) {
+        least = Math.min(least, gap(player));
+        player.advance(0.001, always);
+      }
+      // 図の長さの 1/1000 は、0.1 マイクロメートル
+      expect([share, least]).toEqual([share, expect.closeTo(0, 3)]);
+      expect(gap(player)).toBeGreaterThan(0.9);
+    }
   });
 
   it('時計には、ボタンのしくみが無い', () => {

@@ -1,4 +1,4 @@
-import { type HistoryRecord, type Movement, restingPose } from '../../engine';
+import { type HistoryRecord, isUnwound, type Movement, restingPose } from '../../engine';
 import { type Happening, happeningOf, type Scene, sceneOf, skipped } from '../../explain';
 import { controlShape, touchesOf, turnOf } from './control';
 import type { Player } from './player';
@@ -21,7 +21,8 @@ function zeroed(movement: Movement, previous: HistoryRecord): Happening | null {
 export function storyOf(player: Player): Story {
   const { movement, record, previous, beat, stopped, stage, seconds, motion, skippedFrom, syncedAt, opened, started, action } = player;
   // 止まっていれば stopped、動けるなら beat が、必ずある
-  const scene = sceneOf(movement, beat ?? stopped ?? 'out-of-model', stage, action === 'stop' ? null : action);
+  const next = action === 'stop' ? null : action === 'start' && isUnwound(movement, record.state) ? 'empty' : action;
+  const scene = sceneOf(movement, beat ?? stopped ?? 'out-of-model', stage, next);
   // 「スタート」は同時に動き出すので、次に操作するか止まるまで出しておく
   if (started !== null) return { scene, happening: happeningOf(movement, started, null, opened) };
   // 実時間で動いている間は、針だけを合わせたことを出しておく

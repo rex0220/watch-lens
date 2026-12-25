@@ -118,12 +118,16 @@ export interface Player {
   readonly stopped: StopReason | null;
   /** ビートの中の時刻（秒） */
   readonly seconds: number;
+  /** いまのビートを再生できる終わり（秒）。ビートの長さか、記録にある「ストップ」の位置。止まっていれば 0 */
+  readonly until: number;
   /** ビートの中の位置（引き伸ばした 0〜1） */
   readonly share: number;
   /** いまの段階の番号（0〜4） */
   readonly stage: number;
   /** その段階へ移れるか。飛ばした段階と、記録にある「ストップ」より後の段階へは、移れない（5.16） */
   readonly reachable: readonly boolean[];
+  /** 前の段階へ戻れるか。時間を進めない記録しか前に無ければ、戻るところが無い */
+  readonly canGoBack: boolean;
   readonly pose: Pose;
   /** ビートの中の位置（段階と、その中の割合）。止まっていれば、初めの位置 */
   readonly place: Place;
@@ -132,6 +136,8 @@ export interface Player {
   readonly speed: Speed;
   /** live は、実時間に合わせて動いている（5.4） */
   readonly motion: Motion['kind'];
+  /** 計っている途中で、画面の時間だけが止まっているか（SWT-06）。過去の記録へ移っただけなら、false */
+  readonly paused: boolean;
   /** 描画のたびに進めるものがあるか */
   readonly moving: boolean;
   /** 実時間に追い付いている途中か。この間は、pause のほかの操作をしない */
@@ -207,6 +213,8 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
   let until = 0;
   let speed: Speed = 0.1;
   let motion: Motion = IDLE;
+  /** Pause で止めたままか。次の操作をするまで */
+  let paused = false;
   let windRefused = false;
   let animated = true;
   /** 渡されたが、まだ進めていない時間（秒）。1 回で計算しきれなければ、次に回す */
@@ -254,6 +262,7 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
   const halt = (): void => {
     if (motion.kind !== 'skip') skippedFrom = null;
     motion = IDLE;
+    paused = false;
     pending = 0;
     windRefused = false;
     stopping = false;
@@ -288,6 +297,11 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
   const stageAt = (at: number): number => (beat === null ? 0 : placeOf(beat, at).stage);
   const startOf = (stage: number): number => beat?.segments[stage]?.from ?? 0;
   const reachable = (): readonly boolean[] => beat?.segments.map(({ from, seconds: long }) => long > 0 && from <= until) ?? [];
+  /** いまの記録より前に、時間を進めた記録が残っているか */
+  const beatBehind = (): boolean => {
+    for (let at = session.current.position; at > session.oldest; at -= 1) if (!isOperation(session.record(at).cause)) return true;
+    return false;
+  };
   /** 止まっているとき、記録にある「ストップ」の先へは移れる */
   const crossStop = (): void => {
     if (stopAhead()) finishBeat();
@@ -383,6 +397,9 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
     get seconds() {
       return seconds;
     },
+    get until() {
+      return until;
+    },
     get share() {
       return beat === null ? 0 : shareAt(beat, seconds, until);
     },
@@ -391,6 +408,9 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
     },
     get reachable() {
       return reachable();
+    },
+    get canGoBack() {
+      return seconds > 0 || beatBehind();
     },
     get pose() {
       const pose = beat === null ? restingPose(movement, session.current.state) : poseAt(movement, beat, seconds);
@@ -409,6 +429,9 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
     },
     get motion() {
       return motion.kind;
+    },
+    get paused() {
+      return player.action === 'stop' && motion === IDLE && beat !== null && (paused || session.current.position === session.latest);
     },
     get moving() {
       return motion !== IDLE || turning !== null || pressing !== null;
@@ -459,9 +482,15 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
 
     run: guarded(() => {
       begin();
+      // 時間を進めない記録は、ここで通り過ぎる。初めの描画まで待つと、そのすぐ後の音の予約が間に合わず、ボタンの名前も古いままになる
+      passOperations();
       if (stopped === null || nextCause() !== null) play();
     }),
-    pause: halt,
+    pause() {
+      const running = motion.kind === 'run' || motion.kind === 'live' || motion.kind === 'skip';
+      halt();
+      paused = running;
+    },
     step: guarded(() => {
       if (motion.kind === 'step') {
         begin();
@@ -539,23 +568,14 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
     }),
     previousStage: guarded(() => {
       begin();
-      const from = session.current.position;
       const stage = stageAt(seconds);
       const start = startOf(stage);
       if (seconds > start) seconds = start;
       else if (seconds > 0) seconds = startOf(reachable().lastIndexOf(true, stage - 1));
-      else {
+      else if (beatBehind()) {
         // 操作の記録は時間を進めていないので、その前のビートまで戻る。ビートが無ければ、動かさない
-        let crossed = false;
-        while (!crossed) {
-          const { cause } = session.current;
-          if (!session.stepBack()) break;
-          crossed = !isOperation(cause);
-        }
-        if (!crossed) {
-          session.seek(from);
-          return;
-        }
+        while (isOperation(session.current.cause)) session.stepBack();
+        session.stepBack();
         load(0);
         seconds = startOf(reachable().lastIndexOf(true));
       }
@@ -609,6 +629,7 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
       begin();
       const beats = Math.round((amount * movement.beatsPerHour) / 3600);
       if (beats === 0) return;
+      passOperations(); // Run と同じ
       skippedFrom = session.current.state;
       motion = { kind: 'skip', left: beats, total: beats };
     }),

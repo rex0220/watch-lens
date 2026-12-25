@@ -26,6 +26,8 @@ export function ControlPanel({ player, act, sync, text, compact = false }: Playe
   const canAdvance = past || beat !== null;
   const notice = progress !== null ? t.skipping(Math.floor(progress * 100)) : behind ? t.catching : player.windRefused ? t.windRefused : '';
   const milliseconds = (value: number): string => fixed(value * 1000, 2);
+  /** つまみの右端は、再生できる終わり。途中で止めた記録では、ビートの長さより短い */
+  const withinText = t.withinText(milliseconds(seconds), milliseconds(player.until));
 
   return (
     <section aria-label={t.title} className="rounded-b-lg border border-t-0 border-line bg-panel lg:sticky lg:top-0 lg:z-10">
@@ -121,11 +123,11 @@ export function ControlPanel({ player, act, sync, text, compact = false }: Playe
           max={1000}
           value={Math.round(player.share * 1000)}
           disabled={behind || beat === null}
-          aria-valuetext={t.withinText(milliseconds(seconds), milliseconds(beat?.seconds ?? 0))}
+          aria-valuetext={withinText}
           onChange={({ target }) => act((p) => p.moveTo(Number(target.value) / 1000))}
           className={SLIDER}
         />
-        <span className={`${OUTPUT} max-sm:col-span-2`}>{t.withinText(milliseconds(seconds), milliseconds(beat?.seconds ?? 0))}</span>
+        <span className={`${OUTPUT} max-sm:col-span-2`}>{withinText}</span>
       </div>
     </section>
   );

@@ -34,8 +34,10 @@ export function createPace(player: Player, date: number): Pace {
       drawn = frame;
     },
     draw(now, frame, keepGoing) {
-      const elapsed = Math.min(Math.max(frame - drawn, 0) / 1000, MAX_FRAME);
-      drawn = frame;
+      // 描画の時刻は、直前の操作で読んだ時刻より前のことがある。基準を前へ戻すと、そのぶんを次の描画で 2 度数える
+      const next = Math.max(drawn, frame);
+      const elapsed = Math.min((next - drawn) / 1000, MAX_FRAME);
+      drawn = next;
       player.advance(player.motion === 'live' ? passed(now) : elapsed, keepGoing);
     },
     operate(now, frame, keepGoing) {

@@ -27,8 +27,8 @@ export function partRows({ movement, beat, stopped, pose, stage }: Player, readi
   const running = stopped === null && (phase === 'impulse' || phase === 'drop'); // 輪列が回るのは、この 2 つの間だけ
   const touching = stopped === null && (phase === 'unlock' || phase === 'impulse'); // 振り石がアンクルに触れている間
   const torqueText = (value: number): string => withUnit(value, 'N·m');
-  // 角度は 359.99° が 360.0° と出ないように、丸めてからひと回りを除く
-  const angleText = (value: number): string => `${fixed(Number(value.toFixed(1)) % 360, 1)}°`;
+  // 角度は 0° 以上 360° 未満で書く。359.99° が 360.0° と出ないように、丸めてからひと回りを除く。0 に戻る途中の針の軸は、負の角度で届く
+  const angleText = (value: number): string => `${fixed(((Number(value.toFixed(1)) % 360) + 360) % 360, 1)}°`;
   const body = (index: number): PartRow => {
     const { name = '', rate } = movement.bodies[index] ?? {};
     const { torque = null, turnsPerSecond = 0 } = reading.bodies[index] ?? {};

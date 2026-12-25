@@ -154,6 +154,26 @@ describe('ボタンのしくみの値（SWT-01・SWT-07・SWT-09）', () => {
   });
 });
 
+describe('0 に戻る途中の部品の表（UI-05・SWT-03）', () => {
+  it('針の軸の角度は、いつも 0° 以上 360° 未満で書く（付録 B.21 の A-6）', () => {
+    const player = make();
+    measure(player, 40.05);
+    player.setAnimated(true);
+    player.press('zero');
+    const angles: number[] = [];
+    let negative = false;
+    for (; player.moving; player.advance(0.01, always)) {
+      const row = partRows(player, inspect(movement, player.record.state), ja).find(({ key }) => key === keyNamed('秒針の軸'))!;
+      negative ||= player.pose.bodies[movement.bodies.find(({ name }) => name === '秒針の軸')!.index]! < 0;
+      angles.push(Number.parseFloat(row.angle));
+    }
+    expect(negative).toBe(true); // 図の側では、負の角度で動かしている
+    // 240° から、時計回りに 0° へ
+    expect([angles[0], angles.some((angle) => angle > 270)]).toEqual([240, true]);
+    for (const angle of angles) expect(angle === 0 || (angle >= 240 && angle < 360)).toBe(true);
+  });
+});
+
 describe('計った時間の書き方（SWT-04）', () => {
   it('分:秒.ミリ秒。1 時間からは、時も書く', () => {
     expect([0, 0.0004, 59.9996, 60, 754.2, 3600, 36_000.05].map(lap)).toEqual(['0:00.000', '0:00.000', '1:00.000', '1:00.000', '12:34.200', '1:00:00.000', '10:00:00.050']);
@@ -253,6 +273,62 @@ describe('ボタンの後の解説（SWT-02・SWT-03・SWT-09）', () => {
     expect(told(still)[0]).toBe(ja.happening.stopTurned(fixed(Math.abs(still.record.state.swing) / DEG, 1), withUnit(0.5 * movement.escapement.stiffness * still.record.state.swing ** 2, 'J')));
   });
 
+  it('ストップ: 目盛りの間にあるかは、止めた段階でなく、針の読みで決める（付録 B.21 の A-1）', () => {
+    const { betweenMarks, offMarks } = ja.happening;
+    // 衝撃に入ったとたんに止めたら、針はまだ目盛りの上にある
+    const early = make();
+    early.press('start');
+    early.pause();
+    early.goToStage(2);
+    early.press('stop');
+    expect([early.pose.phase, early.measured!.shown, told(early).length]).toEqual(['impulse', 0, 2]);
+    // 衝撃の途中で 0 に戻し、すぐに止めたら、針は 0 の目盛りの上にある
+    const again = make();
+    again.press('start');
+    again.advance(40, always);
+    into(again, 2);
+    again.press('stop');
+    expect(told(again)[2]).toBe(betweenMarks);
+    again.press('zero');
+    again.press('start');
+    again.press('stop');
+    expect([again.pose.phase, again.measured!.shown, told(again).length]).toEqual(['impulse', 0, 2]);
+    // そこから計ると、輪列が止まっている段階で止めても、針は目盛りの間にある
+    again.press('zero');
+    again.press('start');
+    again.advance(3, always);
+    into(again, 4);
+    again.press('stop');
+    expect([again.pose.phase, told(again)[2]]).toEqual(['hold', offMarks]);
+    expect(told(again, en)[2]).toBe(en.happening.offMarks);
+    // 丸めの境目（0.6005 秒は 0:00.601 と出る）でも、画面に出す読みと合う
+    const edge = make();
+    edge.press('start');
+    edge.pause();
+    for (let i = 0; i < 3; i += 1) edge.step();
+    edge.moveTo(0.3609583680605406);
+    edge.press('stop');
+    expect([lap(edge.measured!.shown), told(edge).length]).toEqual(['0:00.601', 3]);
+    // 書いたことは、いつも、画面に出す読み（0.001 秒まで）と合う
+    const random = randomNumbers(21);
+    const player = make();
+    const seen = new Set<string>();
+    for (let i = 0; i < 300; i += 1) {
+      player.press('start');
+      player.advance(random() * 0.6, always);
+      if (random() < 0.5) into(player, player.reachable[2] ? 2 : 4);
+      player.press('stop');
+      const { shown } = player.measured!;
+      const between = Math.round(shown * 1000) % 200 !== 0;
+      const texts = told(player);
+      expect([shown, texts.length]).toEqual([shown, between ? 3 : 2]);
+      seen.add(`${player.pose.phase}/${texts[2] ?? ''}`);
+      player.press('zero');
+      if (i % 20 === 19) player.reset();
+    }
+    for (const text of ['impulse/' + betweenMarks, 'hold/' + offMarks, 'hold/']) expect([...seen]).toContain(text);
+  });
+
   it('0 に戻す: 2 本の針の回った角度と向き。回った後は、ちょうど 0 を指す', () => {
     const player = make();
     measure(player, 40.05);
@@ -271,11 +347,25 @@ describe('ボタンの後の解説（SWT-02・SWT-03・SWT-09）', () => {
   });
 
   it('ゼンマイが切れていれば、レバーが離れても動き出さないことを書く', () => {
-    const empty = make({ ...initialState(movement), wound: -movement.winding.fullTeeth });
+    const empty = make({ ...initialState(movement), wound: 0 });
     expect(empty.stopped).toBe('held');
     empty.press('start');
     expect([empty.stopped, told(empty)]).toEqual(['mainspring-empty', [ja.happening.startEmpty]]);
     expect(told(empty, en)).toEqual([en.happening.startEmpty]);
+  });
+
+  it('ゼンマイが切れていれば、「0 で待つ」ところで、スタートしても動き出さないと書く。巻けば、元の案内に戻る（付録 B.21 の A-2）', () => {
+    const empty = make({ ...initialState(movement), wound: 0 });
+    for (const push of ['start', 'stop', 'zero'] as const) {
+      expect(scene(empty)).toBe({ start: ja.scene.stopped.held + ja.scene.next.empty, stop: ja.scene.stopped['mainspring-empty'], zero: ja.scene.stopped.held + ja.scene.next.zero }[push]);
+      empty.press(push);
+    }
+    expect(scene(empty)).toBe(ja.scene.stopped.held + ja.scene.next.empty);
+    expect(scene(empty, en)).toBe(`${en.scene.stopped.held} ${en.scene.next.empty}`);
+    empty.wind();
+    expect(scene(empty)).toBe(ja.scene.stopped.held + ja.scene.next.start);
+    empty.press('start');
+    expect(empty.stopped).toBe(null);
   });
 
   it('1 ビートの説明に、はじかれて得たエネルギーを足す。英語も同じ数の文になる', () => {

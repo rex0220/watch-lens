@@ -66,9 +66,9 @@ export function tellHappening(happening: Happening, text: Text): readonly string
       return [t.start(fixed(launch.angle, 1), withUnit(launch.energy, 'J'), fixed(launch.first, 1)), ...(launch.weakened ? [t.softened] : []), t.settling];
     }
     case 'stop': {
-      const { phase, angle, moving, kept, shown } = happening;
+      const { phase, angle, moving, kept, shown, between } = happening;
       const stopped = phase === null ? t.stopTurned(fixed(angle, 1), withUnit(kept, 'J')) : t.stop(text.stage.fullNames[phase], fixed(angle, 1), withUnit(moving, 'J'), withUnit(kept, 'J'));
-      return [stopped, t.measured(lap(shown)), ...(phase === 'impulse' ? [t.betweenMarks] : [])];
+      return [stopped, t.measured(lap(shown)), ...(between ? [phase === 'impulse' ? t.betweenMarks : t.offMarks] : [])];
     }
     case 'zero': {
       const [second, minute] = happening.turns.map((turn) => (turn === 0 ? t.turned('0', null) : t.turned(fixed(Math.abs(turn), 1), turn > 0))) as [string, string];

@@ -188,7 +188,7 @@ export const leverLifted = (pushes: number): boolean => pushes % 3 === 1;
 
 /** ボタンを押したときの動きを見せる秒数 */
 export const PRESS_SECONDS = 0.3;
-/** ボタンの棒と、コラムホイールと、レバーの動き終わるところ、ハンマーの動き始めるところ（全体に対する比） */
+/** ボタンの棒と、コラムホイールと、レバーの動き終わるところ、ハンマーが針を押しに動き始めるところ（全体に対する比） */
 const PUSHED = 0.4;
 const FALLING = 0.2;
 
@@ -197,7 +197,10 @@ const eased = (share: number): number => {
   return at * at * (3 - 2 * at); // 初めと終わりは、ゆっくり
 };
 const between = (from: number, to: number, share: number): number => from + (to - from) * share;
-/** 動きの share（0〜1）での、コラムホイールとレバー、ハンマーの進み具合。レバーは早く動かし終える。テンプは、触れたとたんに止まるため */
+/**
+ * 動きの share（0〜1）での、コラムホイールとレバー、針を押すハンマーの進み具合。レバーは早く動かし終える。テンプは、触れたとたんに止まるため。
+ * ハンマーが離れるときは、レバーと一緒に動かす。遅らせると、回り出した針のハートに当たる。
+ */
 const turnedAt = (share: number): number => eased(share / PUSHED);
 const struckAt = (share: number): number => eased((share - FALLING) / (1 - FALLING));
 
@@ -217,7 +220,7 @@ export function controlPose({ column, hammer, lever }: ControlShape, pushes: num
   const [lifted, freed] = [(count: number) => (hammerLifted(count) ? hammer.lift : 0), (count: number) => (leverLifted(count) ? lever.lift : 0)];
   return {
     column: column.step * between(before, pushes, turned),
-    hammer: between(lifted(before), lifted(pushes), struck),
+    hammer: between(lifted(before), lifted(pushes), hammerLifted(pushes) ? turned : struck),
     lever: between(freed(before), freed(pushes), turned),
     button: share < PUSHED ? turned : 1 - eased((share - PUSHED) / (1 - PUSHED)),
   };

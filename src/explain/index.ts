@@ -40,7 +40,7 @@ export type Scene =
       readonly energy: BeatEnergy;
     }
   /** next は、ストップウォッチのレバーが押さえているときの、次の動き。ほかは null */
-  | { readonly kind: 'stopped'; readonly reason: StopReason; readonly next: 'start' | 'zero' | null };
+  | { readonly kind: 'stopped'; readonly reason: StopReason; readonly next: NextPress | null };
 
 /** 時計の調子。まとめて進めた前と後を比べるのに使う。 */
 export interface Condition {
@@ -95,6 +95,8 @@ export type Happening =
       readonly kept: number;
       /** 計った時間（針の読み、秒） */
       readonly shown: number;
+      /** 秒針が目盛りの間にあるか。衝撃の途中で 0 に戻した後は、輪列が止まっている段階で止めても、間にある */
+      readonly between: boolean;
     }
   /** ストップウォッチの「0 に戻す」。秒針と分針の回った角度（度）。時計回りが正 */
   | { readonly kind: 'zero'; readonly turns: readonly [second: number, minute: number] }
@@ -103,8 +105,11 @@ export type Happening =
 
 const degrees = (radians: number): number => (Math.abs(radians) * 180) / Math.PI;
 
+/** レバーが押さえているときの、次の動き。empty は、ゼンマイがほどけきっていて、「スタート」を押しても動き出さないところ */
+export type NextPress = 'start' | 'empty' | 'zero';
+
 /** いまの場面を求める。stage は、ビートの中の段階の番号。next は、レバーが押さえているときの、次の動き。 */
-export function sceneOf(movement: Movement, beat: Beat | StopReason, stage: number, next: 'start' | 'zero' | null = null): Scene {
+export function sceneOf(movement: Movement, beat: Beat | StopReason, stage: number, next: NextPress | null = null): Scene {
   if (typeof beat === 'string') return { kind: 'stopped', reason: beat, next: beat === 'held' ? next : null };
   const segment = beat.segments[stage];
   if (segment === undefined) throw new RangeError('段階がありません');
@@ -146,6 +151,9 @@ function launched(movement: Movement, state: State): Happening {
   return { kind: 'start', launch: { angle, first: degrees(beat.next.swing), energy: energyOf(movement, beat).kick, weakened: kickOf(movement, beat)?.weakened ?? false } };
 }
 
+/** 画面に出す針の読み（`text/format.ts` の lap）と同じく、ミリ秒に丸める。目盛りの上かどうかは、この桁で比べる */
+const shownMilliseconds = (seconds: number): number => Math.round(seconds * 1000);
+
 /** 「ストップ」で、レバーがテンプを押さえたこと。before は押す前の状態、place は止めた位置。 */
 function halted(movement: Movement, before: State, state: State, place: Place): Happening {
   const beat = beatFrom(movement, before);
@@ -156,13 +164,16 @@ function halted(movement: Movement, before: State, state: State, place: Place): 
   const turned = typeof beat === 'string' || state.beat > before.beat || (seconds === 0 && (before.stopwatch?.from ?? null) === null);
   const pose = turned ? null : poseAt(movement, beat, seconds);
   const speed = ((pose?.balanceVelocity ?? 0) * Math.PI) / 180;
+  const { shown } = measure(movement, state, null, 0);
+  const mark = 3600 / movement.beatsPerHour; // 秒針は、1 ビートに 1 目盛り進む
   return {
     kind: 'stop',
     phase: pose?.phase ?? null,
     angle: degrees(angle),
     moving: 0.5 * stiffness * (speed / omega0) ** 2,
     kept: 0.5 * stiffness * angle ** 2,
-    shown: measure(movement, state, null, 0).shown,
+    shown,
+    between: shownMilliseconds(shown) !== shownMilliseconds(Math.round(shown / mark) * mark),
   };
 }
 

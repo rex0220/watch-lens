@@ -54,7 +54,7 @@ export function EnjoyScreen({ player, act, sync, watch, view, onView, turn, text
   // レバーが押さえて止まっているのは、ふだんのことなので、知らせない
   const notice = behind ? t.catching : player.windRefused ? t.windRefused : stopped === null || stopped === 'held' ? '' : text.scene.stopped[stopped];
   /** 計っている間の Pause は、テンプを止めない。「ストップ」との違いを書く（SWT-06） */
-  const paused = action === 'stop' && stopped === null && !busy && notice === '';
+  const paused = player.paused && notice === '';
   // 止まっていた時計は、巻いたら、合わせ直して動かす（5.4）。ストップウォッチは、計っていれば、巻いたときからまた計る（5.16）
   const wind = (): void => {
     let revived = false;

@@ -96,7 +96,11 @@ export const en: Text = {
       'impulse-incomplete': 'Stopped: the escape wheel pushes too weakly, and the balance turns back in the middle of the impulse.',
       'out-of-model': 'Stopped: this model cannot calculate the motion that would follow (for example, the impulse jewel hitting the outside of the pallet fork).',
     },
-    next: { start: '“Start” lifts the lever, which flicks the balance into motion.', zero: '“Back to 0” lets the hammer push both hands back to 0.' },
+    next: {
+      start: '“Start” lifts the lever, which flicks the balance into motion.',
+      empty: 'The mainspring has run down, so “Start” will not set the balance in motion. Wind it first.',
+      zero: '“Back to 0” lets the hammer push both hands back to 0.',
+    },
     stoppedNote: 'A real balance keeps swinging for a while after this. That motion is not calculated, so the balance is shown where it last turned back.',
   },
   happening: {
@@ -121,6 +125,7 @@ export const en: Text = {
     stopTurned: (angle, kept) => `The lever pressed on the rim of the balance at ${angle}°, where it was turning back. ${kept} remains in the hairspring.`,
     measured: (time) => `The measured time (read from the hands) is ${time}.`,
     betweenMarks: 'It was stopped in the middle of the impulse, so the seconds hand stands between two marks.',
+    offMarks: 'The hands were last returned to 0 from the middle of an impulse, so the seconds hand stands between two marks.',
     zero: (second, minute) =>
       `The hammer pushed the two heart cams and turned the seconds hand ${second} and the minute hand ${minute}, back to 0. The hands are held only by friction, so the gear train and the balance did not move. No time passed.`,
     turned: (degrees, clockwise) => `${degrees}°${clockwise === null ? '' : clockwise ? ' clockwise' : ' counterclockwise'}`,
@@ -210,7 +215,7 @@ export const en: Text = {
     ranNote: 'since the hands were at 0',
     difference: 'Difference',
     differenceText: (value) => `${value} s`,
-    differenceNote: (ticking, rate) => `${ticking} s from the steps of the hand, ${rate} s from the rate of the balance`,
+    differenceNote: (ticking, rate) => `${ticking} s from the steps of the hand, ${rate} s from the rate of the balance (each rounded)`,
     none: '—',
   },
   energy: {

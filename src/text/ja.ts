@@ -86,7 +86,11 @@ export const ja = {
     hold: (catching: string, to: string, ms: string) => `${catching}が次の歯を受け止め、輪列は止まりました。テンプは振れ続けます。この段階は ${ms} ミリ秒で、テンプが ${to}° に着いて折り返すと終わります。`,
     stopped: STOPPED,
     /** レバーが押さえているときの、次の動き */
-    next: { start: '「スタート」を押すと、レバーが離れ、テンプをはじいて動き出します。', zero: '「0 に戻す」を押すと、ハンマーが 2 本の針を 0 へ戻します。' },
+    next: {
+      start: '「スタート」を押すと、レバーが離れ、テンプをはじいて動き出します。',
+      empty: 'ゼンマイがほどけきっているので、「スタート」を押しても動き出しません。先に巻いてください。',
+      zero: '「0 に戻す」を押すと、ハンマーが 2 本の針を 0 へ戻します。',
+    },
     stoppedNote: '実物のテンプは、この後もしばらく揺れてから止まります。その揺れは計算していないので、最後に折り返した姿で止めています。',
   },
   /** いまの状態になったわけ */
@@ -113,6 +117,7 @@ export const ja = {
     stopTurned: (angle: string, kept: string) => `折り返しの ${angle}° で、レバーがテンプの縁を押さえました。ヒゲゼンマイに残ったエネルギーは ${kept} です。`,
     measured: (time: string) => `計った時間（針の読み）は ${time} です。`,
     betweenMarks: '衝撃の途中で止めたので、秒針は目盛りの間にあります。',
+    offMarks: '前に、衝撃の途中で止めて 0 に戻したので、秒針は目盛りの間にあります。',
     zero: (second: string, minute: string) =>
       `ハンマーが 2 つのハートカムを押して、秒針を${second}、分針を${minute} 回し、0 に戻しました。針は摩擦ではまっているだけなので、輪列とテンプは動いていません。時計の時間も進みません。`,
     /** clockwise が null なら、回っていない */
@@ -207,7 +212,7 @@ export const ja = {
     ranNote: '0 に戻してから',
     difference: '計った時間の差',
     differenceText: (value: string) => `${value} 秒`,
-    differenceNote: (ticking: string, rate: string) => `針のきざみのぶん ${ticking} 秒、テンプの進み・遅れ ${rate} 秒`,
+    differenceNote: (ticking: string, rate: string) => `針のきざみのぶん ${ticking} 秒、テンプの進み・遅れ ${rate} 秒（どれも丸めた値）`,
     none: '—',
   },
   energy: {

@@ -594,6 +594,37 @@ describe('音の予約と取り消し（UI-11・AD-20）', () => {
     expect(voices.slice(0, 12)).toEqual(every.slice(0, 12));
   });
 
+  it('ストップウォッチ: 「ストップ」の記録から Run でたどっても、直接スタートしたときと同じ音が鳴る（SWT-07。付録 B.21 の B-1）', () => {
+    const box = start(0);
+    const player = createPlayer(sampleMovement('stopwatch-1'));
+    player.setSpeed(1);
+    const act = (change: () => void): void => {
+      change();
+      box.ticker.follow(player, true);
+    };
+    const press = (): void => act(() => player.press(player.action!));
+    /** operate の後に鳴った音と、その時刻 */
+    const heard = (operate: () => void): readonly (readonly [string, number])[] => {
+      const [from, began] = [box.log.booked.length, box.log.now];
+      operate();
+      play(player, box, 0.08);
+      return box.log.booked.slice(from).filter(({ at, stopped }) => !stopped && at <= box.log.now).map(({ voice, at }) => [voice, at - began]);
+    };
+    // 解放に入ったところで止める。始め直すと、数ミリ秒で衝撃の音が鳴る
+    press();
+    act(() => player.goToStage(1));
+    press();
+    const at = player.record.position;
+    press();
+    const direct = heard(press);
+    expect(direct.map(([voice]) => voice)).toEqual(['0/impulse', '0/hold']);
+    expect(direct[0]![1]).toBeLessThan(1 / 60);
+    press();
+    act(() => player.seek(at));
+    const replayed = heard(() => act(() => player.run()));
+    expect(replayed).toEqual(direct.map(([voice, time]) => [voice, expect.closeTo(time, 6)]));
+  });
+
   it('閉じると、音の部品も閉じる。次に押したときは作り直す', () => {
     const box = start(0);
     const player = running();
