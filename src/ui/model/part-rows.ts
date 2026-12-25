@@ -2,10 +2,11 @@ import type { Reading } from '../../engine';
 import { digits, fixed, withUnit } from '../../text/format';
 import type { Player } from './player';
 import type { Text } from '../../text';
-import { bodyKey, outsideBodies, type PartKey, slippingBodies } from './parts';
+import { bodyKey, isRemoved, outsideBodies, type PartKey, shownName, slippingBodies } from './parts';
+import { spinningAt } from './whirl';
 
-/** 部品のいまの様子。turning: 動いている、pushing: 力がかかったまま待っている、still: 止まっている */
-export type PartState = 'turning' | 'pushing' | 'still';
+/** 部品のいまの様子。turning: 動いている、pushing: 力がかかったまま待っている、still: 止まっている、removed: 外してある */
+export type PartState = 'turning' | 'pushing' | 'still' | 'removed';
 
 export interface PartRow {
   readonly key: PartKey;
@@ -21,11 +22,16 @@ export interface PartRow {
 const NONE = '—';
 
 /** 力の通る順に並べた、部品ごとの値（UI-05）。日の裏（ストップウォッチでは、30 分計と針の軸）は、その後に並べる。reading は、いまの記録のもの。 */
-export function partRows({ movement, beat, stopped, pose, stage }: Player, reading: Reading, t: Text): readonly PartRow[] {
+export function partRows({ movement, beat, stopped, pose, stage, record }: Player, reading: Reading, t: Text): readonly PartRow[] {
   const { phase } = pose;
+  const { faults } = record.state;
+  /** アンクルかコハゼを外した後の、衝撃の無い 1 件か */
+  const free = beat !== null && beat.spin !== null;
+  const { travel, liftAngle } = movement.escapement.fork;
   // ストップウォッチは、どの段階の途中でも止まる
-  const running = stopped === null && (phase === 'impulse' || phase === 'drop'); // 輪列が回るのは、この 2 つの間だけ
-  const touching = stopped === null && (phase === 'unlock' || phase === 'impulse'); // 振り石がアンクルに触れている間
+  const running = free ? pose.spinning > 0 : stopped === null && (phase === 'impulse' || phase === 'drop'); // 輪列が回るのは、いつもは、この 2 つの間だけ
+  // 振り石がアンクルに触れている間。衝撃の無い 1 件では、アンクルが端に倒れきっていない間
+  const touching = free ? faults?.fork !== true && Math.abs(pose.fork) < travel / 2 : stopped === null && (phase === 'unlock' || phase === 'impulse');
   const torqueText = (value: number): string => withUnit(value, 'N·m');
   // 角度は 0° 以上 360° 未満で書く。359.99° が 360.0° と出ないように、丸めてからひと回りを除く。0 に戻る途中の針の軸は、負の角度で届く
   const angleText = (value: number): string => `${fixed(((Number(value.toFixed(1)) % 360) + 360) % 360, 1)}°`;
@@ -39,21 +45,21 @@ export function partRows({ movement, beat, stopped, pose, stage }: Player, readi
       state: running && rate?.num !== 0n ? 'turning' : torque !== null && torque > 0 ? 'pushing' : 'still',
       torque: torque === null ? NONE : torqueText(torque),
       angle: angleText(pose.bodies[index] ?? 0),
-      speed: t.parts.perMinute(digits(turnsPerSecond * 60)),
+      speed: t.parts.perMinute(digits((free ? Math.sign(rate === undefined ? 1 : Number(rate.num)) * spinningAt(movement, index, pose) : turnsPerSecond) * 60)),
     };
   };
-  const { travel, liftAngle } = movement.escapement.fork;
+  const removed = isRemoved('fork', faults);
   return [
     ...movement.path.map(body),
     {
       key: 'fork',
-      name: t.escapement.fork,
+      name: shownName(movement, 'fork', t, faults),
       outside: false,
       // 落下の間は、歯がツメを離れている
-      state: touching ? 'turning' : phase === 'drop' || reading.springTorque === 0 ? 'still' : 'pushing',
+      state: removed ? 'removed' : touching ? 'turning' : phase === 'drop' || reading.springTorque === 0 ? 'still' : 'pushing',
       torque: NONE,
-      angle: `${fixed(pose.fork, 1)}°`,
-      speed: t.parts.perSecond(digits(touching ? (-pose.balanceVelocity * travel) / liftAngle : 0)),
+      angle: removed ? NONE : `${fixed(pose.fork, 1)}°`,
+      speed: removed ? NONE : t.parts.perSecond(digits(touching ? (-pose.balanceVelocity * travel) / liftAngle : 0)),
     },
     {
       key: 'balance',

@@ -1,5 +1,6 @@
 import type { Player } from '../model/player';
-import { createSchedule, STRIKES } from './schedule';
+import { STRIKES } from '../model/sounds';
+import { createSchedule } from './schedule';
 import { type Voice, wave } from './voices';
 
 // チクタクの音を鳴らす（docs/architecture.md 5.8・5.14）。

@@ -1,5 +1,5 @@
 import { type ReactNode, useCallback, useMemo, useRef } from 'react';
-import type { Movement, Pose } from '../../engine';
+import type { Faults, Movement, Pose } from '../../engine';
 import type { Text } from '../../text';
 import { type Turn, useShown } from '../hooks/use-orbit';
 import { usePose } from '../hooks/use-player';
@@ -9,7 +9,7 @@ import { LABEL_SIZE } from '../model/geometry';
 import type { Layers } from '../model/look';
 import { forceRoute, frameOf, letteringOf, namedDiscs, ROOM_FOR_NAMES, routePaths, type Size, sizeLines } from '../model/marks';
 import { planeAt } from '../model/orbit';
-import { bodyOf, partColor, type PartKey, partName } from '../model/parts';
+import { bodyOf, partColor, type PartKey, shownName } from '../model/parts';
 import type { Floor, Stack } from '../model/stack';
 
 // 「立体」と「分解」の図に重ねる、力の道・寸法・名前（docs/architecture.md 5.15）。どれも、向きが変わるたびに描き直す。
@@ -33,6 +33,7 @@ interface SolidMarksProps {
   readonly floors: readonly Floor[];
   readonly faced: boolean;
   readonly layers: Layers;
+  readonly faults: Faults | undefined;
   readonly powered: boolean;
   readonly selected: PartKey | null;
   readonly size: Size;
@@ -40,15 +41,15 @@ interface SolidMarksProps {
   readonly text: Text;
 }
 
-export function SolidMarks({ movement, stack, floors, faced, layers, powered, selected, size, turn, text }: SolidMarksProps) {
+export function SolidMarks({ movement, stack, floors, faced, layers, faults, powered, selected, size, turn, text }: SolidMarksProps) {
   const { lens, orbit, turning } = useShown(turn, (shown) => shown);
   const { gap } = orbit;
-  const route = useMemo(() => forceRoute(movement, stack), [movement, stack]);
+  const route = useMemo(() => forceRoute(movement, stack, faults), [movement, stack, faults]);
   const { seen, letter } = letteringOf(movement, frameOf(movement, stack, faced, lens, gap), size);
   const unit = letter / LABEL_SIZE;
   const dimensions = layers.sizes && selected !== null ? dimensionsOf(movement, selected, layers) : null;
   const lines = dimensions === null ? [] : sizeLines(dimensions, stack, lens, gap, seen, letter);
-  const { tags, discs } = namedDiscs(movement, floors, gap, (part) => partName(movement, part, text));
+  const { tags, discs } = namedDiscs(movement, floors, gap, (part) => shownName(movement, part, text, faults));
   const callouts = layers.names && !turning && Math.min(size.width, size.height) >= ROOM_FOR_NAMES ? placeCallouts(tags, discs, { lens, frame: seen, size: letter, taken: lines }) : [];
   const { line, arrows } = routePaths(route, lens, gap, unit);
   const round = dimensions?.diameter ?? null;

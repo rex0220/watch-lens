@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { beatFrom } from '../src/engine';
 import { SAMPLE_IDS, sampleMovement } from '../src/samples';
-import { type StrikeKind, STRIKES } from '../src/ui/sound/schedule';
+import { type StrikeKind, STRIKES } from '../src/ui/model/sounds';
 import { isVoice, type Voice, VOICES, wave } from '../src/ui/sound/voices';
 import { startedState } from './helpers';
 

@@ -1,8 +1,9 @@
-import { type Beat, type Movement, poseAt, type Ratio, ratio, type Reading, toNumber } from '../../engine';
+import { type Beat, beatsLeft, type Movement, poseAt, type Ratio, ratio, type Reading, toNumber } from '../../engine';
 import type { Text } from '../../text';
 import { controlShape, hammerLifted, leverLifted } from './control';
 import { digits, fixed, orLess, span, withUnit } from '../../text/format';
-import { bodyOf, gearsOf, type PartKey, partName } from './parts';
+import { bodyOf, gearsOf, isRemoved, type PartKey, shownName } from './parts';
+import { spinningAt } from './whirl';
 import type { Player } from './player';
 
 // 選んだ部品の値（UI-08、docs/architecture.md 5.6）。機構の値と、計算の結果から作る。
@@ -69,30 +70,37 @@ function gearFacts(movement: Movement, key: PartKey, text: Text): readonly GearF
 }
 
 /** 選んだ部品の値を並べる。reading は、いまの記録のもの。 */
-export function partDetails({ movement, beat, record }: Player, reading: Reading, key: PartKey, text: Text): PartDetails {
+export function partDetails({ movement, beat, record, pose, healthy }: Player, reading: Reading, key: PartKey, text: Text): PartDetails {
   const t = text.part;
+  const { faults } = record.state;
   const { escapement, winding, spring, beatsPerHour } = movement;
   const degrees = (value: number): string => `${digits(value)}°`;
   const torque = (value: number | null): string => (value === null ? NONE : withUnit(value, 'N·m'));
   const time = (seconds: number): string => span(seconds, text.span);
   const facts = (list: Readonly<Partial<Record<keyof Text['part']['labels'], string>>>): readonly Fact[] =>
     Object.entries(list).map(([label, value]) => ({ label: t.labels[label as keyof typeof t.labels], value }));
-  const result = (list: readonly Fact[], note: string | null = null): PartDetails => ({ name: partName(movement, key, text), facts: list, gears: gearFacts(movement, key, text), note });
+  const result = (list: readonly Fact[], note: string | null = null): PartDetails => ({ name: shownName(movement, key, text, faults), facts: list, gears: gearFacts(movement, key, text), note });
 
+  /** 部品を外した後か。いつもの送りを前提にした値は、当てはまらない（5.17） */
+  const loose = record.state.train !== undefined;
+  const join = (...notes: readonly (string | null)[]): string | null => notes.filter((each) => each !== null).join(text.lang === 'ja' ? '' : ' ') || null;
+
+  if (isRemoved(key, faults)) return result([], healthy === null ? t.notes.removedForGood : t.notes.removed);
   switch (key) {
     case 'ratchet':
       return result(
         facts({
           winding: t.direction(winding.sense > 0),
-          tooth: time(runningSeconds(movement, 1 / winding.ratchet.teeth)),
+          ...(loose ? {} : { tooth: time(runningSeconds(movement, 1 / winding.ratchet.teeth)) }),
           torque: torque(reading.springTorque),
         }),
-        t.notes.ratchet,
+        faults?.click === true ? t.notes.ratchetFree : t.notes.ratchet,
       );
     case 'click':
       return result(facts({ stops: t.direction(winding.sense < 0) }), t.notes.click);
     case 'fork': {
-      const { travel, unlockAngle, liftAngle, efficiency } = escapement.fork;
+      const { travel, unlockAngle, liftAngle } = escapement.fork;
+      const { efficiency } = reading.escapement;
       return result(
         facts({ travel: degrees(travel), unlock: degrees(unlockAngle), impulse: degrees(liftAngle - unlockAngle), efficiency: `${digits(efficiency * 100)}%` }),
         t.notes.fork,
@@ -105,10 +113,10 @@ export function partDetails({ movement, beat, record }: Player, reading: Reading
           amplitude: `${fixed(reading.amplitude, 1)}°`,
           fastest: beat === null ? NONE : text.parts.perSecond(digits(fastest(movement, beat))),
           inertia: `${digits(escapement.balance.inertia * 1e10)} mg·cm²`,
-          quality: digits(escapement.balance.quality),
-          stiffness: withUnit(escapement.stiffness, 'N·m/rad'),
+          quality: digits(reading.escapement.quality),
+          stiffness: withUnit(reading.escapement.stiffness, 'N·m/rad'),
         }),
-        t.notes.balance,
+        faults === undefined || faults.magnet === 0 ? t.notes.balance : t.notes.magnetized,
       );
   }
   const { control } = movement;
@@ -134,10 +142,17 @@ export function partDetails({ movement, beat, record }: Player, reading: Reading
   const now = reading.bodies[index];
   const hands = parts.flatMap((part) => (part.type === 'hand' ? [t.hands[part.kind]] : []));
   const remaining = toNumber(reading.remaining);
+  /** 部品を外してからの、衝撃の無い 1 件か。平均でなく、いまの速さを出す */
+  const free = beat !== null && beat.spin !== null;
+  const turnsPerSecond = free ? Math.sign(Number(rate.num)) * spinningAt(movement, index, pose) : (now?.turnsPerSecond ?? 0);
+  /** 残りの時間（秒）。歯が欠けていれば、次から飛ぶぶんも数える。部品を外していれば、いつもの送りでは動かないので、出さない */
+  const left = loose ? null : faults?.tooth == null ? runningSeconds(movement, remaining) : (beatsLeft(movement, record.state) * 3600) / beatsPerHour;
+  const turns = orLess(remaining, 3, text.less);
+  const note = slipsOn !== null ? t.notes.heart : now?.torque !== null ? null : control === null ? t.notes.outside : t.notes.counter;
   return result(
     facts({
       ...(perBeat === 0 ? {} : { turn: t.turn(time(3600 / beatsPerHour / perBeat), t.direction(rate.num > 0n)) }),
-      speed: text.parts.perMinute(digits((now?.turnsPerSecond ?? 0) * 60)),
+      [free ? 'speedNow' : 'speed']: text.parts.perMinute(digits(turnsPerSecond * 60)),
       torque: torque(now?.torque ?? null),
       ...(hands.length === 0 ? {} : { hands: hands.join(t.and) }),
       ...(slipsOn === null ? {} : { carrier: text.name(movement.bodies[slipsOn]?.name ?? '') }),
@@ -145,16 +160,15 @@ export function partDetails({ movement, beat, record }: Player, reading: Reading
         ? {}
         : {
             full: t.reserve(digits(spring.turns), time(runningSeconds(movement, spring.turns))),
-            left: t.reserve(orLess(remaining, 3, text.less), time(runningSeconds(movement, remaining))),
+            left: left === null ? text.meters.reserveText(turns, spring.turns) : t.reserve(turns, time(left)),
           }),
       ...(index !== movement.escapeBody
         ? {}
         : {
             wheel: t.wheel(escapement.wheel.teeth, `${digits(escapement.wheel.diameter)} mm`),
-            perBeat: degrees(perBeat * 360),
-            drop: degrees(escapement.fork.drop),
+            ...(loose ? {} : { perBeat: degrees(perBeat * 360), drop: degrees(escapement.fork.drop) }),
           }),
     }),
-    slipsOn !== null ? t.notes.heart : now?.torque !== null ? null : control === null ? t.notes.outside : t.notes.counter,
+    faults === undefined || perBeat === 0 ? note : join(note, index === movement.springBody ? t.notes.healthyBarrel : t.notes.healthy),
   );
 }

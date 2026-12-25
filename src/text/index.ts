@@ -1,7 +1,7 @@
-import type { Condition, Happening, Scene } from '../explain';
+import type { Condition, Effects, Happening, Jumps, Scene } from '../explain';
 import { en } from './en';
-import { clock, digits, fixed, lap, orLess, signed, signedWithUnit, withUnit } from './format';
-import { ja } from './ja';
+import { clock, digits, fixed, lap, orLess, signed, signedWithUnit, span, withUnit } from './format';
+import { type EffectKey, ja } from './ja';
 
 // 言語ごとの辞書と、解説の値から文を作る関数（docs/architecture.md 5.7、AD-19）。
 
@@ -17,6 +17,11 @@ export const TEXTS: Readonly<Record<Language, Text>> = { ja, en };
 /** いまの場面の説明。 */
 export function tellScene(scene: Scene, { lang, scene: t, pallets }: Text): string {
   if (scene.kind === 'stopped') return [t.stopped[scene.reason], ...(scene.next === null ? [] : [t.next[scene.next]])].join(lang === 'ja' ? '' : ' ');
+  if (scene.kind === 'free') {
+    const { train, spinning, from, to, seconds } = scene;
+    const speed: readonly [string, string] = [digits(spinning[0]), digits(spinning[1])];
+    return [train === 'spinning' ? t.free.spinning(speed) : t.free[train], t.free.balance(fixed(from, 1), fixed(to, 1), digits(seconds * 1000))].join(lang === 'ja' ? '' : ' ');
+  }
   const { energy } = scene;
   const [holding, catching] = [pallets[scene.holding], pallets[scene.catching]];
   const ms = digits(scene.seconds * 1000);
@@ -34,15 +39,55 @@ export function tellScene(scene: Scene, { lang, scene: t, pallets }: Text): stri
   }
 }
 
+/** 目盛りの故障で変わった値を、文字にする。 */
+export const effectTexts = (effects: Effects): Readonly<Record<EffectKey, string>> => ({
+  mesh: digits(effects.mesh),
+  train: digits(effects.train),
+  impulse: digits(effects.impulse),
+  unlock: digits(effects.unlock),
+  friction: digits(effects.friction),
+  stiffness: digits(effects.stiffness, 4),
+  offset: digits(effects.offset),
+});
+
+/** 振り角と日差。残っていないか、求められなければ「—」 */
+export const conditionText = (condition: Condition | null, { meters }: Text): readonly [amplitude: string, rate: string] => [
+  condition === null ? meters.none : `${fixed(condition.amplitude, 1)}°`,
+  condition?.dailyRate == null ? meters.none : meters.rateText(signed(condition.dailyRate, 2)),
+];
+
+/** 変えた故障と、どこを見るとよいか。 */
+function tellFault({ change, effects, jumping, was, going, train, empty }: Extract<Happening, { kind: 'fault' }>, { happening: { fault: t }, lab, part, name, span: units }: Text): readonly string[] {
+  const still = { beating: [], free: [t.noImpulse], stopped: [t.still] }[going];
+  // テンプが摩擦だけで振れることは、段階の説明（tellScene）に書いてある
+  if (change.type === 'remove') return change.part === 'click' ? [t.click.removed, empty ? t.click.empty : t.click.unwound] : [t.fork.removed, t.fork[train ?? 'empty'], ...(train === 'spinning' ? [t.fork.caution] : [])];
+  if (change.type === 'knob') {
+    const { knob, level } = change;
+    if (level === 0) return [t.removed(lab.knobs[knob]), ...still];
+    const { set, up, down } = t.knobs[knob];
+    // 落ち着いたときに、前の目盛りよりどちらへ動くか。衝撃をもらって動いているときだけ、当てはまる
+    const trend = was === null || going !== 'beating' ? [] : [level > was ? up : down(was)];
+    return [set(level, effectTexts(effects)), ...trend, ...still];
+  }
+  if (jumping === null) return [];
+  const { hands, seconds, every } = jumping;
+  /** 輪列が止まっていれば、いまは飛ばず、ゼンマイも余分にほどけない */
+  const resting = going === 'stopped' || (train !== null && train !== 'spinning');
+  const jumps = hands.length === 0 ? (resting ? [] : [t.noHands]) : [t.jumpingHands((['hour', 'minute', 'second'] as const).filter((hand) => hands.includes(hand)).map((hand) => part.hands[hand]).join(part.and), digits(seconds)), ...(going === 'beating' ? [t.unheard] : [])];
+  // いつもの送りのときだけ、間隔が決まる
+  return [t.tooth(name(jumping.name), going === 'beating' ? span(every, units) : null), ...jumps, ...(resting ? [t.trainStill] : [])];
+}
+
 /** いまの状態になったわけの説明。1 つの文ごとに分けて返す。 */
 export function tellHappening(happening: Happening, text: Text): readonly string[] {
   const { happening: t } = text;
   const turns = (value: number): string => orLess(value, 3, text.less);
+  const jumped = (jumps: Jumps | null): readonly string[] => (jumps === null ? [] : [t.jumped(jumps.count.toLocaleString('en-US'), jumps.seconds === 0 ? null : digits(jumps.seconds))]);
   switch (happening.kind) {
     case 'beat': {
       const { kick, impulse, unlock, friction, change } = happening.energy;
-      const energy = t.beat(withUnit(impulse, 'J'), withUnit(unlock, 'J'), withUnit(friction, 'J'), signedWithUnit(change, 'J'));
-      return [energy, ...(kick === 0 ? [] : [t.kicked(withUnit(kick, 'J'))]), ...(happening.secondHand === null ? [] : [t.secondHand(digits(happening.secondHand))])];
+      const energy = happening.free ? t.freeBeat(withUnit(friction, 'J')) : t.beat(withUnit(impulse, 'J'), withUnit(unlock, 'J'), withUnit(friction, 'J'), signedWithUnit(change, 'J'));
+      return [energy, ...(kick === 0 ? [] : [t.kicked(withUnit(kick, 'J'))]), ...(happening.secondHand === null ? [] : [t.secondHand(digits(happening.secondHand))]), ...jumped(happening.jumps)];
     }
     case 'skip': {
       const { beats, before, after, weakened } = happening;
@@ -51,8 +96,11 @@ export function tellHappening(happening: Happening, text: Text): readonly string
         t.skip(beats.toLocaleString('en-US'), pair(({ remaining }) => turns(remaining)), pair(({ amplitude }) => fixed(amplitude, 1))),
         ...(before.dailyRate === null || after.dailyRate === null ? [] : [t.skipRate(signed(before.dailyRate, 2), signed(after.dailyRate, 2))]),
         ...(weakened ? [t.weakened] : []),
+        ...jumped(happening.jumps),
       ];
     }
+    case 'fault':
+      return [...tellFault(happening, text), ...(happening.sound ? [t.fault.sound] : []), t.fault.compare(conditionText(happening.before, text), conditionText(happening.after, text)), ...(happening.going === 'beating' ? [t.fault.settling] : [])];
     case 'wind': {
       const { teeth, remaining, torque } = happening;
       const [before, after] = torque;

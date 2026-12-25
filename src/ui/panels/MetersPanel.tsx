@@ -1,6 +1,7 @@
 import type { BeatEnergy, Reading } from '../../engine';
 import { toNumber } from '../../engine';
 import { aligned, clock, duration, fixed, lap, orLess, power, signed } from '../../text/format';
+import { faultNames } from '../model/lab';
 import type { Player } from '../model/player';
 import type { Text } from '../../text';
 import { Panel } from './Panel';
@@ -43,12 +44,14 @@ function timesOf({ player: { measured }, text: { meters: t } }: MetersProps): re
 function metersOf({ player, reading, text }: MetersProps): readonly MeterProps[] {
   const t = text.meters;
   const { movement } = player;
+  const faults = faultNames(movement, player.record.state.faults, text);
   return [
     ...(player.measured === null ? [{ label: t.time, value: clock(player.clock), note: t.elapsed(duration(reading.elapsed + player.seconds)) }] : timesOf({ player, reading, text })),
     { label: t.amplitude, value: `${fixed(reading.amplitude, 1)}°` },
-    { label: t.rate, value: reading.dailyRate === null ? t.none : t.rateText(signed(reading.dailyRate, 2)), note: t.rateNote },
+    { label: t.rate, value: reading.dailyRate === null ? t.none : t.rateText(signed(reading.dailyRate, 2)), note: player.record.state.faults?.beatError ? t.ratePairNote : t.rateNote },
     { label: t.reserve, value: t.reserveText(orLess(toNumber(reading.remaining), 3, text.less), movement.spring.turns) },
     { label: t.beats, value: reading.beat.toLocaleString('en-US'), note: t.beatsNote(movement.beatsPerHour.toLocaleString('en-US')) },
+    ...(faults.length === 0 ? [] : [{ label: t.faults, value: t.faultsText(faults.length), note: faults.join(text.part.and) }]),
     ...(player.ahead === null ? [] : [{ label: t.ahead, value: t.aheadText(signed(player.ahead, 3)), note: t.aheadNote }]),
   ];
 }

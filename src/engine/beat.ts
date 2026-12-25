@@ -2,9 +2,12 @@ import { degrees, radians } from './angle';
 import type { Escapement, Movement } from './movement/compile';
 import { fractionOfTurn } from './ratio';
 import { frozenState, type Held, isUnwound, springTorque, type State } from './state';
+import { bodyTurns, partsTurned, type Spin, spinAt, spinFrom, turnedAt } from './train';
+import { type Works, worksOf } from './works';
 
 // 1 ビート（テンプの折り返しから折り返しまで）の計算（docs/architecture.md 4.4・4.5）。
 // トルクが一定の区間に分け、それぞれを減衰振動の式で解く。計算の中の角度は、すべてラジアン。
+// 公開する関数は元の機構を受け取り、状態の故障を、中で当てる（AD-28）。
 
 /** 1 ビートの中の段階（ESC-01）。静止は 2 回あり、解放の前を rest、落下の後を hold とする。 */
 export type Phase = 'rest' | 'unlock' | 'impulse' | 'drop' | 'hold';
@@ -21,7 +24,9 @@ export type StopReason =
   /** 衝撃の区間を抜けられない */
   | 'impulse-incomplete'
   /** 振り当たりなど、このモデルでは計算できない動きになる */
-  | 'out-of-model';
+  | 'out-of-model'
+  /** アンクルかコハゼを外した後、ゼンマイの力が無くなり、テンプの振りもおさまった */
+  | 'run-down';
 
 /** テンプの角度（ラジアン）と角速度（ラジアン/秒）。 */
 interface Swing {
@@ -47,6 +52,8 @@ export interface Beat {
   readonly segments: readonly Segment[];
   readonly seconds: number;
   readonly next: State;
+  /** アンクルかコハゼを外した、衝撃の無い 1 件なら、その間の輪列の動き（LAB-05）。いつもの 1 ビートなら null */
+  readonly spin: Spin | null;
 }
 
 /** トルクが一定のまま seconds 秒たったときの、進んだ角度（区間の初めからの差）と角速度。 */
@@ -112,11 +119,13 @@ export function kickFrom({ escapement, control }: Movement, angle: number): numb
 export function beatFrom(movement: Movement, state: State): Beat | StopReason {
   const { stopwatch } = state;
   if (stopwatch !== undefined && stopwatch.pushes % 3 !== 1) return 'held';
+  const works = worksOf(movement, state.faults);
+  if (state.train !== undefined) return freeBeat(movement, state, works); // 切れた後や止まった後に外しても、テンプは振れる
   if (isUnwound(movement, state)) return 'mainspring-empty';
-  const { escapement } = movement;
+  const { escapement, offset } = works;
   const { wheel, fork, impulseRatio, maxSwing } = escapement;
   const direction = state.swing > 0 ? -1 : 1;
-  const wheelTorque = springTorque(movement, state) * (movement.bodies[movement.escapeBody]?.torqueRatio ?? 0);
+  const wheelTorque = wheelTorqueOf(movement, state, works);
   const touch = radians(fork.liftAngle / 2); // 振り石がアンクルに触れている角度の、片側
 
   const segments: Segment[] = [];
@@ -129,7 +138,7 @@ export function beatFrom(movement: Movement, state: State): Beat | StopReason {
     from += seconds;
   };
 
-  // 終わりの角度は、テンプが振れてくる側を正として書く
+  // 終わりの角度は、アンクルの中心から測り、テンプが振れてくる側を正として書く
   const stages = [
     { phase: 'rest', torque: 0, end: touch, failure: 'unlock-not-reached' },
     { phase: 'unlock', torque: -fork.unlockRatio * wheelTorque, end: touch - radians(fork.unlockAngle), failure: 'unlock-blocked' },
@@ -141,7 +150,7 @@ export function beatFrom(movement: Movement, state: State): Beat | StopReason {
       add(phase, torque, 0);
       continue;
     }
-    const target = -direction * end;
+    const target = offset - direction * end;
     if (Math.abs(torque) > MAX_REST * escapement.stiffness) return phase === 'unlock' ? failure : 'out-of-model';
     const turn = secondsToTurn(escapement, at, torque);
     const distance = direction * (target - at.angle);
@@ -157,7 +166,7 @@ export function beatFrom(movement: Movement, state: State): Beat | StopReason {
   const free = landing && at.velocity === 0 ? 0 : secondsToTurn(escapement, at, 0);
   const swing = swingAfter(escapement, at, 0, free).angle;
   const drop = landing ? 0 : Math.sqrt((2 * radians(fork.drop) * wheel.inertia) / wheelTorque);
-  if (!((landing || drop < free) && Math.abs(swing) <= maxSwing)) return 'out-of-model';
+  if (!((landing || drop < free) && Math.abs(swing - offset) <= maxSwing)) return 'out-of-model';
   const landed = swingAfter(escapement, at, 0, drop);
   add('drop', 0, drop);
   at = landed;
@@ -165,9 +174,53 @@ export function beatFrom(movement: Movement, state: State): Beat | StopReason {
 
   const beat = state.beat + 1;
   if (!Number.isSafeInteger(beat)) throw new RangeError('数えられるビート数を超えました');
-  const moved = { beat, wound: state.wound, hands: state.hands, swing, elapsed: state.elapsed + from };
+  const moved: State = { beat, wound: state.wound, hands: state.hands, swing, elapsed: state.elapsed + from, ...(state.faults === undefined ? {} : { faults: state.faults }) };
   // 折り返しを過ぎれば、もう押さえた位置からではない
-  return { start: state, direction, segments, seconds: from, next: frozenState(stopwatch === undefined ? moved : { ...moved, stopwatch: { ...stopwatch, from: null } }) };
+  return { start: state, direction, segments, seconds: from, next: frozenState(stopwatch === undefined ? moved : { ...moved, stopwatch: { ...stopwatch, from: null } }), spin: null };
+}
+
+/** ガンギ車の軸のトルク（N·m）。 */
+const wheelTorqueOf = (movement: Movement, state: State, { torqueRatios }: Works): number => springTorque(movement, state) * (torqueRatios[movement.escapeBody] ?? 0);
+
+/** 振り角を、これより小さくしない（ラジアン）。0 になると、振れる向きが決まらなくなる。見える大きさではない */
+const LEAST_SWING = 1e-9;
+
+/**
+ * 衝撃の無い 1 件で、テンプの動きを求める値。次の折り返しで LEAST_SWING を下回るところまで小さくなったら、摩擦も無いものとして、
+ * 同じ振り角のまま振らせる。振り角だけを下げ止めると、摩擦で減ったはずのエネルギーと合わなくなる（ESC-02）。
+ */
+function freeEscapement(escapement: Escapement, swing: number): Escapement {
+  const { omega0, gamma, omegaD } = escapement;
+  return Math.abs(swing) * Math.exp((-gamma * Math.PI) / omegaD) >= LEAST_SWING ? escapement : { ...escapement, damping: 0, gamma: 0, omegaD: omega0 };
+}
+
+/** ビートの間の、テンプの動きを求める値。 */
+const escapementIn = (movement: Movement, { start, spin }: Pick<Beat, 'start' | 'spin'>): Escapement => {
+  const { escapement } = worksOf(movement, start.faults);
+  return spin === null ? escapement : freeEscapement(escapement, start.swing);
+};
+
+/** アンクルかコハゼを外した後の 1 件（LAB-05）。テンプは摩擦だけで、次の折り返しまで振れる。輪列は、アンクルが無ければ自由に回る。 */
+function freeBeat(movement: Movement, state: State, works: Works): Beat | StopReason {
+  const escapement = freeEscapement(works.escapement, state.swing);
+  const torque = wheelTorqueOf(movement, state, works);
+  const start: Swing = { angle: state.swing, velocity: 0 };
+  const seconds = secondsToTurn(escapement, start, 0);
+  const spin = spinFrom(movement, state, torque, seconds);
+  // 26°（いつもなら、振り石がアンクルに触れる角度）を下回ったら、テンプはほぼ止まったとみなす。片振りがあっても、同じ値を使う
+  if (spin.stop === 0 && Math.abs(state.swing) < radians(escapement.fork.liftAngle / 2)) return 'run-down';
+  const beat = state.beat + 1;
+  if (!Number.isSafeInteger(beat)) throw new RangeError('数えられるビート数を超えました');
+  const swing = swingAfter(escapement, start, 0, seconds).angle;
+  const still = (phase: Phase): Segment => ({ phase, from: 0, seconds: 0, torque: 0, ...start });
+  return {
+    start: state,
+    direction: state.swing > 0 ? -1 : 1,
+    segments: [...PHASES.slice(0, -1).map(still), { ...still('hold'), seconds }],
+    seconds,
+    next: frozenState({ ...state, beat, swing, elapsed: state.elapsed + seconds, train: spin.to }),
+    spin,
+  };
 }
 
 /** ビートの中の位置。段階の番号（0〜4）と、その中の割合（0〜1）。段階の長さが変わっても、同じ場面を指す。 */
@@ -210,28 +263,23 @@ export interface Pose {
   readonly fork: number;
   /** ガンギ車が、1 ビートぶんのどこまで回ったか（0〜1） */
   readonly progress: number;
+  /** 輪列の位置 x（PARTS を単位とする整数。train.ts）。時計の時刻と、飛んだ回数を求めるのに使う */
+  readonly turned: bigint;
+  /** アンクルを外して自由に回っている、ガンギ車の速さ（回転/秒）。いつもの送りでは 0（送りの速さは、段階ごとの角度から分かる） */
+  readonly spinning: number;
   /** 軸の角度（0° 以上 360° 未満、時計回り）。順番は `movement.bodies` と同じ */
   readonly bodies: readonly number[];
 }
 
-/**
- * ビート数と、1 ビートぶんのどこまで回ったか（0〜1）を合わせた、回転の進み（1 ビートの PARTS 分の 1 を単位とする整数）。
- * 回転の比が大きい軸でも、ビートの境目で角度が飛ばないように、progress も整数で数え、1 回転に満たない部分にしてから小数へ直す。
- */
-export const partsTurned = (beat: number, progress: number): bigint => BigInt(beat) * PARTS + BigInt(Math.round(progress * Number(PARTS)));
-export const PARTS = 2n ** 53n;
-
-/** すべての軸の角度。beat 回のビートの後、さらに 1 ビートぶんの progress（0〜1）だけ回ったところ。 */
-function bodyAngles({ bodies }: Movement, { beat, stopwatch }: State, progress: number): readonly number[] {
-  const turned = partsTurned(beat, progress);
-  // 摩擦ではまっている針の軸は、0 を指していた位置からの差だけ回っている（AD-25）
-  const zero = stopwatch === undefined ? 0n : partsTurned(stopwatch.zero.beat, stopwatch.zero.progress);
-  return bodies.map(({ rate, slipsOn }) => fractionOfTurn({ num: rate.num * (slipsOn === null ? turned : turned - zero), den: rate.den * PARTS }) * 360);
+/** 輪列の位置が turned（PARTS を単位とする整数）のときの、すべての軸の角度。 */
+function bodyAngles(movement: Movement, state: State, turned: bigint): readonly number[] {
+  const zero = state.stopwatch === undefined ? 0n : partsTurned(state.stopwatch.zero.beat, state.stopwatch.zero.progress);
+  return bodyTurns(movement, state, turned, zero).map((turns) => fractionOfTurn(turns) * 360);
 }
 
 const PHASES = ['rest', 'unlock', 'impulse', 'drop', 'hold'] as const satisfies readonly Phase[];
 
-/** ガンギ車の進み具合（0〜1）。balance はテンプの角度（度）、fallen は落下の時間の過ぎた割合（落下だけで使う）。 */
+/** ガンギ車の進み具合（0〜1）。balance は、アンクルの中心から測ったテンプの角度（度）、fallen は落下の時間の過ぎた割合（落下だけで使う）。 */
 function progressAt({ fork, wheel }: Escapement, direction: number, phase: Phase, balance: number, fallen = 0): number {
   if (phase === 'rest' || phase === 'unlock') return 0;
   if (phase === 'hold') return 1;
@@ -245,48 +293,60 @@ function progressAt({ fork, wheel }: Escapement, direction: number, phase: Phase
 export const heldProgress = ({ escapement }: Movement, swing: number, { stage, angle }: Held): number =>
   progressAt(escapement, swing > 0 ? -1 : 1, PHASES[stage] ?? 'rest', degrees(angle));
 
-/** テンプの角度（度）での、アンクルの角度（度）。 */
+/** アンクルの中心から測ったテンプの角度（度）での、アンクルの角度（度）。 */
 const forkAt = ({ fork }: Escapement, balance: number): number => (-Math.min(Math.max(balance, -fork.liftAngle / 2), fork.liftAngle / 2) * fork.travel) / fork.liftAngle;
 
 /** 止まっているときの姿。折り返しか、レバーが押さえた位置にある。アンクルは、歯を止めている側に倒れている。 */
 export function restingPose(movement: Movement, state: State): Pose {
-  const { swing, stopwatch } = state;
+  const { swing, stopwatch, train } = state;
+  const { escapement, offset } = worksOf(movement, state.faults);
   const held = stopwatch?.from ?? null;
   const balance = degrees(held?.angle ?? swing);
-  const progress = held === null ? 0 : heldProgress(movement, swing, held);
+  const progress = held === null ? (train?.progress ?? 0) : heldProgress(movement, swing, held);
+  const turned = train === undefined ? partsTurned(state.beat, progress) : turnedAt(state);
+  // 片振りを変えた後と、力の無くなった後は、折り返しの位置で、振り石がまだアンクルの溝の中にいることがある
+  const following = held !== null || offset !== 0 || train !== undefined;
   return {
     phase: PHASES[held?.stage ?? 0] ?? 'rest',
     balance,
     balanceVelocity: 0,
-    fork: held === null ? (-Math.sign(swing) * movement.escapement.fork.travel) / 2 : forkAt(movement.escapement, balance),
+    fork: following ? forkAt(escapement, balance - degrees(offset)) : (-Math.sign(swing) * escapement.fork.travel) / 2,
     progress,
-    bodies: bodyAngles(movement, state, progress),
+    turned,
+    spinning: 0,
+    bodies: bodyAngles(movement, state, turned),
   };
 }
 
 /** ビートの初めから seconds 秒の、テンプの角度と角速度（ラジアン）と、いる区間。範囲の外は、端に合わせる。 */
-export function swingAt({ escapement }: Movement, { segments, seconds: whole }: Beat, seconds: number): Swing & { readonly segment: Segment; readonly inside: number } {
-  const time = Math.min(Math.max(seconds, 0), whole);
-  const segment = segments.filter(({ from }) => from <= time).at(-1);
+export function swingAt(movement: Movement, beat: Beat, seconds: number): Swing & { readonly segment: Segment; readonly inside: number } {
+  const time = Math.min(Math.max(seconds, 0), beat.seconds);
+  const segment = beat.segments.filter(({ from }) => from <= time).at(-1);
   if (segment === undefined) throw new Error('区間がありません');
   const inside = time - segment.from;
-  return { segment, inside, ...swingAfter(escapement, segment, segment.torque, inside) };
+  return { segment, inside, ...swingAfter(escapementIn(movement, beat), segment, segment.torque, inside) };
 }
 
 /** ビートの初めから seconds 秒の姿。区間の境目では、後の区間とする。範囲の外は、端に合わせる。 */
 export function poseAt(movement: Movement, beat: Beat, seconds: number): Pose {
-  const { escapement } = movement;
+  const { start, spin } = beat;
+  const { escapement, offset } = worksOf(movement, start.faults);
   const { segment, inside, angle, velocity } = swingAt(movement, beat, seconds);
   const balance = degrees(angle);
+  const relative = balance - degrees(offset);
 
-  const progress = progressAt(escapement, beat.direction, segment.phase, balance, inside / segment.seconds);
+  const free = spin === null ? null : spinAt(movement, spin, inside);
+  const progress = free?.progress ?? progressAt(escapement, beat.direction, segment.phase, relative, inside / segment.seconds);
+  const turned = partsTurned(free?.beat ?? start.beat, progress);
   return {
     phase: segment.phase,
     balance,
     balanceVelocity: degrees(velocity),
-    fork: forkAt(escapement, balance),
+    fork: forkAt(escapement, relative),
     progress,
-    bodies: bodyAngles(movement, beat.start, progress),
+    turned,
+    spinning: (free?.speed ?? 0) / (2 * Math.PI),
+    bodies: bodyAngles(movement, start, turned),
   };
 }
 
@@ -331,7 +391,9 @@ function frictionIn(escapement: Escapement, segment: Segment): number {
   return escapement.damping * half * sum;
 }
 
-export function energyOf({ escapement }: Movement, { start, segments, next }: Beat): BeatEnergy {
+export function energyOf(movement: Movement, beat: Beat): BeatEnergy {
+  const { start, segments, next } = beat;
+  const escapement = escapementIn(movement, beat);
   const { stiffness, omega0 } = escapement;
   const { angle, velocity } = segments[0] ?? { angle: start.swing, velocity: 0 };
   /** 段階の間に、テンプのもらう仕事: トルク × 進んだ角度 */

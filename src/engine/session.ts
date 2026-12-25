@@ -1,17 +1,19 @@
 import { beatFrom, type StopReason } from './beat';
+import { changeFault, type FaultChange, frozenChange } from './faults';
 import { type ButtonCause, pressButton } from './stopwatch';
 import type { Movement } from './movement/compile';
 import { clockTime, frozenState, initialState, setHands, type State, windMainspring } from './state';
 
 /**
  * その記録ができた理由。wind の teeth は、実際に巻けた歯の数。hands の clock は、合わせた時刻（0 時からの秒数）。
- * stop は、前の記録から place までの、途中で終わるビート（5.16）。
+ * stop は、前の記録から place までの、途中で終わるビート（5.16）。fault の change は、変えたこと（LAB-09）。
  */
 export type Cause =
   | { readonly type: 'initial' }
   | { readonly type: 'beat' }
   | { readonly type: 'wind'; readonly teeth: number }
   | { readonly type: 'hands'; readonly clock: number }
+  | { readonly type: 'fault'; readonly change: FaultChange }
   | ButtonCause;
 
 /** 履歴の 1 件。中の値まで凍結してあるので、外へそのまま渡せる。 */
@@ -20,7 +22,15 @@ export interface HistoryRecord {
   readonly position: number;
   readonly cause: Cause;
   readonly state: State;
+  /** この記録か、それより前で、最後に故障の無かった記録の位置。始まりから故障があれば null。もう残っていないこともある（5.17） */
+  readonly clean: number | null;
 }
+
+/**
+ * 故障を変えたときの、履歴の変わり方（LAB-09）。added: 1 件足した、replaced: 同じつまみの記録を差し替えた、
+ * removed: 元の値に戻ったので、その記録を除いた、unchanged: 何も変わらない。
+ */
+export type FaultResult = 'added' | 'replaced' | 'removed' | 'unchanged';
 
 /** 履歴と、いまの位置（docs/architecture.md 3.5）。 */
 export interface Session {
@@ -47,6 +57,11 @@ export interface Session {
   setHands(milliseconds: number, clock?: number): void;
   /** ストップウォッチのボタンを押す。seconds は、いまの記録から始まるビートの中の時刻。過去位置なら、後の記録を捨てる（SWT-05） */
   press(seconds: number): void;
+  /**
+   * 故障を変える。過去位置なら、後の記録を捨てる。
+   * merge なら、同じつまみを続けて動かした記録を 1 件にまとめる。その記録の後に、ビートの中で時計を動かしていれば、false を渡す
+   */
+  setFault(change: FaultChange, merge: boolean): FaultResult;
   /** 始まりの状態だけの履歴に戻す */
   reset(): void;
 }
@@ -67,7 +82,10 @@ export function createSession(movement: Movement, options: SessionOptions = {}):
   const limit = options.limit ?? DEFAULT_HISTORY_LIMIT;
   if (!Number.isSafeInteger(limit) || limit < 1) throw new RangeError('履歴の上限は、1 以上の整数にしてください');
 
-  const first: HistoryRecord = Object.freeze({ position: 0, cause: INITIAL, state: frozenState(options.start ?? initialState(movement)) });
+  /** clean は、1 つ前の記録の clean */
+  const recordOf = (at: number, cause: Cause, state: State, clean: number | null): HistoryRecord =>
+    Object.freeze({ position: at, cause, state, clean: state.faults === undefined ? at : clean });
+  const first = recordOf(0, INITIAL, frozenState(options.start ?? initialState(movement)), null);
   // slots の head 番目からが、残っている記録。古い記録を 1 件捨てるたびに配列を詰めると遅いので、まとめて詰める
   let slots: (HistoryRecord | undefined)[] = [first];
   let head = 0;
@@ -81,9 +99,10 @@ export function createSession(movement: Movement, options: SessionOptions = {}):
     return found;
   };
   const append = (cause: Cause, state: State): void => {
+    const { clean } = record(position);
     slots.length = head + position - oldest + 1; // 過去位置なら、後の記録を捨てる
     position += 1;
-    slots.push(Object.freeze({ position, cause, state }));
+    slots.push(recordOf(position, cause, state, clean));
     if (slots.length - head <= limit) return;
     slots[head] = undefined;
     head += 1;
@@ -136,6 +155,27 @@ export function createSession(movement: Movement, options: SessionOptions = {}):
     press(seconds) {
       const { state, cause } = pressButton(movement, record(position).state, seconds);
       append(cause, state);
+    },
+    setFault(given, merge) {
+      const change = frozenChange(given);
+      const { cause, state } = record(position);
+      const changed = changeFault(movement, state, change);
+      if (changed === state) return 'unchanged';
+      const made: Cause = Object.freeze({ type: 'fault', change });
+      const before = position === latest() && position > oldest ? record(position - 1) : null;
+      const same = cause.type === 'fault' && cause.change.type === 'knob' && change.type === 'knob' && cause.change.knob === change.knob;
+      if (!merge || !same || before === null) {
+        append(made, changed);
+        return 'added';
+      }
+      if ((before.state.faults?.[change.knob] ?? 0) === change.level) {
+        slots.pop();
+        position -= 1;
+        return 'removed';
+      }
+      // 記録は書き換えずに、差し替える。前に渡した記録は、変わらない
+      slots[head + position - oldest] = recordOf(position, made, changed, before.clean);
+      return 'replaced';
     },
     reset() {
       slots = [first];

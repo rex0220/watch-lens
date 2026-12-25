@@ -1,6 +1,6 @@
 import { type Turn, useShown } from '../hooks/use-orbit';
 import { type LayerSets, layerSide, type View } from '../model/look';
-import type { Movement } from '../../engine';
+import type { Faults, Movement } from '../../engine';
 import type { Text } from '../../text';
 import type { Selecting } from './Selectable';
 import { SolidFigure } from './SolidFigure';
@@ -11,6 +11,7 @@ interface WatchViewProps extends Selecting {
   readonly view: View;
   readonly layers: LayerSets;
   readonly turn: Turn;
+  readonly faults: Faults | undefined;
   readonly powered: boolean;
   /** タッチで上下に引いたとき、ページを送るか */
   readonly upright: boolean;

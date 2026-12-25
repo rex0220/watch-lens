@@ -19,12 +19,14 @@ function zeroed(movement: Movement, previous: HistoryRecord): Happening | null {
 
 /** 解説に出すことを、再生の状態から選ぶ（UI-04・5.7）。 */
 export function storyOf(player: Player): Story {
-  const { movement, record, previous, beat, stopped, stage, seconds, motion, skippedFrom, syncedAt, opened, started, action } = player;
+  const { movement, record, previous, beat, stopped, stage, seconds, motion, skippedFrom, syncedAt, opened, started, meddled, action, reference } = player;
   // 止まっていれば stopped、動けるなら beat が、必ずある
   const next = action === 'stop' ? null : action === 'start' && isUnwound(movement, record.state) ? 'empty' : action;
   const scene = sceneOf(movement, beat ?? stopped ?? 'out-of-model', stage, next);
   // 「スタート」は同時に動き出すので、次に操作するか止まるまで出しておく
   if (started !== null) return { scene, happening: happeningOf(movement, started, null, opened) };
+  // 動いている間に故障を変えたら、次に操作するか止まるまで、何を変えたかを出しておく。針を合わせたことより新しい
+  if (meddled !== null) return { scene, happening: happeningOf(movement, meddled.record, meddled.previous, opened, meddled.healthy, record.state) };
   // 実時間で動いている間は、針だけを合わせたことを出しておく
   if (syncedAt !== null) return { scene, happening: { kind: 'hands', clock: syncedAt } };
   if (motion !== 'idle' && motion !== 'step') return { scene, happening: null };
@@ -32,5 +34,5 @@ export function storyOf(player: Player): Story {
   // 「1 ビート終えた」は、終えたところでだけ書く。次のビートを進み始めたら、段階の説明に譲る
   if (record.cause.type === 'beat' && (seconds > 0 || motion === 'step')) return { scene, happening: null };
   if (record.cause.type === 'zero') return { scene, happening: previous === null ? null : zeroed(movement, previous) };
-  return { scene, happening: happeningOf(movement, record, previous, opened) };
+  return { scene, happening: happeningOf(movement, record, previous, opened, reference) };
 }

@@ -1,13 +1,24 @@
 import {
+  BALANCE_DRAG,
   type Beat,
   type BeatEnergy,
   beatFrom,
+  clockJumped,
   energyOf,
+  type FaultChange,
+  type Faults,
   type HistoryRecord,
   inspect,
+  isUnwound,
+  type Jumping,
+  jumpingOf,
+  jumpsAt,
   kickOf,
+  MAGNET_STIFFNESS,
   measure,
   type Movement,
+  NO_FAULTS,
+  PALLET_LOSS,
   type Phase,
   type Place,
   poseAt,
@@ -16,6 +27,9 @@ import {
   type State,
   type StopReason,
   toNumber,
+  TRAIN_LOSS,
+  turnedAt,
+  ZERO,
 } from '../engine';
 
 // 起きたことを、解説に使う値にする（docs/architecture.md 5.7、AD-19）。文は持たず、言語ごとの辞書（src/text/）が文にする。
@@ -39,6 +53,17 @@ export type Scene =
       readonly kicked: boolean;
       readonly energy: BeatEnergy;
     }
+  /** アンクルかコハゼを外した後の 1 件（LAB-05）。衝撃が無く、テンプは摩擦だけで、次の折り返しまで振れる */
+  | {
+      readonly kind: 'free';
+      readonly train: FreeTrain;
+      readonly seconds: number;
+      /** ビートの初めと終わりの、折り返しの角度（度） */
+      readonly from: number;
+      readonly to: number;
+      /** ビートの初めと終わりの、ガンギ車の速さ（回転/秒） */
+      readonly spinning: readonly [from: number, to: number];
+    }
   /** next は、ストップウォッチのレバーが押さえているときの、次の動き。ほかは null */
   | { readonly kind: 'stopped'; readonly reason: StopReason; readonly next: NextPress | null };
 
@@ -54,12 +79,59 @@ export interface Condition {
   readonly impulse: number | null;
 }
 
+/** 歯の欠けたところで飛んだ回数と、針の余分に進んだ時間（秒）。飛ぶ針が無ければ 0 */
+export interface Jumps {
+  readonly count: number;
+  readonly seconds: number;
+}
+
+/** 目盛りの故障で、機構の値が何倍になっているか（LAB-02）。片振りだけは、アンクルの中心のずれ（度）。 */
+export interface Effects {
+  /** 輪列の油切れ: 噛み合い 1 つごとに伝わる力と、ガンギ車に届く力 */
+  readonly mesh: number;
+  readonly train: number;
+  /** ツメの油切れ: 衝撃の効率と、解放の抵抗 */
+  readonly impulse: number;
+  readonly unlock: number;
+  /** テンプの軸の油切れ: 摩擦 */
+  readonly friction: number;
+  /** 磁気帯び: ヒゲゼンマイの強さ */
+  readonly stiffness: number;
+  readonly offset: number;
+}
+
+/** 部品を外した後の輪列。止めるアンクルが無くて回っているのか、ほどけ切って止まったのか、コハゼが無くて力が無いのか */
+export type FreeTrain = 'spinning' | 'empty' | 'no-click';
+
+/** 時計の動き。beating: 衝撃をもらって、いつもどおり動く、free: アンクルかコハゼが無く、衝撃をもらえずに振れている、stopped: 止まっている */
+export type Going = 'beating' | 'free' | 'stopped';
+
 /** いまの状態になったわけ。 */
 export type Happening =
-  /** 1 ビート終えた。secondHand は、秒針の進んだ角度（度）。秒針が無いか、進まなければ null */
-  | { readonly kind: 'beat'; readonly energy: BeatEnergy; readonly secondHand: number | null }
+  /** 1 ビート終えた。secondHand は、秒針の進んだ角度（度）。秒針が無いか、進まなければ null。free は、アンクルかコハゼを外した後の 1 件か */
+  | { readonly kind: 'beat'; readonly energy: BeatEnergy; readonly secondHand: number | null; readonly jumps: Jumps | null; readonly free: boolean }
   /** まとめて進めた。weakened は、もらう仕事が減って、振り角も下がったか */
-  | { readonly kind: 'skip'; readonly beats: number; readonly before: Condition; readonly after: Condition; readonly weakened: boolean }
+  | { readonly kind: 'skip'; readonly beats: number; readonly before: Condition; readonly after: Condition; readonly weakened: boolean; readonly jumps: Jumps | null }
+  /** 故障を変えた。before は、故障の無かったときの調子で、その記録がもう無ければ null。after は、いまの調子（LAB-11） */
+  | {
+      readonly kind: 'fault';
+      readonly change: FaultChange;
+      readonly effects: Effects;
+      /** 歯を欠いたときの、飛び方 */
+      readonly jumping: (Jumping & { readonly name: string }) | null;
+      readonly before: Condition | null;
+      readonly after: Condition;
+      /** 故障がすべて無くなったか */
+      readonly sound: boolean;
+      /** つまみの、変える前の目盛り。つまみでないか、前の記録が残っていなければ null */
+      readonly was: number | null;
+      /** いま、時計がどう動いているか。どこを見るとよいかは、これで変わる */
+      readonly going: Going;
+      /** 部品を外した後の輪列。外していなければ null */
+      readonly train: FreeTrain | null;
+      /** 変える前から、ゼンマイがほどけきっていたか */
+      readonly empty: boolean;
+    }
   /** 巻いた。残りの巻き数と、ゼンマイのトルク（N·m）の、前と後 */
   | {
       readonly kind: 'wind';
@@ -111,6 +183,17 @@ export type NextPress = 'start' | 'empty' | 'zero';
 /** いまの場面を求める。stage は、ビートの中の段階の番号。next は、レバーが押さえているときの、次の動き。 */
 export function sceneOf(movement: Movement, beat: Beat | StopReason, stage: number, next: NextPress | null = null): Scene {
   if (typeof beat === 'string') return { kind: 'stopped', reason: beat, next: beat === 'held' ? next : null };
+  if (beat.spin !== null) {
+    const { from, to } = beat.spin;
+    return {
+      kind: 'free',
+      train: freeTrain(beat.start, beat),
+      seconds: beat.seconds,
+      from: degrees(beat.start.swing),
+      to: degrees(beat.next.swing),
+      spinning: [from.speed / (2 * Math.PI), to.speed / (2 * Math.PI)],
+    };
+  }
   const segment = beat.segments[stage];
   if (segment === undefined) throw new RangeError('段階がありません');
   const held = beat.start.stopwatch?.from ?? null;
@@ -129,7 +212,30 @@ export function sceneOf(movement: Movement, beat: Beat | StopReason, stage: numb
   };
 }
 
-function conditionOf(movement: Movement, state: State): Condition {
+/** 部品を外した後の輪列の様子。next は、その状態から始まる 1 件 */
+const freeTrain = ({ faults }: State, next: Beat | StopReason): FreeTrain => (faults?.click === true ? 'no-click' : typeof next === 'string' || next.spin === null || next.spin.stop === 0 ? 'empty' : 'spinning');
+
+/** 目盛りの故障が、機構の値を何倍にしているか。 */
+export const effectsOf = ({ path }: Movement, { trainOil, palletOil, balanceOil, magnet, beatError }: Pick<Faults, 'trainOil' | 'palletOil' | 'balanceOil' | 'magnet' | 'beatError'>): Effects => ({
+  mesh: 1 - TRAIN_LOSS * trainOil,
+  train: (1 - TRAIN_LOSS * trainOil) ** (path.length - 1),
+  impulse: 1 - PALLET_LOSS * palletOil,
+  unlock: 1 / (1 - PALLET_LOSS * palletOil),
+  friction: 1 + BALANCE_DRAG * balanceOil,
+  stiffness: 1 + MAGNET_STIFFNESS * magnet,
+  offset: beatError,
+});
+
+/** 状態 from から to までに、歯の欠けたところで飛んだ回数と量。飛んでいなければ null。 */
+export function jumpsBetween(movement: Movement, from: State, to: State): Jumps | null {
+  if (to.faults?.tooth == null) return null;
+  const at = (state: State): bigint => jumpsAt(movement, { ...state, faults: to.faults }, turnedAt(state));
+  const count = Number(at(to) - at(from));
+  return count === 0 ? null : { count, seconds: clockJumped(movement, to) - clockJumped(movement, { ...from, faults: to.faults }) };
+}
+
+/** 時計の、いまの調子。 */
+export function conditionOf(movement: Movement, state: State): Condition {
   const { remaining, amplitude, dailyRate } = inspect(movement, state);
   const next = beatFrom(movement, state);
   return { remaining: toNumber(remaining), amplitude, dailyRate, impulse: typeof next === 'string' ? null : energyOf(movement, next).impulse };
@@ -140,7 +246,7 @@ export function skipped(movement: Movement, from: State, to: State): Happening {
   const [before, after] = [conditionOf(movement, from), conditionOf(movement, to)];
   // 止まった後は、次のビートの仕事が無いので、結び付けない
   const weakened = before.impulse !== null && after.impulse !== null && after.impulse < before.impulse && after.amplitude < before.amplitude;
-  return { kind: 'skip', beats: to.beat - from.beat, before, after, weakened };
+  return { kind: 'skip', beats: to.beat - from.beat, before, after, weakened, jumps: jumpsBetween(movement, from, to) };
 }
 
 /** 「スタート」で、レバーがテンプをはじいて動き出したこと。state は、押した後の状態。 */
@@ -179,12 +285,31 @@ function halted(movement: Movement, before: State, state: State, place: Place): 
 
 /**
  * 記録ができたわけを求める。previous は 1 つ前の記録で、残っていなければ null。opened は、共有 URL の状態から始めたか。
+ * healthy は、この記録より前で、最後に故障の無かった記録で、残っていなければ null。now は、いまの状態で、省けばこの記録のもの。
  * 説明することが無ければ null。「0 に戻す」で針が回る向きは、ハンマーとハートカムの形で決まるので、図の側（`model/story.ts`）で求める。
  */
-export function happeningOf(movement: Movement, { cause, state }: HistoryRecord, previous: HistoryRecord | null, opened: boolean): Happening | null {
+export function happeningOf(movement: Movement, { cause, state }: HistoryRecord, previous: HistoryRecord | null, opened: boolean, healthy: HistoryRecord | null = null, now: State = state): Happening | null {
   if (cause.type === 'initial') return opened ? { kind: 'open', name: movement.name, beat: state.beat } : null;
   if (cause.type === 'hands') return { kind: 'hands', clock: cause.clock };
   if (cause.type === 'start') return launched(movement, state);
+  if (cause.type === 'fault') {
+    const { change } = cause;
+    const jumping = change.type === 'tooth' ? jumpingOf(movement, state) : null;
+    const next = beatFrom(movement, now);
+    return {
+      kind: 'fault',
+      change,
+      effects: effectsOf(movement, state.faults ?? NO_FAULTS),
+      jumping: jumping === null ? null : { ...jumping, name: movement.bodies[jumping.body]?.name ?? '' },
+      before: healthy === null ? null : conditionOf(movement, healthy.state),
+      after: conditionOf(movement, now),
+      sound: state.faults === undefined,
+      was: change.type === 'knob' && previous !== null ? (previous.state.faults ?? NO_FAULTS)[change.knob] : null,
+      going: typeof next === 'string' ? 'stopped' : next.spin === null ? 'beating' : 'free',
+      train: now.train === undefined ? null : freeTrain(now, next),
+      empty: previous !== null && isUnwound(movement, previous.state),
+    };
+  }
   if (previous === null) return null;
   const before = previous.state;
   if (cause.type === 'wind') {
@@ -203,6 +328,14 @@ export function happeningOf(movement: Movement, { cause, state }: HistoryRecord,
   const second = movement.bodies.find(({ parts }) => parts.some((part) => part.type === 'hand' && part.kind === 'second'));
   // 衝撃の途中か、その後からはじかれたビートでは、秒針は残りだけ進む
   const left = (beat.start.stopwatch?.from ?? null) === null ? 1 : 1 - poseAt(movement, beat, 0).progress;
-  const moved = second === undefined ? 0 : Math.abs(toNumber(second.rate)) * 360 * left;
-  return { kind: 'beat', energy: energyOf(movement, beat), secondHand: moved === 0 ? null : moved };
+  const turnsOf = (each: State): number => toNumber(inspect(movement, each).bodies[second?.index ?? -1]?.turns ?? ZERO);
+  // 故障があれば、歯の飛びや、自由に回る輪列のぶんも、軸の角度に入っている
+  const turned = before.faults === undefined ? Math.abs(toNumber(second?.rate ?? ZERO)) * left : Math.abs(turnsOf(state) - turnsOf(before));
+  return {
+    kind: 'beat',
+    energy: energyOf(movement, beat),
+    secondHand: second === undefined || turned === 0 ? null : turned * 360,
+    jumps: jumpsBetween(movement, before, state),
+    free: beat.spin !== null,
+  };
 }

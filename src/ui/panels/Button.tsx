@@ -37,6 +37,8 @@ interface Choice<T> {
   /** 読み上げの名前。見える文字だけでは区別できないときに付ける */
   readonly fullName?: string;
   readonly disabled?: boolean;
+  /** 選べないわけ。あれば、押せない見た目にするが、フォーカスは受け、重ねるとわけを出す。押したときの扱いは onChoose に任せる */
+  readonly barred?: string | undefined;
 }
 
 interface SegmentsProps<T> {
@@ -74,17 +76,19 @@ function Pick<T extends string>({ label, choices, current, disabled = false, onC
 export function Segments<T extends string | number>({ label, choices, current, toggle = false, disabled = false, onChoose }: SegmentsProps<T>) {
   return (
     <div role="group" aria-label={label} className="flex max-w-full flex-wrap overflow-hidden rounded border border-line">
-      {choices.map(({ key, label: text, fullName, disabled: barred = false }) => (
+      {choices.map(({ key, label: text, fullName, disabled: off = false, barred }) => (
         <button
           key={key}
           type="button"
-          disabled={disabled || barred}
+          disabled={disabled || off}
+          aria-disabled={barred === undefined ? undefined : true}
+          title={barred}
           aria-label={fullName}
           aria-pressed={toggle ? key === current : undefined}
           aria-current={toggle || current === undefined ? undefined : key === current ? 'step' : 'false'}
           onClick={() => onChoose(key)}
           className={`border-line px-2.5 py-1 text-sm font-semibold whitespace-nowrap not-first:border-l focus-visible:-outline-offset-2 disabled:cursor-not-allowed disabled:text-faint ${
-            key === current ? 'bg-here/20 text-here underline underline-offset-4' : 'text-muted enabled:hover:bg-raised/60'
+            key === current ? 'bg-here/20 text-here underline underline-offset-4' : barred === undefined ? 'text-muted enabled:hover:bg-raised/60' : 'cursor-not-allowed text-faint'
           }`}
         >
           {text}

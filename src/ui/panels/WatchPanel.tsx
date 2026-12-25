@@ -1,4 +1,4 @@
-import type { Movement } from '../../engine';
+import type { Faults, Movement } from '../../engine';
 import type { Text } from '../../text';
 import { type Turn, useShown } from '../hooks/use-orbit';
 import { type Layer, layersIn, type Layers, type LayerSets, layerSide, type View, VIEWS } from '../model/look';
@@ -21,6 +21,7 @@ export interface Look {
 interface WatchPanelProps extends Selecting {
   readonly movement: Movement;
   readonly look: Look;
+  readonly faults: Faults | undefined;
   readonly powered: boolean;
   readonly text: Text;
 }
@@ -58,7 +59,7 @@ export function ViewChoice({ look: { view, onView }, text: { watch: t }, tight =
 }
 
 /** 時計の図と、見え方の切り替え（UI-03・UI-09・UI-12）。 */
-export function WatchPanel({ movement, look, powered, text, ...selecting }: WatchPanelProps) {
+export function WatchPanel({ movement, look, faults, powered, text, ...selecting }: WatchPanelProps) {
   const { view, layers, turn } = look;
   const flat = view === 'dial';
   return (
@@ -75,7 +76,7 @@ export function WatchPanel({ movement, look, powered, text, ...selecting }: Watc
       {flat ? null : <OrbitControls turn={turn} text={text} />}
       {/* 正方形の枠に入れ、向きを変えても、欄の高さが動かないようにする */}
       <div className="mx-auto aspect-square w-full max-w-2xl">
-        <WatchView movement={movement} view={view} layers={layers} turn={turn} powered={powered} upright text={text} className="block size-full" {...selecting} />
+        <WatchView movement={movement} view={view} layers={layers} turn={turn} faults={faults} powered={powered} upright text={text} className="block size-full" {...selecting} />
       </div>
       <FigureNote movement={movement} turn={turn} flat={flat} text={text} className="mt-2" />
     </Panel>

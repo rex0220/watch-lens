@@ -6,13 +6,14 @@ import { Panel } from './Panel';
 
 const MOVE = 'rounded border border-line px-3 py-1 text-sm font-semibold text-ink enabled:hover:bg-raised disabled:cursor-not-allowed disabled:text-faint';
 
-/** 解説: いまの段階と、いまの状態になったわけ（UI-04）。段階ごとの移動（STP-06）。 */
-export function StagePanel({ player, act, text, compact = false }: PlayerHandle & { readonly text: Text; readonly compact?: boolean }) {
+/** 解説: いまの段階と、いまの状態になったわけ（UI-04）。段階ごとの移動（STP-06）。compact は「1 画面」、low はその「試す」で、文の欄を低くする。 */
+export function StagePanel({ player, act, text, compact = false, low = false }: PlayerHandle & { readonly text: Text; readonly compact?: boolean; readonly low?: boolean }) {
   const t = text.stage;
   const { beat, stopped, record, latest, stage, behind, reachable, paused } = player;
   /** 計算では動きを出せない止まり方か。レバーが押さえているのは、そこで本当に止まっている */
   const failed = stopped !== null && stopped !== 'held';
   const { scene, happening } = storyOf(player);
+  const why = happening === null ? '' : tellHappening(happening, text).join(text.lang === 'ja' ? '' : ' ');
   return (
     <Panel
       title={t.title}
@@ -35,10 +36,13 @@ export function StagePanel({ player, act, text, compact = false }: PlayerHandle 
       }
     >
       {/* 動かしている間は、読み上げを続けない。高さを決めておき、文の長さで下の図が動かないようにする。「1 画面」では、あふれたら中を送る */}
-      <div aria-live={player.motion === 'idle' ? 'polite' : 'off'} className={`text-[0.95rem] leading-6 ${compact ? 'scroll-pane -my-1 h-[clamp(8rem,22svh,14rem)] overflow-y-auto' : 'min-h-24'}`}>
+      <div aria-live={player.motion === 'idle' ? 'polite' : 'off'} className={`text-[0.95rem] leading-6 ${compact ? `scroll-pane -my-1 h-[clamp(8rem,22svh,14rem)] overflow-y-auto ${low ? 'md:h-[clamp(4.75rem,22svh-7.5rem,12rem)]' : ''}` : 'min-h-24'}`}>
+        {/* 故障を変えたときは、何が変わったかを先に書く。低い欄（「試す」）でも、送らずに読める */}
+        {happening?.kind === 'fault' ? <p className="mb-1">{why}</p> : null}
         <p className={failed ? 'font-semibold text-changed' : ''}>{tellScene(scene, text)}</p>
-        {failed ? <p className="text-sm text-muted">{text.scene.stoppedNote}</p> : null}
-        {happening === null ? null : <p className="mt-1 text-sm text-muted">{tellHappening(happening, text).join(text.lang === 'ja' ? '' : ' ')}</p>}
+        {/* 部品を外して止まったときは、テンプがおさまるまで計算している */}
+        {failed && stopped !== 'run-down' ? <p className="text-sm text-muted">{text.scene.stoppedNote}</p> : null}
+        {happening === null || happening.kind === 'fault' ? null : <p className="mt-1 text-sm text-muted">{why}</p>}
         {paused ? <p className="mt-1 text-sm text-muted">{text.controls.timing.paused}</p> : null}
       </div>
     </Panel>

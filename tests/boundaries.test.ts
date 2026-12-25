@@ -94,9 +94,9 @@ describe('解説と辞書の境界（5.7・AD-19）', () => {
 });
 
 describe('音の時刻の境界（5.8）', () => {
-  it('鳴らす時刻を求める部分は、エンジンだけを使う', () => {
+  it('鳴らす時刻を求める部分は、エンジンと画面のモデルだけを使う', () => {
     const file = fileURLToPath(new URL('../src/ui/sound/schedule.ts', import.meta.url));
-    expect(violations(file, readFileSync(file, 'utf8'))).toEqual([]);
+    expect(violations(file, readFileSync(file, 'utf8'), [ENGINE, MODEL])).toEqual([]);
   });
 });
 

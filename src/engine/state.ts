@@ -1,6 +1,10 @@
 import { radians } from './angle';
+import type { Faults } from './faults';
 import type { Movement } from './movement/compile';
-import { type Ratio, ratio, toNumber } from './ratio';
+import type { HandKind } from './movement/types';
+import { type Ratio, ratio, toNumber, ZERO } from './ratio';
+import { jumpsAt, PARTS, reaches, teethUsed, type Train, turnedAt } from './train';
+import { keptFaults, worksOf } from './works';
 
 /**
  * 時計の状態。どの記録も、テンプの折り返しにある。
@@ -19,6 +23,10 @@ export interface State {
   readonly elapsed: number;
   /** ストップウォッチだけが持つ（5.16） */
   readonly stopwatch?: Stopwatch;
+  /** 故障が 1 つでもあるときだけ持つ（AD-27） */
+  readonly faults?: Faults;
+  /** アンクルかコハゼを外してからだけ持つ（AD-29） */
+  readonly train?: Train;
 }
 
 /** 押さえた位置。ここから、はじいて始める（AD-23）。 */
@@ -50,16 +58,27 @@ export interface Stopwatch {
   readonly zero: Zero;
 }
 
-/** 凍結した値。もう凍結してあれば写さない（中身がどれも数の、入れ子の無い値に使う）。 */
-const frozen = <T extends object>(value: T): T => (Object.isFrozen(value) ? value : Object.freeze({ ...value }));
-
-/** 状態を、入れ子の中まで凍結する。外から受け取った値は写して、後から書き換えられないようにする。 */
-export function frozenState(state: State): State {
-  const { stopwatch } = state;
-  if (stopwatch === undefined) return frozen(state);
-  const { pushes, from, zero } = stopwatch;
-  return Object.freeze({ ...state, stopwatch: Object.freeze({ pushes, from: from === null ? null : frozen(from), zero: frozen(zero) }) });
+/**
+ * 状態を、入れ子の中まで写して凍結する。型にある項目を 1 つずつ読むので、渡された値が後から変わっても、余分な項目があっても、影響を受けない。
+ * -0 は 0 にそろえる（共有 URL に書くと、区別が無くなるため）。
+ */
+export function frozenState({ beat, wound, hands, swing, elapsed, stopwatch, faults, train }: State): State {
+  const state: State = { beat: beat + 0, wound: wound + 0, hands: hands + 0, swing: swing + 0, elapsed: elapsed + 0 };
+  if (stopwatch === undefined && faults === undefined && train === undefined) return Object.freeze(state);
+  return Object.freeze({
+    ...state,
+    ...(stopwatch === undefined ? {} : { stopwatch: frozenStopwatch(stopwatch) }),
+    ...(faults === undefined ? {} : { faults: keptFaults(faults) }),
+    ...(train === undefined ? {} : { train: Object.freeze({ beat: train.beat + 0, progress: train.progress + 0, speed: train.speed + 0 }) }),
+  });
 }
+
+const frozenStopwatch = ({ pushes, from, zero }: Stopwatch): Stopwatch =>
+  Object.freeze({
+    pushes: pushes + 0,
+    from: from === null ? null : Object.freeze({ stage: from.stage + 0, angle: from.angle + 0, share: from.share + 0 }),
+    zero: Object.freeze({ beat: zero.beat + 0, progress: zero.progress + 0, share: zero.share + 0, elapsed: zero.elapsed + 0 }),
+  });
 
 export const DAY = 86_400;
 
@@ -72,17 +91,15 @@ export function initialState({ winding, escapement, control }: Movement): State 
 }
 
 /** ゼンマイの残りの巻き数。負なら、機構と合わない状態。 */
-export function remainingTurns({ winding }: Movement, { beat, wound }: State): Ratio {
-  const { num, den } = winding.teethPerBeat;
-  return ratio(BigInt(wound) * den - BigInt(beat) * num, den * BigInt(winding.ratchet.teeth));
+export function remainingTurns(movement: Movement, state: State): Ratio {
+  const { winding } = movement;
+  if (state.faults?.click === true) return ZERO; // コハゼが無ければ、一気にほどけている
+  const used = teethUsed(movement, state);
+  return ratio(BigInt(state.wound) * used.den - used.num, used.den * BigInt(winding.ratchet.teeth));
 }
 
-/** ゼンマイ切れか。残量が次の 1 ビートぶんに足りなければ、切れている（MOV-08）。 */
-export function isUnwound({ winding }: Movement, { beat, wound }: State): boolean {
-  // 1 ビートごとに呼ぶので、約分せずに、分母を払って比べる
-  const { num, den } = winding.teethPerBeat;
-  return BigInt(wound) * den < num * (BigInt(beat) + 1n);
-}
+/** ゼンマイ切れか。残量が次の 1 ビートぶんに足りなければ、切れている（MOV-08）。次のビートで歯が飛ぶなら、そのぶんも要る。 */
+export const isUnwound = (movement: Movement, state: State): boolean => state.faults?.click === true || !reaches(movement, state, (state.train?.beat ?? state.beat) + 1);
 
 /** ゼンマイのトルク（N·m）。残りの巻き数に対して直線で変わり、切れていれば 0。 */
 export function springTorque(movement: Movement, state: State): number {
@@ -93,13 +110,14 @@ export function springTorque(movement: Movement, state: State): number {
 }
 
 /** 満巻きまでに、あと何歯巻けるか。1 歯に満たないぶんは、コハゼがかからないので巻けない（MOV-12）。 */
-export function roomTeeth({ winding }: Movement, { beat, wound }: State): number {
+export function roomTeeth(movement: Movement, state: State): number {
+  if (state.faults?.click === true) return 0; // 巻いても、角穴車が戻る
   // 小数で求めると、ちょうど 1 歯ぶん空いたところで 0.99999… になるので、整数だけで計算する
-  const { num, den } = winding.teethPerBeat;
-  return Number((BigInt(winding.fullTeeth - wound) * den + BigInt(beat) * num) / den);
+  const used = teethUsed(movement, state);
+  return Number((BigInt(movement.winding.fullTeeth - state.wound) * used.den + used.num) / used.den);
 }
 
-/** ゼンマイを、角穴車の歯の数で巻く。満巻きを超えるぶんは巻かない。実際に巻けた歯の数も返す。 */
+/** ゼンマイを、角穴車の歯の数で巻く。満巻きを超えるぶんは巻かない。コハゼが無ければ巻けない。実際に巻けた歯の数も返す。 */
 export function windMainspring(movement: Movement, state: State, teeth: number): { readonly state: State; readonly teeth: number } {
   if (!Number.isSafeInteger(teeth) || teeth < 1) throw new RangeError('巻く歯の数は、1 以上の整数にしてください');
   const added = Math.min(teeth, roomTeeth(movement, state));
@@ -115,16 +133,56 @@ export const isHands = (value: number): boolean => Number.isInteger(value) && va
 export function setHands(state: State, milliseconds: number): State {
   if (!isHands(milliseconds)) throw new RangeError('針を進める時間は、0 以上 1 日未満の整数（ミリ秒）にしてください');
   if (state.stopwatch !== undefined) throw new Error('ストップウォッチの針は、時刻に合わせられません');
-  return Object.freeze({ ...state, hands: milliseconds + 0 });
+  return frozenState({ ...state, hands: milliseconds });
+}
+
+/** 分針の軸の番号。無ければ -1 */
+const minuteBody = ({ bodies }: Movement): number => bodies.findIndex(({ parts }) => parts.some((part) => part.type === 'hand' && part.kind === 'minute'));
+
+/** 歯が飛んだぶん、分針の余分に進んだ時間（秒）。飛ぶのが分針より先（ガンギ車の側）でなければ 0（LAB-08）。 */
+export function clockJumped(movement: Movement, state: State, turned = turnedAt(state)): number {
+  const { gap } = worksOf(movement, state.faults);
+  if (gap === null || gap.springSide[minuteBody(movement)] !== true) return 0;
+  return toNumber(ratio(jumpsAt(movement, state, turned) * gap.den * 3600n, gap.num * BigInt(movement.beatsPerHour)));
+}
+
+/** 歯の欠けた歯車の、飛び方（LAB-06・LAB-08）。 */
+export interface Jumping {
+  /** 歯の欠けた歯車の付いた軸 */
+  readonly body: number;
+  /** 1 回に飛ぶ量と、次に飛ぶまでの間隔。針の時間（秒）で表す */
+  readonly seconds: number;
+  readonly every: number;
+  /** 飛ぶ針。香箱の側に針が無ければ、空 */
+  readonly hands: readonly HandKind[];
+}
+
+/** 歯が欠けていれば、その飛び方。欠けていなければ null。 */
+export function jumpingOf(movement: Movement, { faults }: Pick<State, 'faults'>): Jumping | null {
+  const { gap } = worksOf(movement, faults);
+  if (gap === null) return null;
+  const seconds = (Number(gap.den) / Number(gap.num)) * (3600 / movement.beatsPerHour);
+  const hands = movement.bodies.flatMap(({ index, parts }) => (gap.springSide[index] === true ? parts.flatMap((part) => (part.type === 'hand' ? [part.kind] : [])) : []));
+  return { body: gap.body, seconds, every: seconds * Number(gap.teeth - 1n), hands };
 }
 
 /**
- * 時計の時刻（0 時からの秒数、0 以上 86,400 未満）。share は、いまのビートの過ぎた割合（0〜1）。
- * なめらかに進む値で、衝撃と落下の間だけ動く図の針とは、半ビートほどずれる（5.3）。
+ * 動き始めてから、時計の進んだ時間（秒）。share は、いまのビートの過ぎた割合（0〜1）、turned は、図の輪列の位置（`Pose` の turned）。
+ * なめらかに進む値で、衝撃と落下の間だけ動く図の針とは、半ビートほどずれる（5.3）。歯が飛ぶと、そこで一度に進む。
  */
-export function clockTime({ startSeconds, beatsPerHour }: Movement, { beat, hands }: State, share = 0): number {
-  return (startSeconds + hands / 1000 + ((beat + share) * 3600) / beatsPerHour) % DAY;
+export function clockRun(movement: Movement, state: State, share = 0, turned = turnedAt(state)): number {
+  const { beatsPerHour } = movement;
+  const run = state.train === undefined ? ((state.beat + share) * 3600) / beatsPerHour : toNumber({ num: turned * 3600n, den: PARTS * BigInt(beatsPerHour) });
+  return run + clockJumped(movement, state, turned);
 }
+
+/** 時計の時刻（0 時からの秒数、0 以上 86,400 未満）。share と turned は、clockRun と同じ。 */
+export function clockTime(movement: Movement, state: State, share = 0, turned = turnedAt(state)): number {
+  return (movement.startSeconds + state.hands / 1000 + clockRun(movement, state, share, turned)) % DAY;
+}
+
+/** 角穴車の位置（巻いた歯の数）。コハゼが無ければ、ゼンマイがほどけ切ったところ（使った歯の数）まで戻っている。図に使うので、整数とは限らない。 */
+export const ratchetTeeth = (movement: Movement, state: State): number => (state.faults?.click === true ? toNumber(teethUsed(movement, state)) : state.wound);
 
 /** 香箱の軸（角穴車）の角度（度、時計回り）。wound は、巻く途中の姿のために、整数でなくてもよい。 */
 export function ratchetAngle({ winding }: Movement, wound: number): number {

@@ -1,7 +1,33 @@
-import type { Gear, Movement } from '../../engine';
+import type { Gear, Movement, State } from '../../engine';
 import { bodyKey, carriesForce, isControlKey, type PartKey } from './parts';
 
-// 図の見え方（docs/architecture.md 5.6）。見本を替えても保つ。
+// 画面の見え方（docs/architecture.md 5.6・5.14・5.17）。見本を替えても保つ。
+
+/** 表示の切り替え（LAB-01） */
+export const MODES = ['learn', 'lab', 'enjoy'] as const;
+export type Mode = (typeof MODES)[number];
+
+/** 別の時計を開いた後の表示。故障があれば「試す」で開き、ストップウォッチは「試す」に出さない（LAB-01・LAB-12）。state は、渡された状態（共有 URL） */
+export function modeAfter(mode: Mode, { control }: Movement, state?: State): Mode {
+  if (state?.faults !== undefined) return 'lab';
+  return mode === 'lab' && control !== null ? 'learn' : mode;
+}
+
+/** 表示のボタンを押したときに、すること。 */
+export interface Switching {
+  /** 次の表示 */
+  readonly mode: Mode;
+  /** ストップウォッチなので「試す」を選べず、わけを出すか（LAB-12） */
+  readonly barred: boolean;
+  /** 「眺める」に入る（enter）か、出る（leave）か。「学ぶ」と「試す」の間（null）では、時計に何もしない（LAB-01） */
+  readonly enjoy: 'enter' | 'leave' | null;
+}
+
+/** 表示のボタンを押したときに、何をするかを決める（5.17 の表）。 */
+export function switchMode(mode: Mode, next: Mode, { control }: Movement): Switching {
+  if (next === 'lab' && control !== null) return { mode, barred: true, enjoy: null };
+  return { mode: next, barred: false, enjoy: next === mode ? null : next === 'enjoy' ? 'enter' : mode === 'enjoy' ? 'leave' : null };
+}
 
 /** 時計の図の見え方。重ねる（輪列に針と目盛り）、輪列だけ、文字盤だけ */
 export const VIEWS = ['skeleton', 'train', 'dial'] as const;
@@ -45,6 +71,9 @@ export type Figure = (typeof FIGURES)[number];
 /** 「1 画面」で、1 つずつ出す値 */
 export const VALUES = ['part', 'force', 'energy', 'meters'] as const;
 export type Values = (typeof VALUES)[number];
+/** 「試す」の「1 画面」で、1 つずつ出す値（5.17） */
+export const LAB_VALUES = ['sound', 'energy', 'part'] as const;
+export type LabValues = (typeof LAB_VALUES)[number];
 
 /** 歯車を描く層。力の道から分かれた歯車は、時計では日の裏、ストップウォッチでは 30 分計で、ボタンのしくみに入れる */
 export const layerOfGear = (movement: Movement, gear: Gear): Layer => (carriesForce(movement, gear) ? 'main' : movement.control === null ? 'motion' : 'control');

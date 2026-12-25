@@ -9,6 +9,7 @@ const STATE_CLASS: Readonly<Record<PartState, string>> = {
   turning: 'bg-here/20 text-here',
   pushing: 'text-ink',
   still: 'text-muted',
+  removed: 'bg-changed/15 text-changed',
 };
 
 interface ForceValuesProps {
@@ -27,6 +28,7 @@ export function ForceValues({ player, reading, selected, text, tight = false }: 
   const cell = `py-1 ${gap} text-right font-mono whitespace-nowrap tabular-nums`;
   const rows = partRows(player, reading, text);
   const { branch } = outsideBodies(player.movement);
+  const free = player.beat !== null && player.beat.spin !== null;
   /** 力の道の外の軸の、呼び方と注。ストップウォッチでは、日の裏の代わりに 30 分計がある */
   const outside = player.movement.control === null ? { heading: t.outside, note: text.part.notes.outside } : { heading: t.counter, note: text.part.notes.counter };
   const row = ({ key, name, state, torque, angle, speed }: PartRow) => (
@@ -74,7 +76,7 @@ export function ForceValues({ player, reading, selected, text, tight = false }: 
           )}
         </table>
       </div>
-      <p className="mt-2 text-xs text-muted">{[t.speedNote, outside.note].join(text.lang === 'ja' ? '' : ' ')}</p>
+      <p className="mt-2 text-xs text-muted">{[free ? t.speedNowNote : t.speedNote, outside.note].join(text.lang === 'ja' ? '' : ' ')}</p>
     </>
   );
 }

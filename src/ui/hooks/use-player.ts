@@ -32,8 +32,8 @@ export interface PlayerHandle {
   /** 針をいまの現地の時刻に合わせ、実時間で動かす（UI-10）。ストップウォッチでは、何もしない */
   readonly sync: () => void;
   readonly watch: Watch;
-  /** 再生の状態を作り直す。前の描画の予約は捨て、速さと「眺める」かどうかは保つ。live なら、針を合わせて動かす（5.5） */
-  readonly open: (movement: Movement, options?: { readonly opening?: Opening | undefined; readonly live?: boolean }) => void;
+  /** 再生の状態を作り直す。前の描画の予約は捨て、速さは保つ。timed（「眺める」か）は、省けば保つ。live なら、針を合わせて動かす（5.5） */
+  readonly open: (movement: Movement, options?: { readonly opening?: Opening | undefined; readonly live?: boolean; readonly timed?: boolean | undefined }) => void;
 }
 
 /** 現地の 0 時からのミリ秒。now は `Date.now()` */
@@ -96,10 +96,10 @@ export function usePlayer(first: () => { readonly movement: Movement; readonly o
   const sync = useCallback((): void => act((target) => target.sync(timeOfDay(pace.reached))), [act, pace]);
 
   const open = useCallback<PlayerHandle['open']>(
-    (movement, { opening, live = false } = {}) => {
+    (movement, { opening, live = false, timed = player.timed } = {}) => {
       const made = createPlayer(movement, { opening });
       made.setSpeed(player.speed);
-      made.setTimed(player.timed);
+      made.setTimed(timed);
       const now = Date.now();
       if (live) made.sync(timeOfDay(now));
       setPlaying({ player: made, pace: createPace(made, now) });

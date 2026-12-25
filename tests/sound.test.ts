@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { beatFrom, initialState, type Movement } from '../src/engine';
 import { SAMPLE_IDS, sampleMovement } from '../src/samples';
 import { createPlayer, type Player } from '../src/ui/model/player';
-import { createSchedule, type Moment, type Strike, STRIKES } from '../src/ui/sound/schedule';
+import { STRIKES } from '../src/ui/model/sounds';
+import { createSchedule, type Moment, type Strike } from '../src/ui/sound/schedule';
 import { randomNumbers, startedState } from './helpers';
 
 /** 音の時計の、図の時計に対するずれ（秒） */

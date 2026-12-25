@@ -3,6 +3,7 @@ import type { Text } from '../../text';
 import { type Turn, useShown } from '../hooks/use-orbit';
 import type { PlayerHandle } from '../hooks/use-player';
 import { useTicker } from '../hooks/use-ticker';
+import { faultNames } from '../model/lab';
 import { ENJOY_LAYERS, ENJOY_SPREAD_LAYERS, ENJOY_VIEWS, type EnjoyView } from '../model/look';
 import { type Voice, VOICES } from '../sound/voices';
 import { Button, Choices } from './Button';
@@ -13,12 +14,15 @@ import { SpeedSelect } from './SpeedSelect';
 import { StopwatchButton } from './StopwatchButton';
 import { WatchFigure } from './WatchFigure';
 import { WatchView } from './WatchView';
+import { WhirlNote } from './WhirlNote';
 
 interface EnjoyScreenProps extends PlayerHandle {
   readonly view: EnjoyView;
   readonly onView: (view: EnjoyView) => void;
   readonly turn: Turn;
   readonly text: Text;
+  /** 「試す」へ移る。故障の知らせを押したとき */
+  readonly onLab: () => void;
 }
 
 const LAYER_SETS = { usual: ENJOY_LAYERS, spread: ENJOY_SPREAD_LAYERS } as const;
@@ -39,7 +43,7 @@ function useFullscreen(): boolean {
 }
 
 /** 「眺める」（UI-11）: 解説と数値を隠し、時計を画面いっぱいに出す。 */
-export function EnjoyScreen({ player, act, sync, watch, view, onView, turn, text }: EnjoyScreenProps) {
+export function EnjoyScreen({ player, act, sync, watch, view, onView, turn, text, onLab }: EnjoyScreenProps) {
   const sound = useTicker(true, watch);
   const full = useFullscreen();
   const [turning, setTurning] = useState(false);
@@ -48,11 +52,13 @@ export function EnjoyScreen({ player, act, sync, watch, view, onView, turn, text
   const flat = view !== 'skeleton' && view !== 'train';
   const solid = !flat && stance !== 'front';
   const { controls: t, enjoy } = text;
-  const { movement, motion, behind, stopped, action } = player;
+  const { movement, motion, behind, stopped, action, record } = player;
+  const { faults } = record.state;
+  const broken = faultNames(movement, faults, text);
   const busy = motion === 'run' || motion === 'live' || motion === 'skip';
   const timing = action !== null;
   // レバーが押さえて止まっているのは、ふだんのことなので、知らせない
-  const notice = behind ? t.catching : player.windRefused ? t.windRefused : stopped === null || stopped === 'held' ? '' : text.scene.stopped[stopped];
+  const notice = behind ? t.catching : player.windRefused ? (faults?.click === true ? t.windNoClick : t.windRefused) : stopped === null || stopped === 'held' ? '' : text.scene.stopped[stopped];
   /** 計っている間の Pause は、テンプを止めない。「ストップ」との違いを書く（SWT-06） */
   const paused = player.paused && notice === '';
   // 止まっていた時計は、巻いたら、合わせ直して動かす（5.4）。ストップウォッチは、計っていれば、巻いたときからまた計る（5.16）
@@ -70,7 +76,7 @@ export function EnjoyScreen({ player, act, sync, watch, view, onView, turn, text
   const switchFullscreen = (): void => {
     (full ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {});
   };
-  const shared = { movement, text, className: 'block size-full min-h-0 min-w-0', selected: null, onSelect: null } as const;
+  const shared = { movement, faults, text, className: 'block size-full min-h-0 min-w-0', selected: null, onSelect: null } as const;
   return (
     <>
       <section aria-label={t.title} className="flex flex-wrap items-center gap-2 border border-t-0 border-line bg-panel px-4 py-2">
@@ -125,6 +131,11 @@ export function EnjoyScreen({ player, act, sync, watch, view, onView, turn, text
         <span role="status" className="text-sm text-changed">
           {notice}
         </span>
+        {broken.length === 0 ? null : (
+          <button type="button" title={text.lab.open} onClick={onLab} className="rounded border border-changed px-2 py-1 text-left text-sm font-semibold text-changed hover:bg-raised">
+            {text.lab.notice(broken.join(text.part.and))}
+          </button>
+        )}
         {paused ? <span className="text-xs text-muted">{t.timing.paused}</span> : null}
         {sound.on ? <span className="text-xs text-muted">{enjoy.soundNote}</span> : null}
       </section>
@@ -135,7 +146,7 @@ export function EnjoyScreen({ player, act, sync, watch, view, onView, turn, text
         </section>
       ) : null}
       {/* つまみを開いて高さが足りなくなったら、図をつぶさずに、ページを送る */}
-      <main aria-label={enjoy.label} className={`flex-1 py-2 ${solid && turning ? 'min-h-52' : 'min-h-0'}`}>
+      <main aria-label={enjoy.label} className={`relative flex-1 py-2 ${solid && turning ? 'min-h-52' : 'min-h-0'}`}>
         {view === 'both' ? (
           <FigurePair watch={<WatchFigure {...shared} view="dial" layers={ENJOY_LAYERS} powered={false} />} escapement={<EscapementFigure {...shared} />} />
         ) : view === 'escapement' ? (
@@ -143,6 +154,7 @@ export function EnjoyScreen({ player, act, sync, watch, view, onView, turn, text
         ) : (
           <WatchView {...shared} view={view} layers={LAYER_SETS} turn={turn} powered={false} upright={false} />
         )}
+        <WhirlNote player={player} text={text} className="pointer-events-none absolute bottom-2 left-0" />
       </main>
     </>
   );

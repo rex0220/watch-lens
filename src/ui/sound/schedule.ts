@@ -1,10 +1,7 @@
-import type { Beat, Phase } from '../../engine';
+import type { Beat } from '../../engine';
+import { soundsIn, type StrikeKind } from '../model/sounds';
 
 // チクタクの音を鳴らす時刻（docs/architecture.md 5.8、AD-20）。DOM も時計も使わない。時刻は、渡された音の時計の秒。
-
-/** 1 回の「チク」の 3 つの音: 解放の始まり、衝撃の始まり、落下の終わり */
-export const STRIKES = ['unlock', 'impulse', 'hold'] as const satisfies readonly Phase[];
-export type StrikeKind = (typeof STRIKES)[number];
 
 export interface Strike {
   /** 何ビート目か */
@@ -53,18 +50,16 @@ export function createSchedule(): Schedule {
       const strikes: Strike[] = [];
       let offset = -seconds / speed - delay; // そのビートの初めの音を、鳴らし始めるまでの秒数
       for (const { beat, until } of coming) {
-        const { beat: count, stopwatch } = beat.start;
-        const skipped = stopwatch?.from?.stage ?? -1; // 途中から始まるビートでは、この段階までの初めの音は、もう過ぎている
+        const { beat: count } = beat.start;
         if (booked === null || count > booked) {
           // 描画の時刻は数ミリ秒ゆれる。前のビートからの続きを基準にし、ずれは少しずつ直す
           const expected = now + offset;
           const follows = booked !== null && Math.abs(expected - upcoming) <= JUMP;
           const from = follows ? upcoming + (expected - upcoming) * CORRECTION : expected;
-          for (const [stage, { phase, from: inside }] of beat.segments.entries()) {
-            const kind = STRIKES.find((each) => each === phase);
+          for (const { kind, at: inside } of soundsIn(beat)) {
             const when = from + inside / speed;
             // 過ぎた音と、記録にある「ストップ」より後の音は、鳴らさない
-            if (kind !== undefined && when >= now && stage > skipped && inside < until) strikes.push({ beat: count, kind, at: when });
+            if (when >= now && inside < until) strikes.push({ beat: count, kind, at: when });
           }
           upcoming = from + until / speed;
           booked = count;

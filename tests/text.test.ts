@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { beatFrom, createSession, energyOf, initialState, inspect, springTorque, toNumber } from '../src/engine';
+import { beatFrom, createSession, energyOf, initialState, inspect, type Knob, KNOBS, springTorque, toNumber } from '../src/engine';
 import { happeningOf, skipped } from '../src/explain';
 import { SAMPLE_IDS, sampleMovement } from '../src/samples';
 import { isLanguage, LANGUAGES, type Language, languageFor, tellHappening, tellScene, type Text, TEXTS } from '../src/text';
 import { digits, fixed, withUnit } from '../src/text/format';
+import type { EffectKey } from '../src/text/ja';
 import { createPlayer, type Player } from '../src/ui/model/player';
 import { storyOf } from '../src/ui/model/story';
 import { CLOCK_IDS, compiled, sample } from './helpers';
@@ -65,6 +66,40 @@ describe('2 つの言語の辞書（UI-04）', () => {
       );
     expect(missing(ja)).toEqual([]);
     expect(missing(en)).toEqual([]);
+  });
+
+  it('故障の文も、渡した値を落とさずに書く（LAB-11）', () => {
+    /** 見分けの付く値を、鍵ごとに作る */
+    const value = Object.fromEntries((['mesh', 'train', 'impulse', 'unlock', 'friction', 'stiffness', 'offset'] satisfies EffectKey[]).map((key) => [key, `<${key}>`])) as Record<EffectKey, string>;
+    const uses: Readonly<Record<Knob, readonly EffectKey[]>> = { trainOil: ['mesh', 'train'], palletOil: ['impulse', 'unlock'], balanceOil: ['friction'], magnet: ['stiffness'], beatError: ['offset'] };
+    for (const { lab, happening: { fault, freeBeat, jumped }, scene: { free }, timegrapher: t, meters } of [ja, en]) {
+      const holds = (written: string, ...parts: readonly (string | number)[]): void => expect([written, parts.filter((part) => !written.includes(String(part)))]).toEqual([written, []]);
+      for (const knob of KNOBS) {
+        holds(fault.knobs[knob].set(8765, value), 8765, ...uses[knob].map((key) => value[key]));
+        holds(fault.knobs[knob].down(8765), 8765);
+        holds(lab.effects[knob](value), value[uses[knob].at(knob === 'palletOil' ? 0 : -1)!]);
+      }
+      holds(fault.removed('<a>'), '<a>');
+      holds(fault.tooth('<a>', '<b>'), '<a>', '<b>');
+      holds(fault.tooth('<a>', null), '<a>');
+      expect(fault.tooth('<a>', null)).not.toContain('null');
+      holds(fault.jumpingHands('<a>', '<b>'), '<a>', '<b>');
+      holds(fault.compare(['<a>', '<b>'], ['<c>', '<d>']), '<a>', '<b>', '<c>', '<d>');
+      holds(lab.compare(['<a>', '<b>'], ['<c>', '<d>']), '<a>', '<b>', '<c>', '<d>');
+      holds(free.spinning(['<a>', '<b>']), '<a>', '<b>');
+      holds(free.balance('<a>', '<b>', '<c>'), '<a>', '<b>', '<c>');
+      holds(freeBeat('<a>'), '<a>');
+      holds(jumped('<a>', '<b>'), '<a>', '<b>');
+      holds(jumped('<a>', null), '<a>');
+      expect(jumped('<a>', null)).not.toContain('null');
+      holds(t.jumpsText('<a>', '<b>'), '<a>', '<b>');
+      expect(t.jumpsText('<a>', null)).not.toContain('null');
+      holds(t.after('<a>', '<b>'), '<a>', '<b>');
+      for (const make of [t.degrees, t.milliseconds, t.note, lab.broken, lab.withoutPart, lab.notice, lab.whirl]) holds(make('<a>'), '<a>');
+      for (const make of [t.chart, t.early, t.late, t.ago, meters.faultsText]) holds(make(8765), 8765);
+      holds(lab.level('<a>', 8765), '<a>', 8765);
+      holds(lab.valueText(8765, '<a>'), 8765, '<a>');
+    }
   });
 
   it('英語の文に、日本語が残っていない。見本の名前と部品の名前も、すべて英語にする', () => {
@@ -235,7 +270,7 @@ describe('いまの状態になったわけの解説（UI-04・5.7）', () => {
   it('1 歯だけ巻けたときは、英語の数をそろえる', () => {
     const state = initialState(small);
     const wound = { ...state, wound: state.wound + 1 };
-    const found = happeningOf(small, { position: 1, cause: { type: 'wind', teeth: 1 }, state: wound }, { position: 0, cause: { type: 'initial' }, state }, false);
+    const found = happeningOf(small, { position: 1, cause: { type: 'wind', teeth: 1 }, state: wound, clean: 1 }, { position: 0, cause: { type: 'initial' }, state, clean: 0 }, false);
     expect(tellHappening(found!, en)[0]).toContain('by 1 tooth (0.0');
   });
 

@@ -1,6 +1,6 @@
-import { beatFrom, type Held, MAX_SHARED_BEATS, type Movement, type Place, placeOf, restoreState, secondsOf, type State, type Zero } from '../engine';
+import { beatFrom, type Faults, type Held, isLevel, KNOBS, MAX_SHARED_BEATS, type MissingTooth, type Movement, type Place, placeOf, restoreState, secondsOf, type State, type Train, type Zero } from '../engine';
 
-// 共有 URL の `#` の後ろ（docs/architecture.md 5.9・5.16）。機構は見本の ID で、状態は、その値で表す。
+// 共有 URL の `#` の後ろ（docs/architecture.md 5.9・5.16・5.17）。機構は見本の ID で、状態は、その値で表す。
 
 /** これより長い文字は読まない */
 const MAX_LENGTH = 1000;
@@ -9,11 +9,18 @@ type NumberKey = (typeof NUMBERS)[number];
 /** `,` でつないで書く値と、その順 */
 const HELD = ['stage', 'angle', 'share'] as const satisfies readonly (keyof Held)[];
 const ZERO = ['beat', 'progress', 'share', 'elapsed'] as const satisfies readonly (keyof Zero)[];
-/** 版ごとの鍵。1 は時計、2 はストップウォッチ。`from` は、押さえた位置を持つときだけ書く */
+/** `faults` は、5 つの目盛りと、アンクル・コハゼを外したか（外したら 1） */
+const FAULTS = [...KNOBS, 'fork', 'click'] as const satisfies readonly (keyof Faults)[];
+const TOOTH = ['mesh', 'at'] as const satisfies readonly (keyof MissingTooth)[];
+const TRAIN = ['beat', 'progress', 'speed'] as const satisfies readonly (keyof Train)[];
+/** 版ごとの鍵。1 は時計、2 はストップウォッチ、3 は故障のある時計 */
 const KEYS = {
   '1': ['v', 'm', 'beat', 'wound', 'hands', 'swing', 'elapsed', 'stage', 'part'],
   '2': ['v', 'm', 'beat', 'wound', 'swing', 'elapsed', 'pushes', 'from', 'zero', 'stage', 'part'],
+  '3': ['v', 'm', 'beat', 'wound', 'hands', 'swing', 'elapsed', 'faults', 'tooth', 'train', 'stage', 'part'],
 } as const satisfies Readonly<Record<string, readonly string[]>>;
+/** 持つときだけ書く鍵。押さえた位置、欠けた歯、輪列の位置 */
+const OPTIONAL: ReadonlySet<string> = new Set(['from', 'tooth', 'train']);
 type Version = keyof typeof KEYS;
 const isVersion = (value: string | undefined): value is Version => value !== undefined && Object.hasOwn(KEYS, value);
 
@@ -33,9 +40,9 @@ export type ShareResult<Id extends string> = { readonly ok: true; readonly share
 
 /** `#` の後ろに書く文字を作る。ビート数が多すぎて、開けるものにならなければ null。 */
 export function encodeShare({ sample, state, place }: Shared): string | null {
-  const { stopwatch } = state;
-  if (state.beat > MAX_SHARED_BEATS || (stopwatch !== undefined && stopwatch.pushes > MAX_SHARED_BEATS)) return null;
-  const version: Version = stopwatch === undefined ? '1' : '2';
+  const { stopwatch, faults, train } = state;
+  if (state.beat > MAX_SHARED_BEATS || (stopwatch !== undefined && stopwatch.pushes > MAX_SHARED_BEATS) || (train !== undefined && train.beat > MAX_SHARED_BEATS)) return null;
+  const version: Version = faults !== undefined ? '3' : stopwatch === undefined ? '1' : '2';
   // String は、読み戻すとビットまで同じ値になる、いちばん短い 10 進で書く（言語仕様）
   const values: Readonly<Record<string, string | number | undefined>> = {
     v: version,
@@ -49,6 +56,9 @@ export function encodeShare({ sample, state, place }: Shared): string | null {
     pushes: stopwatch?.pushes,
     from: stopwatch?.from == null ? undefined : HELD.map((key) => stopwatch.from?.[key]).join(),
     zero: stopwatch === undefined ? undefined : ZERO.map((key) => stopwatch.zero[key]).join(),
+    faults: faults === undefined ? undefined : FAULTS.map((key) => Number(faults[key])).join(),
+    tooth: faults?.tooth == null ? undefined : TOOTH.map((key) => faults.tooth?.[key]).join(),
+    train: train === undefined ? undefined : TRAIN.map((key) => train[key]).join(),
   };
   return KEYS[version].flatMap((key) => (values[key] === undefined ? [] : [`${key}=${values[key]}`])).join('&');
 }
@@ -86,7 +96,7 @@ export function decodeShare<Id extends string>(
   const version = values.get('v');
   if (!isVersion(version)) return no(version !== undefined && /^[1-9]\d{0,3}$/.test(version) ? 'newer' : 'unreadable');
   const keys: readonly string[] = KEYS[version];
-  if ([...values.keys()].some((key) => !keys.includes(key)) || keys.some((key) => key !== 'from' && !values.has(key))) return no('unreadable');
+  if ([...values.keys()].some((key) => !keys.includes(key)) || keys.some((key) => !OPTIONAL.has(key) && !values.has(key))) return no('unreadable');
 
   // 2 では、針を合わせないので hands を書かない
   const numbers = Object.fromEntries(NUMBERS.map((key) => [key, key === 'hands' && version === '2' ? 0 : readNumber(values.get(key))])) as Record<NumberKey, number>;
@@ -99,6 +109,15 @@ export function decodeShare<Id extends string>(
     const zero = readGroup(values.get('zero'), ZERO);
     if (Number.isNaN(pushes) || zero === null || (from === null && values.has('from'))) return no('unreadable');
     given = { ...base, stopwatch: { pushes, from, zero } };
+  }
+  if (version === '3') {
+    const faults = readGroup(values.get('faults'), FAULTS);
+    const tooth = values.has('tooth') ? readGroup(values.get('tooth'), TOOTH) : null;
+    const train = values.has('train') ? readGroup(values.get('train'), TRAIN) : null;
+    if (faults === null || (tooth === null && values.has('tooth')) || (train === null && values.has('train'))) return no('unreadable');
+    const { fork, click, ...levels } = faults;
+    if (![fork, click].every((value) => value === 0 || value === 1) || !Object.values(levels).every(isLevel)) return no('impossible');
+    given = { ...base, faults: { ...levels, tooth, fork: fork === 1, click: click === 1 }, ...(train === null ? {} : { train }) };
   }
 
   const sample = values.get('m') ?? '';

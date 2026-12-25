@@ -1,7 +1,7 @@
 // エンジンの公開 API（docs/architecture.md 3 章・4 章）。
 //
 // 純粋な TypeScript だけを置く。React・DOM・ブラウザーの API・時計・乱数を使わない（要件 ENG-01・ENG-02）。
-export { type Ratio, ratio, toNumber } from './ratio';
+export { type Ratio, ratio, toNumber, ZERO } from './ratio';
 export type * from './movement/types';
 export { FORMAT, parseMovement, type ParseResult, VERSION } from './movement/parse';
 export {
@@ -18,11 +18,16 @@ export {
   type Winding,
 } from './movement/compile';
 export {
+  clockJumped,
+  clockRun,
   clockTime,
   DAY,
   initialState,
   isUnwound,
+  type Jumping,
+  jumpingOf,
   ratchetAngle,
+  ratchetTeeth,
   remainingTurns,
   roomTeeth,
   setHands,
@@ -34,7 +39,24 @@ export {
   windMainspring,
 } from './state';
 export { type Beat, type BeatEnergy, beatFrom, energyOf, type Phase, type Place, placeOf, type Pose, poseAt, restingPose, secondsOf, type Segment, shareOf, type StopReason } from './beat';
+export {
+  type Breakable,
+  breakable,
+  changeFault,
+  type FaultChange,
+  type Faults,
+  hasFault,
+  isLevel,
+  type Knob,
+  KNOBS,
+  MAX_LEVEL,
+  type MissingTooth,
+  NO_FAULTS,
+  type RemovablePart,
+} from './faults';
+export { beatsLeft, jumpsAt, SPIN_SECONDS, type Spin, type Train, turnedAt } from './train';
+export { BALANCE_DRAG, MAGNET_STIFFNESS, PALLET_LOSS, TRAIN_LOSS } from './works';
 export { type ButtonAction, type ButtonCause, kickOf, type Measured, measure, nextAction, pressButton } from './stopwatch';
 export { MAX_SHARED_BEATS, restoreState } from './restore';
 export { type BodyReading, DIAL_SECONDS, dialSeconds, type HandReading, inspect, type Reading } from './inspect';
-export { type Cause, createSession, DEFAULT_HISTORY_LIMIT, type HistoryRecord, type Session, type SessionOptions } from './session';
+export { type Cause, createSession, DEFAULT_HISTORY_LIMIT, type FaultResult, type HistoryRecord, type Session, type SessionOptions } from './session';

@@ -1,4 +1,4 @@
-import type { Movement } from '../../engine';
+import type { Faults, Movement } from '../../engine';
 import type { Box, Disc, Tag } from './callouts';
 import type { Dimensions } from './dimensions';
 import { controlShape } from './control';
@@ -42,8 +42,8 @@ export interface Spot {
   readonly level: number;
 }
 
-/** 力の道。噛み合う層の上を隣の軸へ、軸に沿って次の層へ、を繰り返し、ガンギ車からアンクルの層を通ってテンプまで。 */
-export function forceRoute(movement: Movement, stack: Stack): readonly Spot[] {
+/** 力の道。噛み合う層の上を隣の軸へ、軸に沿って次の層へ、を繰り返し、ガンギ車からアンクルの層を通ってテンプまで。アンクルを外していれば、ガンギ車で終わる。 */
+export function forceRoute(movement: Movement, stack: Stack, faults?: Faults): readonly Spot[] {
   const { path, meshes, escapement } = movement;
   const spots: Spot[] = [];
   const go = (at: Point | null, level: number | undefined): void => {
@@ -59,6 +59,7 @@ export function forceRoute(movement: Movement, stack: Stack): readonly Spot[] {
     go(bodyCenter(movement, to), level);
   }
   go(bodyCenter(movement, movement.escapeBody), stack.wheels.get(escapement.wheel.id));
+  if (faults?.fork === true) return spots;
   go(balanceCenter(movement), stack.fork);
   go(balanceCenter(movement), stack.balance);
   return spots;

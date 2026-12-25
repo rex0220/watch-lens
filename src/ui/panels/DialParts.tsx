@@ -3,7 +3,9 @@ import type { Movement } from '../../engine';
 import type { Text } from '../../text';
 import { type Dial, type DialHand, handAngle, handPath, type Scale, ticksOf } from '../model/dial';
 import { type Point, polar, RIM } from '../model/geometry';
+import { handBlurred } from '../model/whirl';
 import { Moving } from './Moving';
+import { Whirling } from './Whirling';
 
 interface FaceProps {
   readonly dial: Dial;
@@ -77,7 +79,10 @@ export function Hand({ hand, movement, solid }: HandProps) {
   return (
     <Moving place={({ bodies }, { record }) => `translate(${center[0]} ${center[1]}) rotate(${handAngle(movement, kind, record.state, bodies[body] ?? 0)})`}>
       <g data-hand={kind} fill={color}>
-        <path d={handPath(hand)} />
+        {/* 速く回りすぎて針が止まって見えないように、通るところを薄い円で描く */}
+        <Whirling blurred={(pose, player) => handBlurred(movement, body, pose, player)} instead={<circle r={hand.length} stroke="none" fillOpacity={0.22} />}>
+          <path d={handPath(hand)} />
+        </Whirling>
         <circle r={Math.max(1.4, width * 1.5)} />
       </g>
     </Moving>

@@ -1,7 +1,10 @@
-import type { ButtonAction, Phase, StopReason } from '../engine';
+import type { ButtonAction, Knob, Phase, StopReason } from '../engine';
 
 // 画面の文（docs/architecture.md 5.7）。英語の辞書（en.ts）は、これと同じ鍵と引数を持つ。
 // 数値は、書き方をそろえるため、文字にしてから渡す。
+
+/** 目盛りの故障で変わる値（explain の Effects） */
+export type EffectKey = 'mesh' | 'train' | 'impulse' | 'unlock' | 'friction' | 'stiffness' | 'offset';
 
 const STOPPED: Readonly<Record<StopReason, string>> = {
   held: 'レバーがテンプの縁を押さえているので、止まっています。',
@@ -9,7 +12,8 @@ const STOPPED: Readonly<Record<StopReason, string>> = {
   'unlock-not-reached': 'テンプの振れが小さく、振り石がアンクルに届かないので、止まっています。',
   'unlock-blocked': 'テンプの勢いが足りず、ツメを歯から外せないので、止まりました。',
   'impulse-incomplete': 'ガンギ車の押す力が足りず、テンプが衝撃の途中で折り返すので、止まりました。',
-  'out-of-model': 'このモデルでは計算できない動きになるので、止めました（振り石がアンクルの外側に当たる、など）。',
+  'out-of-model': 'このモデルでは計算できない動きになるので、止めました（振り石がアンクルの外側に当たる、振りが小さくなってガンギ車の歯が落ち切る前にテンプが折り返す、など）。',
+  'run-down': 'ゼンマイの力が無くなり、テンプの振りもおさまったので、止まりました（振り石がアンクルに触れる角度より小さくなったら、おさまったとみなします）。',
 };
 
 export const ja = {
@@ -28,7 +32,7 @@ export const ja = {
   },
   sample: '見本',
   mode: '画面の種類',
-  modes: { learn: '学ぶ', enjoy: '眺める' },
+  modes: { learn: '学ぶ', lab: '試す', enjoy: '眺める' },
   layout: '配置',
   layouts: { fit: '1 画面', all: '全部並べる' },
   controls: {
@@ -47,6 +51,7 @@ export const ja = {
     syncNote: '針をいまの時刻に合わせ、実際の速さで動かします。',
     catching: '追い付いています…（Pause でやめられます）',
     windRefused: 'これ以上は巻けません。満巻きまで、角穴車の 1 歯ぶんの余裕がありません（ゼンマイがほどけると、また巻けます）。',
+    windNoClick: 'コハゼが無いので、巻けません。角穴車を回しても、手を離すとほどけてしまいます。',
     skipping: (percent: number) => `計算しています… ${percent}%（Pause でやめられます）`,
     history: '履歴',
     historyText: (at: number, oldest: number, latest: number) => `記録 ${at}（${oldest}〜${latest}）`,
@@ -84,6 +89,13 @@ export const ja = {
     drop: (holding: string, catching: string, ms: string) =>
       `歯が${holding}を離れ、輪列がガンギ車を回します。この間、テンプは押されていません。この段階は ${ms} ミリ秒で、次の歯が${catching}に当たると終わります。`,
     hold: (catching: string, to: string, ms: string) => `${catching}が次の歯を受け止め、輪列は止まりました。テンプは振れ続けます。この段階は ${ms} ミリ秒で、テンプが ${to}° に着いて折り返すと終わります。`,
+    /** アンクルかコハゼを外した後の 1 件。speed は、ガンギ車の速さ（回転/秒） */
+    free: {
+      spinning: (speed: readonly [string, string]) => `アンクルが無いので、輪列は止められずに回り、ゼンマイがほどけていきます。ガンギ車の速さは、この間に毎秒 ${speed[0]} → ${speed[1]} 回転です（回るときの抵抗は仮の値）。`,
+      empty: 'ゼンマイがほどけきったので、輪列は止まっています。',
+      'no-click': 'コハゼが無いので、ゼンマイはほどけきり、輪列を押す力がありません。',
+      balance: (from: string, to: string, ms: string) => `テンプは衝撃をもらえず、摩擦だけでしだいに小さく振れます。${from}° の折り返しから、次の折り返しの ${to}° まで、${ms} ミリ秒です。`,
+    },
     stopped: STOPPED,
     /** レバーが押さえているときの、次の動き */
     next: {
@@ -98,7 +110,10 @@ export const ja = {
     beat: (gained: string, unlock: string, friction: string, change: string) =>
       `1 ビート終わりました。テンプは衝撃で ${gained} もらい、解放に ${unlock}、摩擦に ${friction} 使いました（差し引き ${change}）。`,
     kicked: (energy: string) => `このビートの初めに、レバーにはじかれて ${energy} もらっています。`,
+    freeBeat: (friction: string) => `テンプが次の折り返しに着きました。衝撃は無く、摩擦で ${friction} 失いました。`,
     secondHand: (degrees: string) => `秒針は ${degrees}° 進みました。`,
+    /** seconds が null なら、飛ぶ針が無い */
+    jumped: (count: string, seconds: string | null) => `この間に、歯の欠けたところで ${count} 回飛び、${seconds === null ? 'ゼンマイが余分にほどけました（針は飛びません）' : `針が ${seconds} 秒ぶん余分に進みました`}。`,
     skip: (beats: string, reserve: readonly [string, string], amplitude: readonly [string, string]) =>
       `${beats} ビート進めました。ゼンマイの残量は ${reserve[0]} → ${reserve[1]} 巻き、振り角は ${amplitude[0]}° → ${amplitude[1]}° になりました。`,
     skipRate: (before: string, after: string) => `日差は ${before} → ${after} 秒/日です。`,
@@ -122,6 +137,64 @@ export const ja = {
       `ハンマーが 2 つのハートカムを押して、秒針を${second}、分針を${minute} 回し、0 に戻しました。針は摩擦ではまっているだけなので、輪列とテンプは動いていません。時計の時間も進みません。`,
     /** clockwise が null なら、回っていない */
     turned: (degrees: string, clockwise: boolean | null) => `${clockwise === null ? '' : clockwise ? '時計回りに' : '反時計回りに'} ${degrees}°`,
+    /** 故障を変えたこと（LAB-11）。何を変えたか、の後に、どこを見るとよいか */
+    fault: {
+      /** set は、機構の何が変わったか。up と down は、落ち着いたときに、前の目盛りよりどちらへ動くか（付録 C.16 で確かめた向き） */
+      knobs: {
+        trainOil: {
+          set: (level: number, value: Readonly<Record<EffectKey, string>>) => `輪列の油切れを ${level} にしました。噛み合い 1 つごとに力が ${value.mesh} 倍に減り、ガンギ車に届く力は、油のあるときの ${value.train} 倍です。`,
+          up: 'テンプのもらう仕事が減るので、落ち着くと、振り角が小さくなります。日差は、振り角が大きいうちはあまり変わらず、小さくなるほど、遅れる向きに動きます。',
+          down: (was: number) => `前の ${was} より弱いので、落ち着くと、振り角は ${was} のときより大きくなります。`,
+        },
+        palletOil: {
+          set: (level: number, value: Readonly<Record<EffectKey, string>>) => `ツメの油切れを ${level} にしました。衝撃の効率が ${value.impulse} 倍、解放の抵抗が ${value.unlock} 倍です。`,
+          up: '落ち着くと、振り角が小さくなり、日差は遅れる向きに動きます。強くすると、ツメを歯から外せなくなって止まります。',
+          down: (was: number) => `前の ${was} より弱いので、落ち着くと、振り角は ${was} のときより大きくなり、日差は進む向きに動きます。`,
+        },
+        balanceOil: {
+          set: (level: number, value: Readonly<Record<EffectKey, string>>) => `テンプの軸の油切れを ${level} にしました。摩擦が ${value.friction} 倍です。`,
+          up: 'もらう仕事はほとんど変わらないので、使う仕事がそれと同じになるところまで振り角が小さくなり、日差は遅れる向きに動きます。もらう仕事が減る「輪列の油切れ」と、「エネルギー」の表で比べられます。',
+          down: (was: number) => `前の ${was} より弱いので、落ち着くと、振り角は ${was} のときより大きくなり、日差は進む向きに動きます。`,
+        },
+        magnet: {
+          set: (level: number, value: Readonly<Record<EffectKey, string>>) => `ヒゲゼンマイの磁気帯びを ${level} にしました。巻きがくっついて、効く長さが短くなり、ヒゲゼンマイの強さが ${value.stiffness} 倍です。`,
+          up: '振り角はほとんど変わらずに、日差が大きく進む向きに動きます。',
+          down: (was: number) => `前の ${was} より弱いので、日差は遅れる向きに動きます。振り角は、ほとんど変わりません。`,
+        },
+        beatError: {
+          set: (level: number, value: Readonly<Record<EffectKey, string>>) => `片振りを ${level} にしました。アンクルの中心が、テンプのつり合う位置から ${value.offset}° ずれています。`,
+          up: '振り角は変わらず、日差も、振り角が小さくなければほとんど変わりません。チクとタクの間隔がそろわなくなり、タイムグラファーの点の列が 2 本に分かれます。',
+          down: (was: number) => `前の ${was} より弱いので、チクとタクの間隔のずれは小さくなり、タイムグラファーの 2 本の点の列が近づきます。`,
+        },
+      } satisfies Record<Knob, unknown>,
+      removed: (name: string) => `「${name}」を 0 に戻しました。`,
+      /** 止まっているときと、衝撃をもらっていないとき */
+      still: 'いまは止まっているので、振り角も日差も動きません。',
+      noImpulse: 'テンプは衝撃をもらっていないので、日差は出ません。',
+      /** every が null なら、いつもの送りでないので、間隔は決まらない */
+      tooth: (gear: string, every: string | null) => `${gear}の歯を 1 枚欠きました。欠けたところに来るたびに${every === null ? '' : `（${every}ごと）`}、香箱の側が 1 歯ぶん飛びます。`,
+      jumpingHands: (hands: string, seconds: string) => `飛ぶのは${hands}で、1 回に ${seconds} 秒ぶん進みます。`,
+      unheard: 'チクタクの音は変わらないので、タイムグラファーでは分かりません。「針の飛び」と時計の時刻を見てください。',
+      noHands: '針は飛びませんが、ゼンマイが余分にほどけるので、動く時間が短くなります。',
+      trainStill: '輪列が止まっているので、いまは飛びません。',
+      fork: {
+        removed: 'アンクルを外しました。',
+        spinning: '歯を止めるものが無いので、輪列が回り続け、ゼンマイがほどけます。',
+        empty: 'ゼンマイがほどけきっているので、輪列は回りません。',
+        'no-click': 'ゼンマイの力はもう無いので、輪列は回り出しません。',
+        caution: '実物では、ゼンマイを巻いたままアンクルを外すと部品を傷めるおそれがあるので、先にゼンマイをほどきます。',
+      },
+      click: {
+        removed: 'コハゼを外しました。',
+        unwound: 'ゼンマイが一気にほどけ、角穴車が戻りました。',
+        empty: 'ゼンマイは、もうほどけきっていました。巻くことも、できなくなりました。',
+      },
+      /** 値が無ければ「—」 */
+      compare: (before: readonly [amplitude: string, rate: string], after: readonly [amplitude: string, rate: string]) =>
+        `故障の前の振り角は ${before[0]}、日差は ${before[1]} でした。いまは ${after[0]} と ${after[1]} です。`,
+      settling: '落ち着くまでは、値が動くことがあります。',
+      sound: '故障は、すべて無くなりました。',
+    },
     open: (name: string, beat: string) => `共有された URL から、${name}の ${beat} ビート目の状態を開きました。`,
   },
   watch: {
@@ -197,10 +270,15 @@ export const ja = {
     aheadText: (value: string) => `${value} 秒`,
     aheadNote: '合わせてからの進み（＋）と遅れ（−）',
     elapsed: (time: string) => `動き始めから ${time}`,
+    /** 故障のあるときだけ出す */
+    faults: '故障',
+    faultsText: (count: number) => `あり（${count} つ）`,
     amplitude: '振り角',
     rate: '日差',
     rateText: (value: string) => `${value} 秒/日`,
     rateNote: 'いまのビートの長さから',
+    /** 片振りがあると、長いビートと短いビートが交互に来る */
+    ratePairNote: 'いまと次のビートの、平均の長さから',
     reserve: 'ゼンマイの残量',
     reserveText: (left: string, full: number) => `${left} / ${full} 巻き`,
     beats: 'ビート数',
@@ -242,6 +320,8 @@ export const ja = {
     labels: {
       turn: '1 回転',
       speed: '平均の速さ',
+      /** アンクルかコハゼを外した後 */
+      speedNow: 'いまの速さ',
       torque: 'トルク',
       hands: '付いている針',
       full: '満巻き',
@@ -288,6 +368,14 @@ export const ja = {
       column: 'ボタンを押すたびに、歯 1 つぶん回ります。つめは、柱に乗ると持ち上がり、柱の間に来ると落ちます。次の動きは、この向きだけで決まります。',
       hammer: '2 つの平らな面で、2 つのハートカムを同時に押します。ハートカムは、どの向きから押されても、谷が面を向くまで回ります。',
       lever: 'テンプの縁を押さえて止め、離れるときにテンプをはじきます。はじかないと、止めた位置によっては動き出せません。はじく強さは、実機の値ではなく、仮の値です。',
+      /** 故障があるとき、機構の値に付ける */
+      healthy: '1 回転の時間は、故障の無いときの値です。',
+      healthyBarrel: '1 回転と満巻きの時間は、故障の無いときの値です。',
+      magnetized: 'ヒゲゼンマイの強さには、磁気帯びで強くなったぶんも入っています。振動数は、故障の無いときの値です。Q 値が大きいほど、振動が減りにくくなります。',
+      ratchetFree: '香箱の軸に付いています。コハゼが無いので、巻いてもゼンマイがすぐに逆にほどけ、巻けません。',
+      removed: '外してあります。付け直すことはできません。「故障の前へ戻る」か Step Back で、外す前に戻ります。',
+      /** 故障の無かったときの記録が、残っていないとき */
+      removedForGood: '外してあります。付け直すことはできません。外す前の記録が残っていれば、Step Back で戻れます。残っていなければ、「故障の無い時計を開く」で始め直します。',
       heart: '針とハートカムの付いた軸です。輪列の軸に摩擦ではまっていて、ふだんは一緒に回り、ハンマーに押されると、この軸だけが回ります。摩擦の大きさは、このモデルでは求めていません。',
     },
   },
@@ -295,12 +383,85 @@ export const ja = {
     title: '力の通り道と、部品の動き',
     note: '香箱からテンプへ、上から順に力が伝わります',
     columns: { name: '部品', state: 'いま', torque: 'トルク', angle: '角度', speed: '速さ' },
-    states: { turning: '動いている', pushing: '押して待つ', still: '止まっている' },
+    states: { turning: '動いている', pushing: '押して待つ', still: '止まっている', removed: '外した' },
     outside: (from: string) => `日の裏（${from}から分かれて、針を動かします）`,
     counter: (from: string) => `30 分計と針（${from}から分かれて、2 本の針を動かします）`,
     perMinute: (value: string) => `${value} 回転/分`,
     perSecond: (value: string) => `${value} °/秒`,
     speedNote: '歯車の角度と速さは時計回りが正で、速さは公称の振動数での平均です。アンクルとテンプはガンギ車の回る向きが正で、速さはこの瞬間の値です。アンクルのトルクは、このモデルでは求めていません。',
+    /** アンクルかコハゼを外した後 */
+    speedNowNote: '歯車の角度と速さは時計回りが正で、アンクルとテンプはガンギ車の回る向きが正です。速さは、どれもこの瞬間の値です。',
+  },
+  /** 「試す」（LAB-01〜12）。数値は、どれも文字にしてから渡す */
+  lab: {
+    faults: '故障',
+    knobs: { trainOil: '油切れ: 輪列', palletOil: '油切れ: ツメ', balanceOil: '油切れ: テンプの軸', magnet: 'ヒゲの磁気帯び', beatError: '片振り' } satisfies Record<Knob, string>,
+    /** 目盛りの横に出す、何が変わったか */
+    effects: {
+      none: 'なし',
+      trainOil: (value: Readonly<Record<EffectKey, string>>) => `届く力 ${value.train} 倍`,
+      palletOil: (value: Readonly<Record<EffectKey, string>>) => `衝撃 ${value.impulse} 倍`,
+      balanceOil: (value: Readonly<Record<EffectKey, string>>) => `摩擦 ${value.friction} 倍`,
+      magnet: (value: Readonly<Record<EffectKey, string>>) => `強さ ${value.stiffness} 倍`,
+      beatError: (value: Readonly<Record<EffectKey, string>>) => `中心が ${value.offset}° ずれ`,
+    },
+    parts: '部品',
+    remove: { fork: 'アンクルを外す', click: 'コハゼを外す' },
+    removed: { fork: 'アンクルなし', click: 'コハゼなし' },
+    gear: '歯を欠く歯車',
+    breakTooth: '歯を 1 枚欠く',
+    broken: (gear: string) => `${gear}の歯欠け`,
+    leave: '故障の前へ戻る',
+    renew: '故障の無い時計を開く',
+    renewNote: '故障の無かったときの記録が残っていないので、同じ見本を、満巻きの初めの状態で開きます。',
+    /** 振り角と日差。前の値が残っていなければ「—」 */
+    compare: (before: readonly [string, string], after: readonly [string, string]) => `故障の前 ${before[0]}・${before[1]} → いま ${after[0]}・${after[1]}`,
+    settling: '（落ち着くまで動く）',
+    provisional: '効き目の強さは、仮の値です。外した部品と欠けた歯は、付け直せません。',
+    level: (name: string, level: number) => `${name} ${level}`,
+    /** 読み上げる、つまみの値 */
+    valueText: (level: number, effect: string) => `${level}、${effect}`,
+    /** 外した部品の名前 */
+    withoutPart: (name: string) => `${name}（外した）`,
+    barred: '故障の実験は、時計の見本でできます。ストップウォッチには、故障を入れられません。',
+    notice: (faults: string) => `故障あり: ${faults}`,
+    open: '「試す」で見る',
+    whirl: (list: string) => `速すぎて歯を描けない歯車（実際の速さ、毎秒の回転数）: ${list}`,
+    values: '計測と値',
+    value: '出す値',
+    valueNames: { sound: '音', energy: 'エネルギー', part: '部品の値' },
+  },
+  timegrapher: {
+    title: 'タイムグラファー',
+    rate: '日差（音）',
+    amplitude: '振り角（音）',
+    degrees: (value: string) => `${value}°`,
+    beatError: '片振り',
+    milliseconds: (value: string) => `${value} ms`,
+    jumps: '針の飛び',
+    noJumps: 'なし',
+    jumpsText: (count: string, seconds: string | null) => (seconds === null ? `${count} 回（針は飛ばない）` : `${count} 回、${seconds} 秒`),
+    silence: {
+      start: 'まだ 3 ビートの音がそろっていません。',
+      changed: '故障を変えたか、巻いた直後です。3 ビートの音がそろうと、値が出ます。',
+      stopped: '止まっているので、音がしません。',
+      'no-fork': 'アンクルが無いので、音がしません。',
+      'no-click': '輪列を押す力が無いので、音がしません。',
+    },
+    chart: (seconds: number) => `音の時刻の、公称の振動数からのずれ。右端がいまで、左端が ${seconds} 秒前。上へ行くほど進み、下へ行くほど遅れ`,
+    early: (ms: number) => `+${ms} ms`,
+    late: (ms: number) => `−${ms} ms`,
+    ago: (seconds: number) => `${seconds} 秒前`,
+    now: 'いま',
+    changedHere: '故障を変えた',
+    legend: { entry: '入りヅメの音', exit: '出ヅメの音' },
+    strikes: '直前の 1 ビートの 3 つの音',
+    names: { unlock: '解放', impulse: '衝撃', hold: '落下の終わり' },
+    after: (name: string, ms: string) => `${name} ${ms} ms`,
+    /** lift は、1 つ目から 3 つ目の音までにテンプの振れる角度 */
+    note: (lift: string) =>
+      `振り角（音）は、1 つ目から 3 つ目の音までにテンプが ${lift}° 振れるとみなした推定です。故障があると、この角度が実際とずれるので、「計測」の振り角とは違ってきます（入れた直後ほど外れます）。実物の器械も同じです。3 つの音の時刻は計算の値で、波の形と大きさは模式です。`,
+    jumpsNote: '針の飛びは、歯が 1 枚抜けたぶんを、時間 0 で飛ぶとみなしています。音には出ないので、タイムグラファーでは分かりません。',
   },
   /** 「眺める」の操作 */
   enjoy: {

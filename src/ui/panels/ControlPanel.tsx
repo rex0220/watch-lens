@@ -24,7 +24,7 @@ export function ControlPanel({ player, act, sync, text, compact = false }: Playe
   const busy = motion === 'run' || motion === 'live' || motion === 'skip';
   const past = record.position < latest;
   const canAdvance = past || beat !== null;
-  const notice = progress !== null ? t.skipping(Math.floor(progress * 100)) : behind ? t.catching : player.windRefused ? t.windRefused : '';
+  const notice = progress !== null ? t.skipping(Math.floor(progress * 100)) : behind ? t.catching : player.windRefused ? (record.state.faults?.click === true ? t.windNoClick : t.windRefused) : '';
   const milliseconds = (value: number): string => fixed(value * 1000, 2);
   /** つまみの右端は、再生できる終わり。途中で止めた記録では、ビートの長さより短い */
   const withinText = t.withinText(milliseconds(seconds), milliseconds(player.until));

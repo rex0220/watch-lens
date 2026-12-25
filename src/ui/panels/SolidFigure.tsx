@@ -1,5 +1,5 @@
 import { Fragment, memo, type ReactNode, useMemo } from 'react';
-import type { Movement } from '../../engine';
+import type { Faults, Movement } from '../../engine';
 import type { Text } from '../../text';
 import { type Turn, useDrag, useShown } from '../hooks/use-orbit';
 import { useSize } from '../hooks/use-size';
@@ -88,6 +88,7 @@ interface SolidFigureProps extends Selecting {
   readonly turn: Turn;
   readonly view: Exclude<View, 'dial'>;
   readonly layers: Layers;
+  readonly faults: Faults | undefined;
   readonly powered: boolean;
   /** タッチで上下に引いたとき、ページを送るか */
   readonly upright: boolean;
@@ -95,7 +96,7 @@ interface SolidFigureProps extends Selecting {
   readonly className: string;
 }
 
-export const SolidFigure = memo(function SolidFigure({ movement, turn, view, layers, powered, upright, text, className, selected, onSelect }: SolidFigureProps) {
+export const SolidFigure = memo(function SolidFigure({ movement, turn, view, layers, faults, powered, upright, text, className, selected, onSelect }: SolidFigureProps) {
   const stance = useShown(turn, (shown) => shown.stance);
   const back = useShown(turn, (shown) => shown.back);
   const [size, measure] = useSize();
@@ -108,7 +109,7 @@ export const SolidFigure = memo(function SolidFigure({ movement, turn, view, lay
   const near = back ? -1 : 1;
 
   const floorParts = ({ level, slabs, rods }: Floor): ReactNode => {
-    const shared = { movement, dial, text, onSelect };
+    const shared = { movement, faults, dial, text, onSelect, marked: layers.names };
     const pin = slabs.some(({ shape }) => shape.kind === 'jewel') ? <Pin turn={turn} movement={movement} stack={stack} onSelect={onSelect} /> : null;
     return (
       <g data-level={level}>
@@ -158,13 +159,13 @@ export const SolidFigure = memo(function SolidFigure({ movement, turn, view, lay
               .map(({ key, shape }) => (
                 <Plane key={`outline-${key}`} turn={turn} level={level} lift={(near * (THICK[shape.kind] ?? 0) * THICKNESS) / 2}>
                   <g data-outline={key} pointerEvents="none">
-                    <SlabParts movement={movement} dial={dial} text={text} onSelect={null} shape={shape} layer="outline" only={selected} />
+                    <SlabParts movement={movement} faults={faults} dial={dial} text={text} onSelect={null} shape={shape} layer="outline" only={selected} />
                   </g>
                 </Plane>
               )),
           )}
       {size === null ? null : (
-        <SolidMarks movement={movement} stack={stack} floors={floors} faced={faced} layers={layers} powered={powered} selected={selected} size={size} turn={turn} text={text} />
+        <SolidMarks movement={movement} stack={stack} floors={floors} faced={faced} layers={layers} faults={faults} powered={powered} selected={selected} size={size} turn={turn} text={text} />
       )}
     </Canvas>
   );

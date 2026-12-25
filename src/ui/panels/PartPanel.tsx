@@ -1,7 +1,7 @@
 import type { Reading } from '../../engine';
 import type { Text } from '../../text';
 import { partDetails } from '../model/part-details';
-import { partColor, partKeys, partName } from '../model/parts';
+import { partColor, partKeys, shownName } from '../model/parts';
 import type { Player } from '../model/player';
 import { Panel } from './Panel';
 import type { Selecting } from './Selectable';
@@ -36,7 +36,7 @@ export function PartValues({ player, reading, text, tight = false, selected, onS
             }`}
           >
             <span aria-hidden="true" className="size-2 rounded-full" style={{ backgroundColor: partColor(movement, key) }} />
-            {partName(movement, key, text)}
+            {shownName(movement, key, text, player.record.state.faults)}
           </button>
         ))}
       </div>

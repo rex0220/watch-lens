@@ -1,4 +1,4 @@
-import type { StrikeKind } from './schedule';
+import type { StrikeKind } from '../model/sounds';
 
 // チクタクの音の波形（docs/architecture.md 5.14）。DOM を使わない。
 // 音色と大きさは、それらしく合成した仮のもので、録音でも計算の結果でもない。名前は、音色の目安。

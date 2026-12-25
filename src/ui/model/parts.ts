@@ -1,4 +1,4 @@
-import type { Body, Gear, Movement } from '../../engine';
+import type { Body, Faults, Gear, Movement } from '../../engine';
 import type { Text } from '../../text';
 
 // 選べる部品（docs/architecture.md 5.6）。軸はひとまとまりで選ぶ。
@@ -60,6 +60,15 @@ export function partName(movement: Movement, key: PartKey, text: Text): string {
   if (isControlKey(key)) return text.button[key];
   return text.name(bodyOf(movement, key)?.name ?? '');
 }
+
+/** 外した部品か（LAB-03） */
+export const isRemoved = (key: PartKey, faults: Faults | undefined): boolean => (key === 'fork' || key === 'click') && faults?.[key] === true;
+
+/** 外した部品なら、そのことを添えた名前 */
+export const shownName = (movement: Movement, key: PartKey, text: Text, faults: Faults | undefined): string => {
+  const name = partName(movement, key, text);
+  return isRemoved(key, faults) ? text.lab.withoutPart(name) : name;
+};
 
 /** 部品の色。力の道は、香箱、中間の車、ガンギ車の順。中間の車が少なければ、後ろの色から使う。 */
 export function partColor({ path, bodies }: Movement, key: PartKey): string {

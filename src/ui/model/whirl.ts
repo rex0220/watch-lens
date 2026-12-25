@@ -1,0 +1,28 @@
+import { type Movement, type Pose, toNumber } from '../../engine';
+import type { Player } from './player';
+
+// アンクルを外して、輪列が速く回っているときの見せ方（docs/architecture.md 5.17）。
+// 1 回の描画で歯の半分より多く回ると、止まって見えたり、逆に回って見えたりするので、歯を描かない。
+// 画面の角度の差からでは、1 周以上回ったことが分からないので、輪列の速さと再生の速さから決める。
+
+/** 1 回の描画で、歯をこの割合より多く送ったら、歯を描かない */
+const MOST_TEETH = 0.5;
+/** 1 回の描画で、針がこれより多く回ったら（回転）、針でなく薄い円を描く */
+const MOST_TURN = 0.25;
+
+/** 自由に回っている軸の速さ（回転/秒）。いつもの送りでは 0 */
+export function spinningAt({ bodies, escapeBody }: Movement, index: number, { spinning }: Pose): number {
+  const [rate, escape] = [bodies[index]?.rate, bodies[escapeBody]?.rate];
+  return spinning === 0 || rate === undefined || escape === undefined ? 0 : spinning * Math.abs(toNumber(rate) / toNumber(escape));
+}
+
+/** 再生の速さと、描画の間隔 */
+type Showing = Pick<Player, 'tempo' | 'interval'>;
+
+/** 1 回の描画の間に、軸の回る量（回転）。 */
+const perDraw = (movement: Movement, index: number, pose: Pose, { tempo, interval }: Showing): number => spinningAt(movement, index, pose) * tempo * interval;
+
+/** 歯車の歯を、描かないほうがよいか。 */
+export const teethBlurred = (movement: Movement, index: number, teeth: number, pose: Pose, player: Showing): boolean => perDraw(movement, index, pose, player) * teeth > MOST_TEETH;
+/** 針を、描かないほうがよいか。 */
+export const handBlurred = (movement: Movement, index: number, pose: Pose, player: Showing): boolean => perDraw(movement, index, pose, player) > MOST_TURN;

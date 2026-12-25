@@ -1,9 +1,12 @@
 import { beatFrom, heldProgress } from './beat';
+import { type Faults, hasFault, isLevel, KNOBS } from './faults';
 import type { Movement } from './movement/compile';
 import { frozenState, type Held, initialState, isHands, type State, type Stopwatch, type Zero } from './state';
 import { AT_TURN, heldRange, nextAction } from './stopwatch';
+import { SPIN_SECONDS, teethPassed, teethUsed, type Train } from './train';
+import { driverAt } from './works';
 
-// 外（共有 URL）から来た値の検査（SHR-02・SWT-08、docs/architecture.md 5.9・5.16）。
+// 外（共有 URL）から来た値の検査（SHR-02・SWT-08・LAB-10、docs/architecture.md 5.9・5.16・5.17）。
 // どの項目があるかは型のとおりとし（文字から読むのは src/share）、値だけを検査する。
 
 /** 共有できるビート数の上限。経過時間の丸めが、1 ビートの長さに比べて十分小さい（5.9） */
@@ -54,26 +57,56 @@ function isStopwatch(movement: Movement, state: State, stopwatch: Stopwatch): bo
   }
 }
 
+/** 輪列の位置が、外した部品と合っているか。 */
+function isTrain(movement: Movement, { beat }: State, { fork, click }: Faults, train: Train | undefined): boolean {
+  if (!fork && !click) return train === undefined;
+  if (train === undefined || !Number.isInteger(train.beat) || !within(train.beat, 0, MAX_SHARED_BEATS)) return false;
+  if (beat === 0 && (train.beat !== 0 || train.progress !== 0 || train.speed !== 0)) return false; // まだ動いていない
+  if (!within(train.progress, 0, 1) || train.progress === 1) return false;
+  // アンクルがあれば、外した折り返しで止まったまま
+  if (!fork && (train.progress !== 0 || train.beat > beat)) return false;
+  const { spring, bodies, escapeBody, escapement } = movement;
+  const fastest = (spring.torqueFull * (bodies[escapeBody]?.torqueRatio ?? 0) * SPIN_SECONDS) / escapement.wheel.inertia;
+  return click ? train.speed === 0 : within(train.speed, 0, fastest);
+}
+
+/** 欠けた歯が、この状態までに欠いたものとして、ありうるか。at は、欠いたときに通っていた歯の数に 2 を足したもの。 */
+function isTooth(movement: Movement, state: State, { tooth }: Faults): boolean {
+  if (tooth === null) return true;
+  if (!Number.isSafeInteger(tooth.at) || tooth.at < 2 || !Number.isInteger(tooth.mesh)) return false;
+  const driver = driverAt(movement, tooth.mesh);
+  return driver !== null && BigInt(tooth.at) <= teethPassed(movement, state, driver) + 2n;
+}
+
 /** 外から来た値を検査し、この機構の状態にする。合わなければ、合わない項目の名前を返す（SHR-02）。 */
-export function restoreState(movement: Movement, { beat, wound, hands, swing, elapsed, stopwatch }: State): State | keyof State {
+export function restoreState(movement: Movement, given: State): State | keyof State {
+  const state = frozenState(given); // 先に写して、その値を検査する。検査した後に変わることは無い
+  const { beat, wound, hands, swing, elapsed, stopwatch, faults, train } = state;
   const start = initialState(movement);
   const { winding, escapement, beatsPerHour, control } = movement;
   if (!Number.isInteger(beat) || beat < 0 || beat > MAX_SHARED_BEATS) return 'beat';
   if (!Number.isSafeInteger(wound) || wound < winding.fullTeeth) return 'wound';
-  const { num, den } = winding.teethPerBeat;
-  const used = BigInt(beat) * num;
-  const left = BigInt(wound) * den - used;
-  if (left < 0n || left > BigInt(winding.fullTeeth) * den) return 'wound';
+  const damage = { ...(faults === undefined ? {} : { faults }), ...(train === undefined ? {} : { train }) };
+  if (faults === undefined) {
+    if (train !== undefined) return 'train';
+  } else {
+    const placed: State = { ...start, beat, ...damage };
+    if (control !== null || !KNOBS.every((knob) => isLevel(faults[knob])) || !hasFault(faults)) return 'faults';
+    if (!isTrain(movement, placed, faults, train)) return 'train';
+    if (!isTooth(movement, placed, faults)) return 'faults';
+  }
+  const used = teethUsed(movement, { ...start, beat, ...damage });
+  const left = BigInt(wound) * used.den - used.num;
+  if (left < 0n || left > BigInt(winding.fullTeeth) * used.den) return 'wound';
   if (!isHands(hands) || (control !== null && hands !== 0)) return 'hands';
   // 振り角の向きは、ビートごとに入れ替わる。動き始める前の値は、機構で決まっている
   const forward = beat % 2 === 0 ? swing : -swing;
   if (!Number.isFinite(swing) || !(forward > 0 && forward <= escapement.maxSwing) || (beat === 0 && swing !== start.swing)) return 'swing';
   if (!Number.isFinite(elapsed)) return 'elapsed';
-  const restored: State = { beat: beat + 0, wound, hands: hands + 0, swing, elapsed: elapsed + 0 }; // -0 を 0 にそろえる
   if ((control === null) !== (stopwatch === undefined)) return 'stopwatch';
   if (stopwatch === undefined) {
     const nominal = (beat * 3600) / beatsPerHour;
-    return within(elapsed, nominal / 2, nominal * 2) ? Object.freeze(restored) : 'elapsed';
+    return within(elapsed, nominal / 2, nominal * 2) ? state : 'elapsed';
   }
-  return isStopwatch(movement, restored, stopwatch) ? frozenState({ ...restored, stopwatch }) : 'stopwatch';
+  return isStopwatch(movement, state, stopwatch) ? state : 'stopwatch';
 }

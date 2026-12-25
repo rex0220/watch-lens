@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import type { Movement } from '../../engine';
+import type { Faults, Movement } from '../../engine';
 import type { Text } from '../../text';
 import { controlShape } from '../model/control';
 import { BALANCE_RADIUS, bodyCenter, escapementScale, escapementShape, type Point, senseOf } from '../model/geometry';
@@ -12,12 +12,13 @@ const LABEL = { fontSize: 10.5, stroke: 'var(--color-panel)', strokeWidth: 3, pa
 
 interface EscapementFigureProps extends Selecting {
   readonly movement: Movement;
+  readonly faults: Faults | undefined;
   readonly text: Text;
   readonly className: string;
 }
 
 /** ストップウォッチの、テンプの縁を押さえるレバー。時計の図の座標で描いてあるので、拡大図の座標に直す（5.16）。 */
-function Lever({ movement, text, selected, onSelect }: Omit<EscapementFigureProps, 'className'>) {
+function Lever({ movement, text, selected, onSelect }: Omit<EscapementFigureProps, 'className' | 'faults'>) {
   const { escapement, escapeBody } = movement;
   const shape = controlShape(movement);
   const center = bodyCenter(movement, escapeBody);
@@ -40,14 +41,15 @@ function Lever({ movement, text, selected, onSelect }: Omit<EscapementFigureProp
 }
 
 /** 脱進機とテンプの拡大図（UI-03）。 */
-export const EscapementFigure = memo(function EscapementFigure({ movement, text, className, ...selecting }: EscapementFigureProps) {
+export const EscapementFigure = memo(function EscapementFigure({ movement, faults, text, className, ...selecting }: EscapementFigureProps) {
   const t = text.escapement;
   const { forkY, balanceY, pallets } = escapementShape(movement.escapement);
   const sense = senseOf(movement);
+  const removed = faults?.fork === true;
   const top = balanceY - BALANCE_RADIUS - 14;
   return (
     <svg role="img" aria-label={t.label} viewBox={`-125 ${top} 250 ${-26 - top}`} className={className}>
-      <EscapementParts movement={movement} detail {...selecting} />
+      <EscapementParts movement={movement} detail removed={removed} {...selecting} />
       <Lever movement={movement} text={text} {...selecting} />
       <text x={-120} y={top + 12} fill="var(--color-balance)" {...LABEL}>
         {t.balance}
@@ -57,12 +59,12 @@ export const EscapementFigure = memo(function EscapementFigure({ movement, text,
         {t.hairspring}
       </text>
       <text x={-120} y={forkY - 6} fill="var(--color-fork)" {...LABEL}>
-        {t.fork}
+        {removed ? text.lab.withoutPart(t.fork) : t.fork}
       </text>
       <text y={-40} textAnchor="middle" fill="var(--color-escape)" {...LABEL}>
         {t.wheel}
       </text>
-      {(['entry', 'exit'] as const).map((side, index) => {
+      {(removed ? [] : (['entry', 'exit'] as const)).map((side, index) => {
         const [x, y] = pallets[index]?.hold ?? [0, 0];
         return (
           <text key={side} x={sense * (x + Math.sign(x) * 16)} y={y + forkY + 14} textAnchor={sense * x > 0 ? 'start' : 'end'} fill="var(--color-jewel)" {...LABEL}>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { beatFrom, createSession, inspect, MAX_SHARED_BEATS, poseAt, secondsOf, type State } from '../src/engine';
+import { beatFrom, breakable, changeFault, createSession, type FaultChange, initialState, inspect, KNOBS, MAX_SHARED_BEATS, placeOf, poseAt, secondsOf, type State, windMainspring } from '../src/engine';
 import { isSampleId, type SampleId, sampleMovement } from '../src/samples';
 import { decodeShare, encodeShare, type Shared } from '../src/share';
 import { createPlayer } from '../src/ui/model/player';
@@ -18,6 +18,31 @@ const played = (sample: SampleId, beats: number, teeth = 0, hands = 0): State =>
   session.setHands(hands);
   return session.current.state;
 };
+/** 故障のある状態を、いろいろな順で操作して作る。止まったもの、巻いたもの、針を合わせたものも入れる。 */
+function faulty(sample: SampleId, seed: number): State[] {
+  const movement = sampleMovement(sample);
+  const random = randomNumbers(seed);
+  const states: State[] = [];
+  for (let round = 0; round < 12; round += 1) {
+    let state = initialState(movement);
+    for (let i = 0; i < 9; i += 1) {
+      const changes: FaultChange[] = [
+        { type: 'knob', knob: KNOBS[Math.floor(random() * KNOBS.length)]!, level: Math.floor(random() * 11) },
+        { type: 'tooth', mesh: Math.floor(random() * breakable(movement).length) },
+        ...(i > 3 ? (['fork', 'click'] as const).map((part): FaultChange => ({ type: 'remove', part })) : []),
+      ];
+      state = changeFault(movement, state, changes[Math.floor(random() * changes.length)]!);
+      for (let count = Math.floor(random() * 90); count > 0; count -= 1) {
+        const beat = beatFrom(movement, state);
+        if (typeof beat === 'string') break;
+        state = beat.next;
+      }
+      if (random() < 0.3) state = windMainspring(movement, state, 1 + Math.floor(random() * 400)).state;
+      if (state.faults !== undefined) states.push(state);
+    }
+  }
+  return states;
+}
 const URL_TEXT = 'v=1&m=small-second-1&beat=8000&wound=338&hands=48123456&swing=4.830117598879214&elapsed=1000.0522&stage=2&part=0.3512';
 const change = (key: string, value: string): string => URL_TEXT.replace(new RegExp(`(^|&)${key}=[^&]*`), `$1${key}=${value}`);
 
@@ -122,6 +147,86 @@ describe('共有 URL の書き方と読み方（SHR-01・5.9）', () => {
   });
 });
 
+describe('故障のある時計の URL（LAB-10・5.17）', () => {
+  const base = 'v=3&m=small-second-1&beat=8000&wound=338&hands=0&swing=4.830117598879214&elapsed=1000.0522';
+  /** 衝撃の無い 1 件は、最後の静止だけに長さがある */
+  const placeIn = (text: string): string => (text.includes('train=') ? '&stage=4&part=0' : '&stage=0&part=0');
+  const open = (text: string): string => problem(`${text}${placeIn(text)}`);
+
+  it('自分で作った状態は、書いて読むとビットまで同じ', () => {
+    let longest = 0;
+    const seen = { tooth: 0, fork: 0, click: 0, stopped: 0 };
+    for (const sample of CLOCK_IDS) {
+      const movement = sampleMovement(sample);
+      for (const state of faulty(sample, 11)) {
+        const beat = beatFrom(movement, state);
+        // 衝撃の無い 1 件は、最後の静止だけに長さがある
+        const place = typeof beat === 'string' ? { stage: 0, part: 0 } : beat.spin === null ? { stage: 2, part: 0.25 } : { stage: 4, part: 0.75 };
+        const text = encodeShare({ sample, state, place })!;
+        expect([text, decode(text)]).toEqual([text, { ok: true, shared: { sample, state, place } }]);
+        expect(encodeShare((decode(text) as { shared: Shared }).shared)).toBe(text);
+        longest = Math.max(longest, text.length);
+        const { tooth, fork, click } = state.faults!;
+        for (const [name, on] of Object.entries({ tooth: tooth !== null, fork, click, stopped: typeof beat === 'string' })) if (on) seen[name as keyof typeof seen] += 1;
+      }
+    }
+    expect(Object.values(seen).every((count) => count > 20)).toBe(true);
+    expect(longest).toBeLessThan(300);
+  });
+
+  // 公開した後は、この文字と結果を変えない（5.9）
+  it.each([
+    [`${base}&faults=1,2,3,4,5,0,0&tooth=2,9&stage=2&part=0.5`, { trainOil: 1, palletOil: 2, balanceOil: 3, magnet: 4, beatError: 5, tooth: { mesh: 2, at: 9 }, fork: false, click: false }, undefined],
+    [`${base}&faults=0,0,0,0,0,1,0&train=70000,0.25,4000&stage=4&part=0.5`, { trainOil: 0, palletOil: 0, balanceOil: 0, magnet: 0, beatError: 0, tooth: null, fork: true, click: false }, { beat: 70_000, progress: 0.25, speed: 4000 }],
+    [`${base}&faults=0,0,0,0,0,0,1&train=7400,0,0&stage=4&part=0.5`, { trainOil: 0, palletOil: 0, balanceOil: 0, magnet: 0, beatError: 0, tooth: null, fork: false, click: true }, { beat: 7400, progress: 0, speed: 0 }],
+  ] as const)('書式: %s', (text, faults, train) => {
+    const result = decode(text);
+    if (!result.ok) throw new Error(result.problem);
+    expect([result.shared.state.faults, result.shared.state.train]).toEqual([faults, train]);
+    expect(encodeShare(result.shared)).toBe(text);
+  });
+
+  it('ありえない故障は、理由を返す', () => {
+    const cases: Record<string, string[]> = {
+      unreadable: ['', '&faults=1,0,0,0,0,0', '&faults=1,0,0,0,0,0,0,0', '&faults=1,0,0,0,0,0,x', '&faults=1,0,0,0,0,0,0&tooth=1', '&faults=1,0,0,0,0,0,0&tooth=', '&faults=0,0,0,0,0,1,0&train=8000,0', '&faults=1,0,0,0,0,0,0&faults=1,0,0,0,0,0,0', '&faults=1,0,0,0,0,0,0&tooth=1,2&tooth=1,2', '&faults=1,0,0,0,0,0,0&gear=1'],
+      impossible: [
+        '&faults=0,0,0,0,0,0,0', // 故障が 1 つも無い
+        '&faults=11,0,0,0,0,0,0', '&faults=-1,0,0,0,0,0,0', '&faults=0.5,0,0,0,0,0,0', '&faults=0,0,0,0,0,2,0&train=8000,0,0', '&faults=0,0,0,0,0,-1,0&train=8000,0,0',
+        // 8000 ビートで、三番車の噛み合いを通るのは 166 歯
+        '&faults=0,0,0,0,0,0,0&tooth=2,1', '&faults=0,0,0,0,0,0,0&tooth=2,169', '&faults=0,0,0,0,0,0,0&tooth=2,2.5', '&faults=0,0,0,0,0,0,0&tooth=4,2', '&faults=0,0,0,0,0,0,0&tooth=-1,2', '&faults=0,0,0,0,0,0,0&tooth=0.5,2',
+        // 部品を外していないのに train がある、外したのに無い
+        '&faults=1,0,0,0,0,0,0&train=8000,0,0', '&faults=0,0,0,0,0,1,0', '&faults=0,0,0,0,0,0,1',
+        '&faults=0,0,0,0,0,1,0&train=-1,0,0', '&faults=0,0,0,0,0,1,0&train=0.5,0,0', '&faults=0,0,0,0,0,1,0&train=1000000001,0,0', '&faults=0,0,0,0,0,1,0&train=8000,1,0', '&faults=0,0,0,0,0,1,0&train=8000,-0.5,0',
+        '&faults=0,0,0,0,0,1,0&train=8000,0,-1', '&faults=0,0,0,0,0,1,0&train=8000,0,4500', // 満巻きで落ち着く速さは、4444 ラジアン/秒
+        '&faults=0,0,0,0,0,1,0&train=1300000,0,0', // ゼンマイが足りない
+        '&faults=0,0,0,0,0,1,1&train=8000,0,1', '&faults=0,0,0,0,0,0,1&train=8000,0.5,0', '&faults=0,0,0,0,0,0,1&train=8001,0,0',
+      ],
+    };
+    for (const [expected, tails] of Object.entries(cases)) for (const tail of tails) expect([tail, open(base + tail)]).toEqual([tail, expected]);
+    // 上の境目の、すぐ内側は開ける
+    for (const tail of ['&faults=10,0,0,0,0,0,0', '&faults=0,0,0,0,0,0,0&tooth=2,2', '&faults=0,0,0,0,0,0,0&tooth=2,168', '&faults=0,0,0,0,0,1,0&train=8000,0,0', '&faults=0,0,0,0,0,1,0&train=8000,0,4444', '&faults=0,0,0,0,0,1,1&train=9000,0.5,0', '&faults=0,0,0,0,0,0,1&train=8000,0,0']) expect([tail, open(base + tail)]).toEqual([tail, 'ok']);
+    expect(open(`${base.replace('small-second-1', 'stopwatch-1')}&faults=1,0,0,0,0,0,0`)).toBe('impossible');
+    const start = `v=3&m=small-second-1&beat=0&wound=336&hands=0&swing=${initialState(sampleMovement('small-second-1')).swing}&elapsed=0&faults=0,0,0,0,0,1,0&train=`;
+    expect([open(`${start}0,0,0`), open(`${start}5,0,0`)]).toEqual(['ok', 'impossible']);
+  });
+
+  it('輪列のビート数が、開ける範囲を超えたら、URL を作らない', () => {
+    const state = faulty('small-second-1', 11).find(({ train }) => train !== undefined)!;
+    const far: State = { ...state, train: { ...state.train!, beat: MAX_SHARED_BEATS + 1 } };
+    expect(encodeShare({ sample: 'small-second-1', state: far, place: { stage: 0, part: 0 } })).toBeNull();
+  });
+
+  it('余分にほどけたぶんは、巻いた量の検査にも入る', () => {
+    const movement = sampleMovement('small-second-1');
+    // 二番車の歯が 20 回飛ぶと、2 歯ぶん多くほどける
+    let state: State = { ...changeFault(movement, initialState(movement), { type: 'tooth', mesh: 1 }), beat: 580_000, elapsed: 72_500 };
+    state = windMainspring(movement, state, 1000).state;
+    const text = encodeShare({ sample: 'small-second-1', state, place: { stage: 0, part: 0 } })!;
+    expect(decode(text)).toMatchObject({ ok: true });
+    expect(problem(text.replace(/&tooth=[^&]*/, '').replace('faults=0', 'faults=1'))).toBe('impossible');
+  });
+});
+
 describe('他人の作った URL の検査（SHR-02・5.9）', () => {
   it('形の違うものは、理由を返す', () => {
     expect(problem(URL_TEXT)).toBe('ok');
@@ -129,11 +234,11 @@ describe('他人の作った URL の検査（SHR-02・5.9）', () => {
       unreadable: [
         '', 'v', 'v=1', '&', '=', '=1', 'a=b&c=d', `${URL_TEXT}&`, `&${URL_TEXT}`, `${URL_TEXT}&x=1`, `${URL_TEXT}&beat=8000`, `${URL_TEXT}&__proto__=1`,
         URL_TEXT.replace('&hands=48123456', ''), URL_TEXT.replace('&m=small-second-1', ''), URL_TEXT.replace('v=1&', ''), URL_TEXT.replaceAll('&', ';'), `${URL_TEXT}${' '.repeat(1000)}`,
-        change('v', ''), change('v', '0'), change('v', '01'), change('v', '-1'), change('v', '1.0'), change('v', 'x'), change('v', '2'), 'v=2',
+        change('v', ''), change('v', '0'), change('v', '01'), change('v', '-1'), change('v', '1.0'), change('v', 'x'), change('v', '2'), 'v=2', change('v', '3'), 'v=3',
         ...['', ' 8000', '+8000', '8e3', '08000', '8000.0', '0x1f40', '8000n', 'NaN', 'Infinity', '1e999', '-0', '%38000', '８０００'].map((value) => change('beat', value)),
         change('swing', '4.8301175988792140'), change('elapsed', '.5'), change('part', '1e-1'), change('stage', 'rest'),
       ],
-      newer: [change('v', '3'), change('v', '10'), 'v=3', 'v=4&anything=1'],
+      newer: [change('v', '4'), change('v', '10'), 'v=4', 'v=4&anything=1'],
       'unknown-sample': ['', 'small-second', 'small-second-2', 'toString', '__proto__', '<script>', 'small-second-1%20'].map((value) => change('m', value)),
       impossible: [
         change('beat', '-2'), change('beat', '0.5'), change('beat', '8001'), change('beat', '1000000002'), change('wound', '335'), change('wound', '339'), change('hands', '86400000'),
@@ -152,6 +257,15 @@ describe('他人の作った URL の検査（SHR-02・5.9）', () => {
     const good = CLOCK_IDS.flatMap((sample) =>
       [0, 1, 3700, 9001].map((beats) => encodeShare({ sample, state: played(sample, beats, 1, 5), place: { stage: beats % 5, part: 0.25 } })!),
     );
+    good.push(
+      ...CLOCK_IDS.flatMap((sample) =>
+        faulty(sample, 3).map((state) => {
+          const beat = beatFrom(sampleMovement(sample), state);
+          return encodeShare({ sample, state, place: typeof beat === 'string' ? { stage: 0, part: 0 } : placeOf(beat, beat.seconds * random()) })!;
+        }),
+      ),
+    );
+    for (const text of good) expect([text, problem(text)]).toEqual([text, 'ok']); // 壊す前は、どれも開ける
     const numbers = ['0', '1', '-1', '2', '4', '0.5', '336', '384', '1e21', '1e-7', '5e-324', '1.7976931348623157e+308', '9007199254740991', '1000000000', '86399999', '', 'NaN'];
     const letters = 'v=1&m.-e0987654321abcstagepartswing%\u0000あ😀\ud800';
     const seen = new Map<string, number>();
@@ -168,7 +282,11 @@ describe('他人の作った URL の検査（SHR-02・5.9）', () => {
             const items = text.split('&');
             const which = Math.floor(random() * items.length);
             const [key, value] = items[which]!.split('=');
-            items[which] = `${key}=${random() < 0.5 ? pick(numbers) : String(Number(value) * pick([1, -1, 1 + 1e-9, 0.7, 2]) + pick([0, 0, 1, -1, 0.1]))}`;
+            if (key === 'faults' || key === 'tooth' || key === 'train') {
+              const group = value!.split(',');
+              group[Math.floor(random() * group.length)] = random() < 0.5 ? pick(numbers) : String(Number(pick(group)) + pick([1, -1, 0.5]));
+              items[which] = `${key}=${group.join()}`;
+            } else items[which] = `${key}=${random() < 0.5 ? pick(numbers) : String(Number(value) * pick([1, -1, 1 + 1e-9, 0.7, 2]) + pick([0, 0, 1, -1, 0.1]))}`;
             text = items.join('&');
           }
         }

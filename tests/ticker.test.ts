@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { beatFrom, initialState, type State } from '../src/engine';
 import { sampleMovement } from '../src/samples';
 import { createPlayer, type Player } from '../src/ui/model/player';
-import { STRIKES } from '../src/ui/sound/schedule';
+import { STRIKES } from '../src/ui/model/sounds';
 import { createTicker } from '../src/ui/sound/ticker';
 import { type Voice, wave } from '../src/ui/sound/voices';
 
@@ -494,6 +494,48 @@ describe('音の予約と取り消し（UI-11・AD-20）', () => {
     play(player, box, 1);
     const heard = box.log.booked.filter(({ stopped }) => !stopped).map(({ at }) => at);
     for (const [i, at] of heard.slice(1).entries()) expect(at - heard[i]!).toBeGreaterThan(0.0005);
+  });
+
+  it('故障を変えると、予約し直す。アンクルかコハゼを外すと、1 つも残さない（LAB-02・LAB-05）', () => {
+    for (const delay of [0, 0.016, 0.12]) {
+      for (const part of ['fork', 'click'] as const) {
+        const box = start(delay);
+        const player = running();
+        const wait = (): void => {
+          play(player, box, 0.7);
+          while (later(box).length === 0) play(player, box, 1 / 60);
+        };
+        wait();
+        // つまみを動かし続ける。描画のたびに変えても、前の予約を残さない
+        for (let level = 1; level <= 6; level += 1) {
+          const old = later(box);
+          player.setFault({ type: 'knob', knob: 'magnet', level });
+          box.ticker.follow(player, true);
+          expect(old.filter(({ stopped }) => !stopped)).toEqual([]);
+          play(player, box, 1 / 60);
+        }
+        wait();
+        player.setFault({ type: 'remove', part });
+        box.ticker.follow(player, true);
+        expect([part, later(box)]).toEqual([part, []]);
+        const silentFrom = box.log.booked.length;
+        play(player, box, 1);
+        expect(box.log.booked).toHaveLength(silentFrom);
+        // 故障の前へ戻って動かせば、また鳴る
+        player.leaveFaults();
+        box.ticker.follow(player, true);
+        player.run();
+        box.ticker.follow(player, true);
+        play(player, box, 1);
+        expect(box.log.booked.length - silentFrom).toBeGreaterThan(15);
+        // どの音も、2 度は鳴らない。同じ側の同じ音は、2 ビートおきにしか来ない
+        const heard = box.log.booked.slice(0, silentFrom).filter(({ stopped }) => !stopped);
+        for (const [i, { at, voice }] of heard.entries()) {
+          const next = heard.slice(i + 1).find((other) => other.voice === voice);
+          if (next !== undefined) expect([voice, next.at - at > 0.2]).toEqual([voice, true]);
+        }
+      }
+    }
   });
 
   it('画面を隠したとき・止まったとき・追い付き始めたときも、取り消す', () => {

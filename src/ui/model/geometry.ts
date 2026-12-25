@@ -1,4 +1,4 @@
-import type { Body, Escapement, Gear, Movement, Winding } from '../../engine';
+import { type Body, breakable, type Escapement, type Faults, type Gear, type Movement, type Winding } from '../../engine';
 
 // 図の線を作る（docs/architecture.md 4.7）。DOM を使わない。角度は度で、12 時が 0°、時計回り。
 
@@ -19,14 +19,14 @@ const spin = ([x, y]: Point, degrees: number): Point => {
   return [x * cos - y * sin, x * sin + y * cos];
 };
 
-/** 歯車の輪郭（歯形は、台形に見立てたもの）。spokes なら、5 本の腕を残して抜く。 */
-export function gearPath({ teeth, module }: Gear, spokes: boolean): string {
+/** 歯車の輪郭（歯形は、台形に見立てたもの）。spokes なら、5 本の腕を残して抜く。missing は、欠けた歯の番号（`missingTooth`）。 */
+export function gearPath({ teeth, module }: Gear, spokes: boolean, missing: number | null = null): string {
   const size = module * SCALE;
   const root = (teeth * size) / 2 - 1.2 * size;
   const tip = (teeth * size) / 2 + size;
   const points: Point[] = [];
   for (let i = 0; i < teeth; i += 1) {
-    for (const [radius, at] of [[root, -0.32], [tip, -0.12], [tip, 0.12], [root, 0.32]] as const) {
+    for (const [radius, at] of i === missing ? ([[root, -0.32], [root, 0.32]] as const) : ([[root, -0.32], [tip, -0.12], [tip, 0.12], [root, 0.32]] as const)) {
       points.push(polar(radius, (360 / teeth) * (i + at)));
     }
   }
@@ -67,6 +67,22 @@ export function toothPhases({ meshes }: Movement): ReadonlyMap<string, number> {
   };
   for (const { gears } of meshes) for (const gear of gears) if (!phases.has(gear.id)) settle(gear);
   return phases;
+}
+
+/**
+ * 欠けた歯の、歯車と、輪郭での番号（`gearPath` の何番目の歯か）。欠けていなければ null。
+ * 初めて飛ぶときに、噛み合うところに来ている歯とする。その後も、1 周ごとに同じ歯がそこへ来て、飛ぶ。
+ */
+export function missingTooth(movement: Movement, faults: Faults | undefined, phases: ReadonlyMap<string, number>): { readonly gear: string; readonly index: number } | null {
+  const tooth = faults?.tooth ?? null;
+  const driver = tooth === null ? undefined : breakable(movement).find(({ mesh }) => mesh === tooth.mesh);
+  const link = driver === undefined ? undefined : movement.meshes[driver.link];
+  if (tooth === null || driver === undefined || link === undefined) return null;
+  const { teeth, gear, body } = driver;
+  const toward = link.angle + (link.gears[0].id === gear ? 0 : 180);
+  const passed = tooth.at * ((movement.bodies[body]?.rate.num ?? 0n) < 0n ? -1 : 1);
+  const at = Math.round(((toward - (phases.get(gear) ?? 0)) * teeth) / 360) - passed;
+  return { gear, index: ((at % teeth) + teeth) % teeth };
 }
 
 /** 図の原点から、いちばん遠い歯先（かテンプの縁、角穴車、コハゼ）までの距離。 */
@@ -182,7 +198,7 @@ export function labelPlaces(movement: Movement, names: readonly string[], ratche
 
 // 巻き上げ。角穴車は香箱の軸に付くので、香箱の中心が原点。
 
-const ratchetRadius = ({ ratchet }: Winding): number => (ratchet.teeth * ratchet.module * SCALE) / 2;
+export const ratchetRadius = ({ ratchet }: Winding): number => (ratchet.teeth * ratchet.module * SCALE) / 2;
 /** 歯の高さ（歯先の半径に対する比）と、切り立った面の幅（歯の間隔に対する比） */
 const RATCHET_DEPTH = 0.11;
 const RATCHET_STEEP = 0.08;
