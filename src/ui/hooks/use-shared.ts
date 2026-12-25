@@ -15,7 +15,7 @@ function readAddress(): Opened | null {
   return text === '' ? null : openShared(text, firstFigure());
 }
 
-/** ページを開いたときの、時計と見え方。 */
+/** ページを開いたときと、開いた後に `#` の後ろが変わったときの、時計と見え方。何も書かれていなければ、初めの画面 */
 export const firstOpened = (): Opened => readAddress() ?? fresh(firstFigure());
 
 /** いまの状態と見え方の URL。作れなければ null。 */
@@ -29,11 +29,10 @@ export function clearAddress(): void {
   if (location.hash !== '') history.replaceState(null, '', location.pathname + location.search);
 }
 
-/** 開いた後に `#` の後ろが変わったら、知らせる。 */
+/** 開いた後に `#` の後ろが変わったら、知らせる。無くなったとき（ブラウザーの「戻る」など）も。 */
 export function useAddressChange(onChange: (opened: Opened) => void): void {
   const listen = useCallback((): void => {
-    const opened = readAddress();
-    if (opened !== null) onChange(opened);
+    onChange(firstOpened());
   }, [onChange]);
   useEffect(() => {
     addEventListener('hashchange', listen);

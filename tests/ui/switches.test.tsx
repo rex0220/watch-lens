@@ -1,4 +1,4 @@
-import { cleanup } from '@testing-library/react';
+import { cleanup, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { TEXTS } from '../../src/text';
 import { background, button, buttonNames, choose, press, settle, shared, show, slide } from './page';
@@ -117,20 +117,27 @@ describe('故障の操作（LAB-02〜04）', () => {
     expect(await shared()).toBe(before);
   });
 
-  it.each(['ja', 'en'] as const)('「外す」と「戻す」が、押すたびに替わる。キーボードの位置は、ボタンに残る（%s）', async (language) => {
+  it.each(['ja', 'en'] as const)('「外す」と「戻す」が、押すたびに替わる。Tab で届き、キーボードの位置と読み上げの名前は、同じボタンに付いている（%s）', async (language) => {
     show();
     if (language === 'en') press('EN');
     const { lab, modes } = TEXTS[language];
     press(modes.lab);
     const before = await shared(language);
+    /** 読み上げの名前が、ちょうど name のボタン。Tab で届く */
+    const spoken = (name: string): HTMLElement => {
+      const found = within(screen.getByRole('group', { name: lab.parts })).getByRole('button', { name });
+      expect([name, found.tabIndex, found.closest('[inert]')]).toEqual([name, 0, null]);
+      return found;
+    };
     for (const [out, back] of [[lab.remove.fork, lab.restore.fork], [lab.remove.click, lab.restore.click], [lab.breakTooth, lab.restore.tooth]] as const) {
       const pressing = button(out);
       pressing.focus();
       for (let i = 0; i < 2; i += 1) {
+        expect(spoken(out)).toBe(pressing);
         press(out);
-        expect([button(back) === pressing, document.activeElement === pressing, buttonNames().includes(out)]).toEqual([true, true, false]);
+        expect([button(back) === pressing, spoken(back) === pressing, document.activeElement === pressing, buttonNames().includes(out)]).toEqual([true, true, true, false]);
         press(back);
-        expect([button(out) === pressing, await shared(language)]).toEqual([true, before]);
+        expect([button(out) === pressing, spoken(out) === pressing, document.activeElement === pressing, await shared(language)]).toEqual([true, true, true, before]);
       }
     }
   });

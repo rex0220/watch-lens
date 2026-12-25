@@ -4,10 +4,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { inspect } from '../src/engine';
 import { SAMPLE_IDS, sampleMovement } from '../src/samples';
 import { TEXTS } from '../src/text';
-import type { Turn } from '../src/ui/hooks/use-orbit';
+import { createTurn, type Turn } from '../src/ui/hooks/use-orbit';
 import { dialOf } from '../src/ui/model/dial';
 import { createPlayer, type Player } from '../src/ui/model/player';
-import { createTurntable, type Shown } from '../src/ui/model/turntable';
+import { FRONT, type Shown } from '../src/ui/model/turntable';
 import { ControlPanel } from '../src/ui/panels/ControlPanel';
 import { DialFace } from '../src/ui/panels/DialParts';
 import { EnjoyScreen } from '../src/ui/panels/EnjoyScreen';
@@ -37,7 +37,7 @@ const stagePanel = (player: Player): string => renderToStaticMarkup(createElemen
 const enjoyScreen = (player: Player): string => {
   vi.stubGlobal('document', { fullscreenElement: null });
   try {
-    return renderToStaticMarkup(createElement(EnjoyScreen, { ...handle(player), view: 'skeleton', onView: nothing, turn: { table: createTurntable(), act: nothing, subscribe: () => nothing }, onLab: nothing }));
+    return renderToStaticMarkup(createElement(EnjoyScreen, { ...handle(player), view: 'skeleton', onView: nothing, turn: createTurn(FRONT), onLab: nothing }));
   } finally {
     vi.unstubAllGlobals();
   }

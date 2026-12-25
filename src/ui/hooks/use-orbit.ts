@@ -1,4 +1,4 @@
-import { type MouseEvent, type PointerEvent, useCallback, useRef, useState, useSyncExternalStore } from 'react';
+import { type MouseEvent, type PointerEvent, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { PartKey } from '../model/parts';
 import { createTurntable, type Facing, type Shown, type Turntable } from '../model/turntable';
 import type { Selecting } from '../panels/Selectable';
@@ -15,12 +15,16 @@ export interface Turn {
   readonly table: Turntable;
   readonly act: (change: (table: Turntable) => void) => void;
   readonly subscribe: (listener: () => void) => () => void;
+  /** 時計が替わるときに呼ぶ。図を押している間なら、その操作は、そこで終わる（5.19） */
+  readonly drop: () => void;
+  readonly onDrop: (listener: () => void) => () => void;
 }
 
-function createTurn(first: Facing): Turn {
+export function createTurn(first: Facing): Turn {
   const table = createTurntable();
   table.face(first);
   const listeners = new Set<() => void>();
+  const drops = new Set<() => void>();
   let frame = 0;
   let before = 0;
   const tell = (): void => {
@@ -58,6 +62,13 @@ function createTurn(first: Facing): Turn {
         frame = 0;
       };
     },
+    drop() {
+      for (const listener of drops) listener();
+    },
+    onDrop(listener) {
+      drops.add(listener);
+      return () => void drops.delete(listener);
+    },
   };
 }
 
@@ -76,10 +87,19 @@ const partAt = (target: EventTarget): string | null => (target instanceof Elemen
  * 図を引いて回す。upright なら、タッチでは左右だけを受け付け、上下はページの送りに残す。
  * 2 本目からの指と、引いている間のほかの操作は、数えない。引いた後の click は、部品を選ぶ操作にしない。押している間に少し動いて、部品の面と側面をまたいだら、押し始めた部品を選ぶ。
  */
-export function useDrag({ act }: Turn, upright: boolean, onSelect: Selecting['onSelect']) {
+export function useDrag({ act, onDrop }: Turn, upright: boolean, onSelect: Selecting['onSelect']) {
   const held = useRef<{ readonly id: number; x: number; y: number; pulling: boolean } | null>(null);
   const pulled = useRef(false);
   const pressed = useRef<string | null>(null);
+  useEffect(
+    () =>
+      onDrop(() => {
+        pulled.current = held.current !== null; // 続く click も、部品を選ぶ操作にしない
+        held.current = null;
+        pressed.current = null;
+      }),
+    [onDrop],
+  );
   const release = useCallback(({ pointerId }: PointerEvent) => {
     if (held.current?.id === pointerId) held.current = null;
   }, []);

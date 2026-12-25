@@ -121,7 +121,11 @@ export function isEarlier(movement: Movement, before: State, now: State): boolea
   const nominal = (beats * 3600) / movement.beatsPerHour;
   if (beats < 0 || now.wound < before.wound) return false;
   if (beats === 0 ? passed !== 0 || now.swing !== before.swing : !within(passed, nominal / 2, nominal * 2)) return false;
-  if (now.train !== undefined && now.train.beat < before.beat) return false;
+  if (now.train !== undefined) {
+    // 輪列の位置は、外したビートから始まる。同じビートなら、まだ動いていない
+    const { beat, progress, speed } = now.train;
+    if (beat < before.beat || (beats === 0 && (beat !== before.beat || progress !== 0 || speed !== 0))) return false;
+  }
   const tooth = now.faults?.tooth ?? null;
   const driver = tooth === null ? null : driverAt(movement, tooth.mesh);
   return tooth === null || driver === null || BigInt(tooth.at) >= teethPassed(movement, before, driver) + 2n;

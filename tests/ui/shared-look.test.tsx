@@ -17,7 +17,12 @@ const layer = (name: string): void => {
   if (!input || input.disabled) throw new Error(`層「${name}」を選べません`);
   fireEvent.click(input);
 };
-const pickPart = (key: string): void => void fireEvent.click(document.querySelector(`[data-part="${key}"]`)!);
+const partOf = (key: string): Element => document.querySelector(`[data-part="${key}"]`)!;
+const pickPart = (key: string): void => void fireEvent.click(partOf(key));
+/** 立体と分解の図。引いて回せる */
+const figure = (): Element => document.querySelector('svg.cursor-grab')!;
+const finger = (type: 'pointerDown' | 'pointerMove' | 'pointerUp', target: Element, clientX = 100, pointerId = 1): void =>
+  void fireEvent[type](target, { pointerId, isPrimary: true, button: 0, buttons: type === 'pointerUp' ? 0 : 1, clientX, clientY: 100 });
 const speed = (): HTMLSelectElement => [...document.querySelectorAll('select')].find(({ options }) => [...options].some(({ value }) => value === '0.02'))!;
 /** 画面の全体。付けた順で変わらないように、属性を並べ直す */
 const screen = (): string => {
@@ -266,6 +271,117 @@ describe('開いた後に `#` が変わったとき（SHR-01・SHR-03）', () =>
     frame();
     expect([speed().value, button('Pause').disabled]).toEqual(['0.02', false]);
     press('Pause');
+  });
+
+  describe('図を押している間に変わったら、前の画面で始めた操作は、そこで終わる', () => {
+    /** 立体で、二番車を選んだ、小秒針の時計 */
+    const small = async (): Promise<string> => {
+      show();
+      press(watch.stances.solid);
+      settle();
+      pickPart('body-2');
+      const hash = await shared();
+      expect(hash).toMatch(/^#v=4&m=small-second-1&.*stance=solid.*&pick=body-2/);
+      cleanup();
+      return hash;
+    };
+    const release = (target: Element): void => {
+      finger('pointerUp', target);
+      fireEvent.click(target);
+    };
+
+    it('押し始めた部品は、新しい時計では選ばない。離した所の部品も選ばない', async () => {
+      const hash = await small();
+      show();
+      choose('stopwatch-1');
+      press(watch.stances.spread);
+      settle();
+      finger('pointerDown', partOf('body-8')); // 小秒針の時計には無い
+      visit(hash);
+      const seen = screen();
+      release(figure());
+      expectSame(screen(), seen);
+      finger('pointerDown', partOf('body-2'));
+      visit(hash); // 同じ時計を、もう一度開く
+      release(partOf('body-2'));
+      expectSame(screen(), seen);
+      // 前の時計で、離し終えた部品も残らない（指やマウスを使わない押し方では、クリックだけが届く）
+      choose('stopwatch-1');
+      finger('pointerDown', partOf('body-8'));
+      release(partOf('body-8'));
+      visit(hash);
+      fireEvent.click(figure());
+      expectSame(screen(), seen);
+      // 次に押した部品は、選べる
+      finger('pointerDown', partOf('body-1'));
+      release(partOf('body-1'));
+      expect(await shared()).toContain('&pick=body-1');
+    });
+
+    it('引いている途中でも、新しい URL の向きのまま。次に引いたら回る', async () => {
+      const hash = await small();
+      show({ hash });
+      finger('pointerDown', figure());
+      finger('pointerMove', figure(), 130);
+      const pulled = await shared();
+      expect(pulled).not.toBe(hash);
+      visit(hash);
+      finger('pointerMove', figure(), 160);
+      expect(await shared()).toBe(hash);
+      release(figure());
+      expect(await shared()).toBe(hash);
+      finger('pointerDown', figure());
+      finger('pointerMove', figure(), 130);
+      expect(await shared()).toBe(pulled);
+    });
+
+    it.each([
+      ['正面', watch.stances.front, watch.stances.solid],
+      ['文字盤', watch.views.dial, watch.views.skeleton],
+      ['眺める', '眺める', '学ぶ'],
+    ])('引いている途中に、別の指で「%s」を押して図が消えても、次の指で引ける', async (_name, away, back) => {
+      const hash = await small();
+      show({ hash });
+      finger('pointerDown', figure());
+      finger('pointerMove', figure(), 130);
+      press(away);
+      press(back);
+      if (!button('Pause').disabled) press('Pause'); // 「眺める」では動いている
+      settle();
+      const before = await shared();
+      finger('pointerDown', figure(), 100, 2);
+      finger('pointerMove', figure(), 130, 2);
+      expect((await shared()).match(/orbit=[^&]*/)).not.toEqual(before.match(/orbit=[^&]*/));
+    });
+
+    it('別のモデルを選んだときも同じ', async () => {
+      show();
+      choose('stopwatch-1');
+      press(watch.stances.spread);
+      settle();
+      finger('pointerDown', partOf('body-8'));
+      choose('small-second-1');
+      release(figure());
+      expect(await shared()).not.toContain('pick=');
+      // 図を押していなければ、次のクリックは捨てない
+      choose('sweep-second-1');
+      pickPart('body-1');
+      expect(await shared()).toContain('&pick=body-1');
+    });
+  });
+
+  it.each(Object.entries(others))('%s: `#` の後ろが無くなったら（ブラウザーの「戻る」など）、初めの画面になる。知らせも残らない', async (_name, before) => {
+    show();
+    const first = screen();
+    const hash = await shared();
+    cleanup();
+    show();
+    before();
+    visit('');
+    expect([location.hash, button('Pause').disabled, document.querySelector('[role="alert"]')]).toEqual(['', true, null]);
+    expectSame(screen(), first);
+    settle();
+    expect(await shared()).toBe(hash);
   });
 
   it('開けない URL なら、わけを出して、初めのモデルを初めの見え方で見せる', () => {

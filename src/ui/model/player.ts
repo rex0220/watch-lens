@@ -352,9 +352,14 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
   const passUntilRestore = (): void => {
     if (operationAhead() && !restoreAhead()) keepingPlace(() => { while (operationAhead() && !restoreAhead()) session.step(); });
   };
-  /** 動かし始めるときは、時計の時間が戻る記録も越える */
-  const passOperations = (): void => {
-    for (passUntilRestore(); restoreAhead(); passUntilRestore()) passOne();
+  /**
+   * 動かし始めるときに、時間を進めない操作の記録を通り過ぎる。時計の時間が戻る記録は、押したときに次にあれば（わけが出ていれば）越える。
+   * その先にまたあれば、わけを出せるように、手前で止まる。動かし始めてよければ true
+   */
+  const passOperations = (): boolean => {
+    if (restoreAhead()) passOne();
+    passUntilRestore();
+    return !restoreAhead();
   };
   const stageAt = (at: number): number => (beat === null ? 0 : placeOf(beat, at).stage);
   const startOf = (stage: number): number => beat?.segments[stage]?.from ?? 0;
@@ -574,8 +579,7 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
     run: guarded(() => {
       begin();
       // 時間を進めない記録は、ここで通り過ぎる。初めの描画まで待つと、そのすぐ後の音の予約が間に合わず、ボタンの名前も古いままになる
-      passOperations();
-      if (stopped === null || nextCause() !== null) play();
+      if (passOperations() && (stopped === null || nextCause() !== null)) play();
     }),
     pause() {
       const running = motion.kind === 'run' || motion.kind === 'live' || motion.kind === 'skip';
@@ -647,7 +651,7 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
     }),
     nextStage: guarded(() => {
       begin();
-      passOperations();
+      if (!passOperations()) return;
       if (beat === null) {
         crossStop();
         return;
@@ -775,7 +779,7 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
       begin();
       const beats = Math.round((amount * movement.beatsPerHour) / 3600);
       if (beats === 0) return;
-      passOperations(); // Run と同じ
+      if (!passOperations()) return; // Run と同じ
       skippedFrom = session.current.state;
       motion = { kind: 'skip', left: beats, total: beats };
     }),

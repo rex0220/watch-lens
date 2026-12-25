@@ -78,7 +78,7 @@ export const helpEn: HelpTexts = {
       part: [{ fit: '[Part]', all: '[Part details]' }, 'Click a part in the drawing, or its name, to see its teeth, diameter, speed, torque and more.'],
       force: [{ fit: '[Path of force]', all: '[Path of force and motion of the parts]' }, 'A table of the parts in the order the force passes through them, from the barrel to the balance.'],
       energy: [{ fit: '[Energy]', all: '[Energy of the balance (this beat)]' }, 'The energy the balance receives and spends during one beat.'],
-      faults: ['[Faults]', 'This is where you put faults in. The sliders go from 0 to 10, and 0 means no fault. The amplitude and rate before the faults and now are shown below. Press the button for a removed part or a broken tooth again to take the watch back to before that. It does not refit the part in place. [Back to before the faults] goes back to before any fault. If you open a URL that does not say what the watch was like before its faults (one made with v1.5.0 or earlier), [Open a watch without faults] appears instead. It gives you a new, fully wound watch, and the history is lost.'],
+      faults: ['[Faults]', 'This is where you put faults in. The sliders go from 0 to 10, and 0 means no fault. The amplitude and rate before the faults and now are shown below. Press the button for a removed part or a broken tooth again to take the watch back to before that. It does not refit the part in place. [Back to before the faults] goes back to before any fault. If you open a URL that does not say what the watch was like before its faults (such as one made with v1.5.0 or earlier), [Open a watch without faults] appears instead. It gives you a new, fully wound watch, and the history is lost.'],
       timegrapher: ['[Timegrapher]', 'Works out the rate, the amplitude and the beat error from the times of the ticking sounds and values fixed for each model, without looking inside the watch. With [One screen], choose [Sound] to see it. If the line of dots rises to the right, the watch is gaining; if it falls, it is losing.'],
       jumps: ['[Hand jumps]', 'How many times the hands jumped at a missing tooth, and by how much time. With some wheels, no hand jumps.'],
       sound: ['[♪ Sound]', 'Turns the ticking on and off.'],
@@ -157,7 +157,7 @@ export const helpEn: HelpTexts = {
     },
     {
       heading: 'Showing someone else',
-      rows: [['[Copy URL]', 'Makes a link that opens the current state and view: the same position within the beat, the same faults, the watch before those faults, and the same angle and chosen part in the drawing. The language, [One screen] or [All panels], the speed and the sound stay as the other person has them. The history is not included.']],
+      rows: [['[Copy URL]', 'Makes a link that opens the current state and view: the same position within the beat, the same faults, the watch before those faults, and the same angle and chosen part in the drawing. The language, [One screen] or [All panels], the speed and the sound stay as the other person has them. In a different window size or layout, another drawing may be shown large, and other values may be in view. The history is not included. While [Open a watch without faults] is showing, the watch before the faults is not known, so the link cannot include it.']],
     },
     {
       heading: 'What is lost and what is kept',

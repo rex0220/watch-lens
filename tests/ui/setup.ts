@@ -44,6 +44,11 @@ export function deliverClose(): void {
   });
 }
 
+// happy-dom は、`history.replaceState` でも hashchange を出す（本物のブラウザーは出さない）ので、届く前に止める。`visit` が出すものには、oldURL が無い
+addEventListener('hashchange', (event) => {
+  if (event.oldURL !== '') event.stopImmediatePropagation();
+});
+
 /** コピーした URL */
 export const copied: string[] = [];
 

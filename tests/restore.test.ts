@@ -413,23 +413,41 @@ describe('「戻す」の記録の手前で止まる（LAB-09）', () => {
     expect([player.record.position >= out + 1, player.stage === stage && player.seconds === 0]).toEqual([true, false]);
   });
 
-  it('続けて押した操作の間にあっても、1 つずつ正しく越える', () => {
+  it.each([
+    ['Run', (player: Player) => player.run()],
+    ['まとめて進める', (player: Player) => player.skip(60)],
+    ['次の段階', (player: Player) => player.nextStage()],
+  ] as const)('%s: 時間を進めない操作のすぐ先にあっても、手前で止まる。押すたびに、1 つずつ越える', (name, push) => {
     const player = ran(make(), 1);
-    player.moveTo(0.4);
-    const before = watch(player);
+    const from = player.record.position;
+    const { beat } = player.record.state;
+    player.moveTo(0.2);
+    // 記録は、外す・戻すの 2 回と、続けて戻す（歯・アンクル）と、つまみ
+    for (const act of [
+      () => player.setFault(LOSE.tooth),
+      () => player.moveTo(0.8),
+      () => player.restore('tooth'),
+      () => player.setFault(LOSE.fork),
+      () => player.setFault(LOSE.tooth),
+      () => player.restore('fork'),
+      () => player.restore('tooth'),
+      () => player.setFault(knob('magnet', 2)),
+    ]) act();
+    expect(player.record.position).toBe(from + 7);
+    player.seek(from);
+    player.moveTo(0.1);
+    const seen: unknown[] = [];
     for (let i = 0; i < 3; i += 1) {
-      player.setFault(LOSE.fork);
-      player.restore('fork');
+      const { seconds } = player;
+      push(player);
+      seen.push([player.motion, player.record.position - from, player.record.state.beat, player.takesBack, i > 0 || player.seconds === seconds]);
     }
-    player.setFault(knob('magnet', 2));
-    const { position } = player.record;
-    player.seek(position - 7);
-    player.run();
-    expect([player.record.position, player.record.state.beat, player.takesBack]).toEqual([position, before[0].beat, false]);
-    player.pause();
-    player.seek(position - 7);
-    skipped(player, 60);
-    expect(player.record.state.beat).toBe(before[0].beat + 480);
+    expect([name, seen]).toEqual([name, [1, 4, 5].map((at) => ['idle', at, beat, true, true])]);
+    // 最後の 1 つを越えたら、動き出す
+    push(player);
+    while (player.motion === 'skip') player.advance(0, always);
+    expect([player.takesBack, player.latest]).toEqual([false, name === 'まとめて進める' ? from + 7 + 480 : from + 7]);
+    expect([player.motion, player.record.state.beat - beat, player.record.state.faults?.magnet]).toEqual([name === 'Run' ? 'run' : 'idle', name === 'まとめて進める' ? 480 : 0, 2]);
   });
 
   it('まとめて進めた量と、針の飛んだ回数は、止まったところまでのぶん', () => {

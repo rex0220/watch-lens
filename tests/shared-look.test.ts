@@ -280,6 +280,30 @@ describe('故障を入れる前の時計（LAB-10・SHR-02）', () => {
     for (const text of [PLAIN, upgraded(PLAIN), upgraded(STOPWATCH), swap(BROKEN.replace(/&before=[^&]*/, ''), 'v', '3')]) expect(problem(`${text}&before=${before}`)).toBe('unreadable');
   });
 
+  it.each([
+    ['アンクルだけ', ['fork']],
+    ['コハゼだけ', ['click']],
+    ['アンクルの後にコハゼ', ['fork', 'click']],
+    ['コハゼの後にアンクル', ['click', 'fork']],
+  ] as const)('%s を外した時計の輪列は、故障の前より後。同じビートなら、まだ動いていない', (_name, parts) => {
+    for (const seconds of [2, 2.05]) { // 折り返しの近くと、ビートの途中
+      const player = ran(make(), seconds);
+      const { beat } = player.record.state;
+      expect(beat).toBeGreaterThan(10);
+      for (const part of parts) player.setFault(LOSE[part]);
+      const train = (text: string, ...values: readonly number[]): string => problem(swap(text, 'train', values.join()));
+      const text = write(player, first(true));
+      expect(text).toContain(`&train=${beat},0,0&`);
+      expect([problem(text), train(text, beat - 1, 0, 0)]).toEqual(['ok', 'impossible']);
+      expect([train(text, beat + 1, 0, 0), train(text, beat, 0.5, 0), train(text, beat, 0, 0.01)]).toEqual(['impossible', 'impossible', 'impossible']);
+      // 動かした後は、進んだ量までは調べない
+      ran(player, 1);
+      const later = write(player, first(true));
+      expect(player.record.state.beat).toBeGreaterThan(beat);
+      expect([problem(later), train(later, beat - 1, 0, 0), train(later, beat, 0, 0)]).toEqual(['ok', 'impossible', 'ok']);
+    }
+  });
+
   it('同じビートの中で入れた故障なら、経過時間と振り角も同じ。巻いた量は、いま以下', () => {
     const player = ran(make(), 2.05);
     const { swing, elapsed } = player.record.state;

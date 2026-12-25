@@ -6,7 +6,7 @@ import { type SampleId, sampleMovement } from '../src/samples';
 import { encodeShare } from '../src/share';
 import { TEXTS, tellHappening, tellScene } from '../src/text';
 import { App } from '../src/ui/App';
-import type { Turn } from '../src/ui/hooks/use-orbit';
+import { createTurn, type Turn } from '../src/ui/hooks/use-orbit';
 import { missingTooth, toothPhases } from '../src/ui/model/geometry';
 import { brokenGear, comparison, effectOf, faultNames, gearToBreak, jumpsSoFar, whirlOf } from '../src/ui/model/lab';
 import { ENJOY_LAYERS, INITIAL_LAYERS, type Layers, modeAfter, switchMode } from '../src/ui/model/look';
@@ -18,7 +18,7 @@ import { createPlayer, type Player } from '../src/ui/model/player';
 import { soundsIn } from '../src/ui/model/sounds';
 import { stackOf } from '../src/ui/model/stack';
 import { storyOf } from '../src/ui/model/story';
-import { createTurntable, type Shown } from '../src/ui/model/turntable';
+import { FRONT, type Shown } from '../src/ui/model/turntable';
 import { handBlurred, spinningAt, teethBlurred } from '../src/ui/model/whirl';
 import { ControlPanel } from '../src/ui/panels/ControlPanel';
 import { EnjoyScreen } from '../src/ui/panels/EnjoyScreen';
@@ -138,7 +138,7 @@ describe('故障の名前と、効き目（LAB-02・LAB-11）', () => {
     const enjoy = (player: Player): string => {
       vi.stubGlobal('document', { fullscreenElement: null });
       try {
-        return html(EnjoyScreen, { ...handle(player), view: 'skeleton', onView: nothing, turn: { table: createTurntable(), act: nothing, subscribe: () => nothing }, onLab: nothing });
+        return html(EnjoyScreen, { ...handle(player), view: 'skeleton', onView: nothing, turn: createTurn(FRONT), onLab: nothing });
       } finally {
         vi.unstubAllGlobals();
       }
@@ -587,7 +587,7 @@ describe('図の、欠けた歯と外した部品（LAB-05・LAB-06）', () => {
   });
 
   it('欠けた歯は、輪で囲む。「眺める」では、ほかの文字や矢印と同じく出さない', () => {
-    const turn: Turn = { table: createTurntable(), act: nothing, subscribe: () => nothing };
+    const turn = createTurn(FRONT);
     const rings = (faults: Faults | undefined, layers: Layers): number[] =>
       (['skeleton', 'train'] as const).flatMap((view) => {
         const shared = { movement: small, view, layers, faults, powered: true, text: ja, className: '', selected: 'balance' as PartKey, onSelect: nothing };

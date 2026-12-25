@@ -61,6 +61,7 @@ export function App() {
   const choose = (id: SampleId): void => {
     if (player.behind) return; // 追い付いている間は、Pause だけを受け付ける（5.4）
     clearAddress();
+    turn.drop();
     const next = sampleMovement(id);
     const after = modeAfter(mode, next);
     setMode(after);
@@ -84,6 +85,7 @@ export function App() {
       setFigure(look.figure);
       setValues(look.values);
       setLabValues(look.labValues);
+      turn.drop();
       turn.act((table) => table.face(look.facing));
       open(sampleMovement(id), { opening, timed: false });
     },
