@@ -1,6 +1,6 @@
 # Watch Lens 設計書
 
-版 0.36（v1.4.0 まで公開した。v1.5.0 の設計は 5.18）　2026-12-25
+版 0.37（v1.4.0 まで公開した。v1.5.0 の設計は 5.18）　2026-12-25
 
 要件の正本は [requirements.md](requirements.md)。本書は作り方を決める。動きを変えるときは、先に本書を直す。
 
@@ -1274,7 +1274,7 @@ v=3&m=small-second-1&beat=…&wound=…&hands=…&swing=…&elapsed=…&faults=0
 
 ### 5.18 v1.5.0: 使い方の案内と、画面の言葉（HLP-01〜08・UI-04）
 
-2026-12-25 にオーナーが合意した（この節の終わりの P22〜P29）。Z80 Lens の「使い方の案内」（HL-1〜HL-10）にならい、違うところだけを決める。文は付録 D、リポジトリの写しでの試作と、文の確かめは付録 C.18。
+2026-12-25 にオーナーが合意し（この節の終わりの P22〜P29）、Codex の設計のレビュー（付録 B.25）を反映した。Z80 Lens の「使い方の案内」（HL-1〜HL-10）にならい、違うところだけを決める。文は付録 D、リポジトリの写しでの試作と、文の確かめは付録 C.18。
 
 **範囲**
 
@@ -1288,36 +1288,42 @@ v=3&m=small-second-1&beat=…&wound=…&hands=…&swing=…&elapsed=…&faults=0
 
 - `?` は、題名の帯の、言語の切り替えの右に置く。30 ピクセル角で、読み上げと重ねたときの名前は「使い方」（英語は Help）。「学ぶ」「試す」「眺める」のどれでも同じ所にある。
 - ダイアログは、ブラウザーの `<dialog>` を `showModal()` で開く（AD-31）。後ろの操作を止めることと、`Esc` で閉じることは、ブラウザーに任せる。
-- 大きさは、幅 `min(56rem, 窓 − 2rem)`、高さ `min(44rem, 窓 − 2rem)`。タブを替えても変えない。送るのは中身だけで、題とタブと下の「閉じる」はいつも見える。
-- 閉じる道は、`Esc`、×、「閉じる」、外側のクリックの 4 つ。どれも 1 つの関数を通す。外側のクリックは、押した所も離した所も外のときだけとする（中の文字を選ぼうとして、外で離しても閉じない）。閉じたら、フォーカスを `?` に戻す。
+- 大きさは、幅 `min(56rem, 窓 − 2rem)`、高さ `min(44rem, 窓 − 2rem)`。タブを替えても変えない。ふだん送るのは中身だけで、題とタブと下の「閉じる」はいつも見える。中身の欄は 8rem より低くせず、窓が低くて足りないときは、箱ごと送る。横は 320 ピクセル、縦は 360 ピクセルまで確かめる（試作では、320 × 568 と 740 × 360 でも、箱ごと送らずに収まった）。
+- 開いたら、選んでいるタブにフォーカスを置く。StrictMode で 2 回呼ばれても、開くのは 1 回にする（`open` を見る）。
+- 閉じる道は、`Esc`、×、「閉じる」、外側のクリックの 4 つ。どれも 1 つの関数を通し、`App` に知らせるのは 1 回だけにする（`cancel` と `close` の両方が来るため）。外側のクリックは、押した所も離した所も外のときだけとする（中の文字を選ぼうとして、外で離しても閉じない）。閉じたら、フォーカスを `?` に戻す。
 - タブは ← → `Home` `End` でも替えられる。中身の欄はフォーカスを受け、キーボードで送れる。
-- 開いているか、どのタブか、閉じたときに読んでいた位置は、`App` が持つ。ページを開いている間だけ覚え、`localStorage` には書かない。表示・モデル・言語・タブのどれかが閉じたときと違えば、中身も違うので、頭から見せる。
-- 開いている間に共有 URL を開いたとき（アドレスの `#` の後ろを書き換えたとき）は、案内は開いたまま、新しい表示の文に替える。
+- 開いているか、どのタブか、閉じたときに読んでいた位置は、`App` が持つ。ページを開いている間だけ覚え、`localStorage` には書かない。`Header` が作り直されても残る。
+- 位置は、モデルの ID・表示・配置・言語・タブの 5 つがそろって同じときだけ戻す。1 つでも違えば、頭から見せる。「はじめに」の文を選ぶ値（学ぶ・試す・眺める・ストップウォッチ）では、ストップウォッチの「学ぶ」と「眺める」や、モデルどうしを見分けられないので、使わない。
+- 開いている間に共有 URL を開いたとき（アドレスの `#` の後ろを書き換えたとき）は、案内は開いたまま、新しい表示の文に替える。この 5 つが変わるので、中身の欄を作り直して頭に戻し、覚えている位置も 0 にする。
 - 下の「くわしい説明」は、画面の言語の README を新しいタブで開く。
 
-**時計は止めない**（HLP-04）: 案内は、再生の状態（`player`）に触れない。数値の表は毎秒 10 回まで描き直すので、案内は `memo` で包み、表示・言語・タブが変わったときだけ描き直す。描き直すと、選んでいる文字が外れるおそれもある。
+**時計は止めない**（HLP-04）: 案内は、再生の状態（`player`）に触れない。数値の表は毎秒 10 回まで描き直すので、案内は `memo` で包み、上の 5 つが変わったときだけ描き直す。渡すのは、文字・真偽値・描くたびに変わらない関数だけにする（描くたびに作る関数・配列・オブジェクトを渡すと、`memo` が効かない）。描き直すと、選んでいる文字が外れるおそれもある。
 
 **表示と、出す文**
 
-ストップウォッチかどうかは、機構の `control` の有無で決める（5.16）。「はじめに」は、ストップウォッチなら、表示によらずその手順を出す。「画面の見かた」の行（付録 D.3）は、次のとおり。
+ストップウォッチかどうかは、機構の `control` の有無で決める（5.16）。「はじめに」は、ストップウォッチなら、表示によらずその手順を出す。「画面の見かた」の行（付録 D.3）は、配置でも変わる。次のとおり。
 
-| 表示 | 「はじめに」 | 「画面の見かた」の行 |
+| 表示 | 「はじめに」 | 「画面の見かた」の行（*は「1 画面」だけ、†は「全部並べる」だけ） |
 |---|---|---|
-| 学ぶ | `learn` | `stage` `figures` `views` `stances` `layers` `clock` `meters` `part` `force` `energy` `layout` |
-| 試す | `lab` | `faults` `timegrapher` `jumps` `stage` `figures` `views` `stances` `layers` `clock` `meters` `energy` `part` `layout` |
+| 学ぶ | `learn` | `stage` `figures`* `views` `stances` `layers` `clock` `meters` `part` `force` `energy` `layout` |
+| 試す | `lab` | `faults` `timegrapher` `jumps` `stage` `figures`* `views` `stances` `layers` `clock` `meters` `energy` `part` `force`† `layout` |
 | 眺める | `enjoy` | `enjoyViews` `stances` `sound` `fullscreen` `notice` |
-| 学ぶ（ストップウォッチ） | `stopwatch` | `button` `stage` `figures` `views` `stances` `layers` `timing` `meters` `part` `force` `energy` `layout` |
+| 学ぶ（ストップウォッチ） | `stopwatch` | `button` `stage` `figures`* `views` `stances` `layers` `timing` `meters` `part` `force` `energy` `layout` |
 | 眺める（ストップウォッチ） | `stopwatch` | `button` `enjoyViews` `stances` `sound` `fullscreen` |
 
 残りの 4 つのタブは、どの表示でも同じ文を出す。「部品の役割」にも、開いているモデルに無い部品を含めて、すべて載せる。どのモデルの部品かは、文に書く。
+
+`layers` `part` `force` `energy` は、同じものの見出しが配置で違う（英語の「部品の値」は、「1 画面」で Part、「全部並べる」で Part details）。行の名前を配置ごとに持ち、出ているほうを書く。
 
 **文の持ち方**
 
 - 文は、画面の辞書（`ja.ts`・`en.ts`）と分けて、`src/text/help-ja.ts`・`help-en.ts` に置く。英語は、日本語と同じ形の型を持つ（鍵が欠けると型検査で落ちる）。手順の数は型では比べられないので、テストで比べる。
 - 名前と説明の行には、3 つ目に「見どころ」を付けられる（モデルの特長で使う）。説明の下に、色を落とした 1 段で出す。
-- 文の中の印は 3 つ。画面にある名前 `[名前]`、打つ文字 `` `文字` ``、キー `{Esc}`。印は決まった関数で部品に分けて描き、HTML としては読まない。見出しと題では、印を使わない。
+- 「はじめに」は、前文の次に「始める前に」を 1 段置く。手順は、モデルを選んだすぐ後の状態から始める前提で書くので、そこへそろえる操作を書く。「眺める」には要らない（入ると、いつも動き出す）。
+- 文の中の印は 3 つ。画面にある名前 `[名前]`、打つ文字 `` `文字` ``、キー `{Esc}`。テストで数えるのは印の数ではなく、指している画面の項目（辞書の鍵）で、日本語と英語の対になる文が、同じ項目を漏れなく指すことを見る。繰り返しと、配置で名前が分かれるものがあるので、数は同じにならない。
+- 印は決まった関数で部品に分けて描き、HTML としては読まない。見出しと題では、印を使わない。
 - `[名前]` の中は、画面の辞書の文字と一字ずつ同じにする（頭の「▶ 」「⏸ 」だけは省く）。テストで比べるので、画面の名前を変えて案内を直し忘れると、テストが落ちる（AD-32）。
-- ビルドでは、案内の文だけを別のファイル（`assets/help-*.js`）に分ける。試作では、分けないと JavaScript が 510 kB になり、Vite の警告（500 kB）が出た。分けると 474 kB と 37 kB（gzip 154 kB と 13 kB）。どちらも初めに読むので、`?` を押してから待つことは無い。
+- ビルドでは、案内の文だけを別のファイル（`assets/help-*.js`）に分ける。試作では、分けないと JavaScript が 514 kB になり、Vite の警告（500 kB）が出た。分けると 474 kB と 40 kB（gzip 154 kB と 14 kB）。どちらも初めに読むので、`?` を押してから待つことは無い。
 
 **「見本」から「モデル」へ**（HLP-08、AD-33）
 
@@ -1342,9 +1348,9 @@ v=3&m=small-second-1&beat=…&wound=…&hands=…&swing=…&elapsed=…&faults=0
 | `part.notes.heart` | このモデルでは求めていません / The model does not calculate the friction | この計算では求めていません / The friction is not calculated |
 | `parts.speedNote` | このモデルでは求めていません / This model does not calculate the torque… | この計算では求めていません / The torque on the pallet fork is not calculated |
 
-README（日本語・英語）は、「見本」と書いた 5 行ずつを直し、`?` のことを 1 行足す。
+README（日本語・英語）は、「見本」と書いた 5 行ずつ（写真の説明を含む）を直し、`?` のことを 1 行足す。タイムグラファーの「音の時刻だけから」も、「音の時刻と、モデルごとに決まった値から」に直す（LAB-07）。
 
-**「JA」「EN」**（UI-04）: 並びは JA が先（いまと同じ）。重ねると「日本語」「English」と出る。読み上げの名前も「日本語」「English」とし、それぞれの言語の読み方になるように `lang` を付ける。選んだ側の色と下線は、ほかの切り替えと同じ（Z80 Lens の灰色にはしない）。
+**「JA」「EN」**（UI-04）: 並びは JA が先（いまと同じ）。重ねると「日本語」「English」と出る（`title`）。読み上げの名前は、見える文字の「JA」「EN」のままにする。別の名前を付けると、見える文字を声で言って押す人が押せない（WCAG 2.5.3）。`title` は、名前の後の説明として読まれる。ボタンには `lang` を付け、それぞれの言語で読ませる。「試す」を選べないわけ（`barred`）も `title` に出しているので、両方あるときは、わけを優先する。選んだ側の色と下線は、ほかの切り替えと同じ（Z80 Lens の灰色にはしない）。
 
 **狭い窓**: `?` を足しても、「JA」「EN」が短いので、題名の帯は今より 24 ピクセル短くなる（幅 1000 ピクセルのとき、日本語 818 → 794、英語 834 → 810）。1 段に収まる幅は変わらない。5.14 の、文字を隠す幅も変えない。
 
@@ -1359,22 +1365,24 @@ README（日本語・英語）は、「見本」と書いた 5 行ずつを直�
 | `src/ui/panels/Button.tsx` | 切り替えのボタンに、重ねたときの名前を付けられるようにする |
 | `src/text/ja.ts`・`en.ts`・`index.ts` | 上の 2 つの表、言語のボタンの文字 |
 | `vite.config.ts` | 案内の文を分ける |
-| `vitest.config.ts`、`tests/tsconfig.json`、`package.json` | 画面を動かすテスト（`tests/ui/**/*.test.tsx`、happy-dom）を足す。いまのテストは、これまでどおり DOM の無い Node.js で動かす |
+| `vitest.config.ts`、`tests/tsconfig.json`、`package.json` | 画面を動かすテスト（`tests/ui/**/*.test.tsx`、happy-dom）を足し、型検査に `.tsx` を入れる。いまのテストは、これまでどおり DOM の無い Node.js で動かす。どちらも `npm test` の 1 回で動く |
+| `tests/ui/setup.ts`（新） | happy-dom に無いもの（全画面、描画の時刻など）を用意し、テストごとに片付ける。全画面は、使えるときと使えないときを選べるようにする |
+| `tests/boundaries.test.ts`・`tests/lab-view.test.ts` | `src/text/` のファイルの一覧と、`Header` に渡すものを合わせる |
 | `README.md`・`README.ja.md`、`docs/images/` | 文と、写真の撮り直し（題名の帯が写るため） |
 
 **確かめること**
 
 | 要件 | 確かめること |
 |---|---|
-| HLP-01 | 5 つの表示と 2 つの配置のどれでも `?` があり、押すと開く。初めは閉じている |
-| HLP-02・03 | タブは 6 つ。5 つの表示で、上の表のとおりの手順と行が出る。行の名前が、その表示の画面に本当にある。5 つのモデルの特長がそろっている。どのモデルで選べる部品も、すべて「部品の役割」にある（部品を足して、書き忘れると落ちる） |
-| HLP-04 | 開く・タブを替える・閉じる、の前後で、記録の位置と状態が同じ。`Run` の間も時計が進み、その間、案内は描き直されない |
-| HLP-05 | 4 つの道で閉じ、フォーカスが `?` に戻る。中で押して外で離しても閉じない。キーでタブが替わる。閉じて開くと同じタブと位置、表示か言語を替えると頭から |
-| HLP-06 | 日本語と英語で、鍵・手順の数・印の数が同じ。`[名前]` がすべて画面の辞書にあり、対になる文は同じ鍵を指す。英語の文に日本語が残っていない |
-| HLP-07 | 公開用のビルドで、4 つの「はじめに」を、書いたとおりに押し、書いたとおりになる（Chrome） |
-| HLP-08 | 画面の文（日本語）に「見本」が無い。「モデル」「model」は、選ぶ時計を指すところだけ（鍵の一覧で比べる） |
-| UI-04 | ボタンの文字と、重ねたとき・読み上げの名前。切り替えても時計の状態が変わらない |
-| そのほか | 本物の Chrome で、後ろを操作できない、中央に出る、360〜1440 ピクセルで横にはみ出さない。「眺める」の全画面で案内を開き、`Esc` を押したときの動き（全画面と案内のどちらが先に閉じるか）を見て、記録する。前の版の公開で使った検査も、名前を替えて、すべて通す |
+| HLP-01 | 5 つの表示と 2 つの配置（合わせて 8 通り）のどれでも `?` があり、押すと開く。初めは閉じている |
+| HLP-02・03 | タブは 6 つ。8 通りで、上の表のとおりの手順と行が出る。行の名前が、その表示と配置の画面に本当にある（2 つの配置をまとめて見ない）。5 つのモデルの特長がそろっている。どのモデルで選べる部品も、すべて「部品の役割」にある（部品を足して、書き忘れると落ちる） |
+| HLP-04 | 同じ初めの状態と、同じ時刻の列で、案内を操作した場合としない場合を比べる。止まって過去の位置にいるとき（最古・いま・最新の位置と、前後に動いた結果）、`Run`、まとめて進める途中、計っているストップウォッチ（計った時間と、テンプの動いた時間）の 4 つで、結果が同じ。動いている間、案内は描き直されない |
+| HLP-05 | 4 つの道で閉じ、フォーカスが `?` に戻る。中で押して外で離しても閉じない。キーでタブが替わる。閉じて開くと同じタブと位置。モデル（時計どうしも）・表示（ストップウォッチの「学ぶ」と「眺める」も）・配置・言語を替えると頭から。開いたまま共有 URL で替わっても頭から。閉じた知らせは 1 回だけ |
+| HLP-06 | 日本語と英語で、鍵と手順の数が同じ。`[名前]` がすべて画面の辞書にあり、対になる文は、同じ項目を漏れなく指す（配置で名前が分かれるものは、対応の表を持つ）。英語の文に日本語が残っていない |
+| HLP-07 | 公開用のビルドで、4 つの「はじめに」を、日本語と英語の両方で、書いたとおりに押し、書いたとおりになる（Chrome）。「始める前に」の、故障のある URL・動いている・過去の位置からも始められる。4 つの時計のどれでも、「学ぶ」の手順が成り立つ |
+| HLP-08 | 画面の文と README（写真の説明を含む）に、「見本」「sample」が無い（ファイルのパスは除く）。「モデル」「model」は、選ぶ時計を指すところだけ（鍵の一覧で比べる） |
+| UI-04 | ボタンの文字、読み上げの名前（見える文字と同じ）、`title`、`lang`。ストップウォッチの「試す」の、選べないわけが消えていない。切り替えても時計の状態が変わらない |
+| そのほか | 本物の Chrome で、後ろを操作できない、中央に出る、320 × 568・740 × 360・390 × 780〜1440 × 900 で横にはみ出さず、どの操作にも届く。下の README へのリンクが、その言語のファイルを開く。「眺める」の全画面で案内を開き、`Esc` を押したときの動き（全画面と案内のどちらが先に閉じるか）を見て、記録する。前の版の公開で使った検査も、名前を替えて、すべて通す |
 
 `tests/ui/` には、案内のほかに、付録 B.24 の B-03 で見送った「ボタンを実際に押すテスト」も足す。3 つの表示の切り替えと、故障のつまみ・「故障の前へ戻る」を、画面から動かす。
 
@@ -1919,6 +1927,35 @@ A（計算としくみ）と B（いまのコードと操作）の 2 つに分�
 
 - 直したところを 1 つずつわざと元に戻し（25 通り）、どれもテストが落ちることを確かめた。初めは描画の間隔の 2 通りを見逃したので、1 ビートずつ進める・戻す途中で描画が遅れたときと、実時間で遅れたぶんを追い付くときのテストを足した。
 
+### B.25 v1.5.0 の設計のレビュー（2026-12-25、Codex CLI 0.177.4）
+
+5.18 と付録 D（コミット `fc1102a`）を、A（案内の文）と B（作り方）に分けて見てもらった。A は Critical 2・Major 8・Minor 3、B は Major 7・Minor 3。23 件とも、画面で動かすか、コードと突き合わせて確かめ、採用した（B-03 と B-06 は、直し方を変えた）。P22〜P29 を変える指摘は無かった。
+
+| ID | 指摘 | 対応 |
+|---|---|---|
+| A-C1 | 「画面の見かた」が、配置（1 画面・全部並べる）の違いを扱っていない。無いボタンを案内し、「試す」の「力の通り道」が抜ける（Critical） | 行と、行の名前を、配置でも変える（5.18 の表）。調べ直すと、「図に出すもの」も「全部並べる」には無かったので、合わせて直した |
+| A-C2 | 故障のある URL から開くと「故障の前へ戻る」が無く、「試す」の手順を進められない（Critical） | 「故障の無い時計を開く」を、「始める前に」と「故障」の行に書いた |
+| A-M1 | 手順が、どの状態から始めるものかを書いていない（Major） | 「学ぶ」「試す」「ストップウォッチ」に「始める前に」を足した |
+| A-M2 | 欠く歯車によっては、針が飛ばない。初めの選択は、図で選んだ歯車で替わる（Major） | 手順で四番車を選ばせ、行に例外を書いた |
+| A-M3 | 「1 画面」で、タイムグラファーが隠れていることがある（Major） | 「音」を選ぶと書いた |
+| A-M4 | 8 日巻きは、1 日進めた後に 1 回しか巻けない（Major） | どのモデルでも 1 回だけ巻く手順にした。4 つの時計で、振り角が戻ることを確かめた（付録 C.18） |
+| A-M5 | 過去の位置から「眺める」に入ると、後の記録が消えることが分からない（Major） | 「戻った後」と「実時間」の行に書いた |
+| A-M6 | 「実時間との差」が出るのは、実時間で動いている間だけ（Major） | 文を直した |
+| A-M7 | タイムグラファーの振り角は、音の時刻だけでは求まらない（Major） | 「モデルごとに決まった値」も使うと書いた。README の同じ書き方も直す |
+| A-M8 | ロービートの比べる相手が書かれておらず、ストップウォッチに当てはまらない（Major） | スモールセコンドと比べる書き方にした |
+| A-m1・B-07 | 全画面のボタンは、使えないブラウザーでは出ない（Minor・Major） | 案内に、その条件を書いた。HLP-03 に、条件があって出るものの扱いを足した |
+| A-m2 | 音を入れてあると、手順どおりに押すと止まる（Minor） | 文を直した |
+| A-m3 | ガンギ車が、1 ビートに 1 歯ぶん回ると読める（Minor） | 歯の間隔の半分だけ進むと書いた |
+| B-01 | 読んでいた位置を、別のモデルや表示に使ってしまう。開いたまま表示が替わると、位置が残る（Major） | 位置を見分ける値と、開いたまま替わったときの動きを決めた |
+| B-02 | 日本語と英語で印の数は同じにならない（205 と 206）（Major） | 数でなく、指している画面の項目を比べる |
+| B-03 | 「JA」の読み上げの名前を「日本語」だけにすると、見える文字と合わない（Major） | 読み上げの名前は、見える文字の「JA」「EN」のままにし、「日本語」「English」は `title` の説明で伝える（Z80 Lens と同じ）。提案は「JA 日本語」 |
+| B-04 | 辞書のファイルの一覧を決めているテストなどが、変えるものに無い（Major） | ファイルの表に足した |
+| B-05 | happy-dom には全画面の API が無く、「眺める」のテストが例外になる。`.tsx` が型検査に入らない（Major） | テストの準備のファイルと、`tests/tsconfig.json` の変更を足した |
+| B-06 | HLP-04 の確かめ方では、履歴の破壊や、時間のずれを見逃す（Major） | 案内を開いた場合と開かない場合を、同じ時刻の列で動かして比べる。HLP-04 の文も直した。比べる場面は、提案の 6 つから 4 つにした（追い付きと音は、案内が触れる値が無く、いまのテストがある） |
+| B-08 | `memo` に渡す値と、開け閉めの細かい条件が書かれていない（Minor） | 5.18 に書いた |
+| B-09 | 窓の大きさの下限が無く、「いつも見える」の合否を決められない（Minor） | 確かめる大きさと、それより低い窓での動きを決めた |
+| B-10 | 英語の画面・README・画像の説明と、手順を確かめる言語が、テストの表に無い（Minor） | 表に足した |
+
 ## 付録 C. Phase 1 の試作の記録
 
 ### C.1 1 ビートの計算
@@ -2205,17 +2242,17 @@ A（計算としくみ）と B（いまのコードと操作）の 2 つに分�
 
 2026-12-25、文の案を書いた後に、開発用のサーバーの v1.4.0 と、リポジトリの外の写し（案内を付けたもの）を、画面なしの Chrome で動かした。
 
-- **名前**: 案内の中の `[名前]` 411 か所（日本語と英語の合計）は、すべて画面の辞書の文字と同じで、日本語と英語の対になる文は同じ鍵を指す。「画面の見かた」の行の名前も、5 つの表示のどれでも、その画面に本当に出ていた（日本語と英語）。「部品の役割」の部品も、振り石のほかは、そのモデルの画面に名前が出ていた。振り石は名前が出ないので、図での見分け方を書いた。
+- **名前**: 案内の中の `[名前]` 459 か所（日本語と英語の合計）は、すべて画面の辞書の文字と同じで、日本語と英語の対になる文は同じ鍵を指す。「画面の見かた」の行の名前も、表示と配置の 8 通りのどれでも、その画面に本当に出ていた（日本語と英語、165 か所ずつ）。初めは 2 つの配置をまとめて見ていたので、片方にしか無い名前を見逃し、レビュー（付録 B.25 の A-C1）で見つかった。「部品の役割」の部品も、振り石のほかは、そのモデルの画面に名前が出ていた。振り石は名前が出ないので、図での見分け方を書いた。
 - **手順**: 4 つの「はじめに」を、日本語の画面で、下書きのとおりに押した。結果が違ったところは、文を直した。
   - 「ストップ」の後の Step Back は、1 回目が押す直前、2 回目がビートの初めに戻る。下書きは「1 回でビートの初め」と書いていた。
   - 「眺める」から「学ぶ」へ移っても時計は動き続け、そのままでは Step を押せない。先に Pause を押す、と書いた。
   - Run の間は「進める」を押せない。「学ぶ」の手順 4 を、Pause で止めるところまでにした。
   - アンクルを外した後、ゼンマイがほどけきるまでは、実際の速さで約 90 秒かかる。「一気に」を「勢いよく回り続けます」にした。
-- **手順の値**（スモールセコンド）: 1 日進めると、振り角 284.0° → 239.9°、日差 −4.53 → −5.34 秒/日。3 回巻いて 1 時間進めると、271.8° に戻る。歯を欠いて（初めの選択の四番車。1 分で 1 回転）1 時間進めると、針が 61 回、合わせて 43.6 秒ぶん飛ぶ。
+- **手順の値**（スモールセコンド）: 1 日進めると、振り角 284.0° → 239.9°、日差 −4.53 → −5.34 秒/日。1 回巻いて 1 時間進めると、249.7° に戻る（中三針 249.7°、ロービート 245.3° → 255.3°、8 日巻き 274.9° → 283.5°）。四番車（1 分で 1 回転）の歯を欠いて 1 時間進めると、針が 61 回、合わせて 43.6 秒ぶん飛ぶ。
 - **モデルの特長の値**: 1 日進めた後の振り角は、スモールセコンド 239.9°、ロービート 245.3°、8 日巻き 274.9°。香箱の 1 回転は、8 日巻きが 24 時間、ほかは 6 時間。慣性モーメントは、ロービートが 40、スモールセコンドが 10 mg·cm²。部品の 1 回転の時間と付いている針は、「部品の値」の表示から写した。
-- **ダイアログ**: 1280 × 800 で 896 × 704 ピクセル、390 × 780 で 358 × 704 ピクセル。どちらも横にはみ出さない。タブの並びは、1280 では 1 段、390 では日本語 2 段・英語 3 段。`Esc`・×・外側のクリックで閉じ、フォーカスが `?` に戻る。中で押して外で離しても閉じない。キーでタブが替わり、閉じて開くと同じタブの同じ位置に戻る。
+- **ダイアログ**: 1280 × 800 で 896 × 704 ピクセル、390 × 780 で 358 × 704 ピクセル。320 × 568 と 740 × 360 も含めて、横にはみ出さず、箱ごと送ることも無い。タブの並びは、1280 では 1 段、390 では日本語 2 段・英語 3 段。`Esc`・×・外側のクリックで閉じ、フォーカスが `?` に戻る。中で押して外で離しても閉じない。キーでタブが替わり、閉じて開くと同じタブの同じ位置に戻る。
 - **時計は止まらない**: 「眺める」で案内を開いた 2 秒の間、時計の図は約 5,200 回書き換わり、案内は 1 度も書き換わらなかった。閉じた後の時計の時刻は、いまの時刻と同じだった。
-- **ビルド**: 分けないと 510 kB で警告が出る。分けると 474 kB と 37 kB で、警告は出ず、`scripts/check-dist.mjs` もそのまま通る。
+- **ビルド**: 分けないと 514 kB で警告が出る。分けると 474 kB と 40 kB で、警告は出ず、`scripts/check-dist.mjs` もそのまま通る。
 - **まだ確かめていないもの**: 英語の画面での手順（実装の後に、HLP-07 として日本語と英語の両方で行う）、全画面で `Esc` を押したときの順、スクリーンリーダー、Chrome のほかのブラウザー。
 
 ## 付録 D. 使い方の案内の文
@@ -2244,25 +2281,27 @@ v1.5.0 で画面に出す文（HLP-01〜07）。作り方は 5.18。`[名前]` �
 | # | 日本語 | 英語 |
 |---|---|---|
 | 前文 | 機械式時計の中で、力がどう伝わって針が進むかを、1 ビートずつ見られます。1 ビートは、「チク」か「タク」の 1 回ぶんです。上から順に試してください。 | See how force travels through a mechanical watch and moves its hands, one beat at a time. One beat is a single “tick” or “tock”. Try these steps in order. |
-| 1 | **[Step] を押す**<br>時計が 1 ビート進みます。ゆっくり動くので、ガンギ車の歯が 1 つ外れて、テンプを押すところを追えます。 | **Press [Step]**<br>The watch moves on by one beat, slowly enough to see one tooth of the escape wheel slip free and push the balance. |
+| 始める前に | 手順は、モデルを選んだすぐ後の状態に合わせて書いています。時計が動いていたら、[Pause] で止めます。[Reset] を押すと、初めの状態に戻ります（履歴は消えます）。 | The steps assume a model you have just chosen. If the watch is running, press [Pause]. [Reset] takes you back to the initial state (the history is lost). |
+| 1 | **[Step] を押す**<br>時計が 1 ビート進みます。ゆっくり動くので、ガンギ車の歯がツメから外れて、アンクルを通してテンプを押すところを追えます。 | **Press [Step]**<br>The watch moves on by one beat, slowly enough to see a tooth of the escape wheel slip off its pallet and push the balance through the pallet fork. |
 | 2 | **[次の段階] を、何回か押す**<br>1 ビートの中を、[静止]・[解放]・[衝撃]・[落下]・[静止] の順に、止めて見られます。何が起きているかは、[いまの段階] に出ます。 | **Press [Next stage] a few times**<br>You stop at each stage of the beat in turn: [Rest], [Unlocking], [Impulse], [Drop] and [Rest]. [Current stage] tells you what is happening. |
 | 3 | **[Step Back] を押す**<br>前に戻ります。ビートの途中なら、まず、そのビートの初めに戻ります。 | **Press [Step Back]**<br>You go back. From the middle of a beat, you first return to its beginning. |
 | 4 | **[Run] を押して、[Pause] で止める**<br>止めるまで、続けて動きます。速さは [速度] で変えられます。 | **Press [Run], then [Pause]**<br>The watch keeps running until you stop it. Change how fast with [Speed]. |
-| 5 | **図の歯車を 1 つ押す**<br>[部品の値] に、その歯車の歯数・速さ・トルクなどが出ます。もう一度押すと、選ぶのをやめます。 | **Click a gear in the drawing**<br>[Part details] or [Part] shows its teeth, speed, torque and more. Click it again to clear the choice. |
+| 5 | **図の歯車を 1 つ押す**<br>[部品の値] に、その歯車の歯数・速さ・トルクなどが出ます。もう一度押すと、選ぶのをやめます。時計の図が出ていないときは、[並べる] を選びます。 | **Click a gear in the drawing**<br>[Part details] or [Part] shows its teeth, speed, torque and more. Click it again to clear the choice. If the drawing of the watch is not shown, choose [Both]. |
 | 6 | **[進める] の [1 日] を押す**<br>1 日ぶんを、まとめて計算します。ゼンマイがほどけて、[振り角] が小さくなり、[日差] が変わります。 | **Press [1 day] next to [Advance]**<br>A whole day is calculated at once. The mainspring runs down, the [Amplitude] drops and the [Rate] changes. |
-| 7 | **[1 巻き巻く] を 3 回押して、[進める] の [1 時間] を押す**<br>力が戻り、[振り角] がまた大きくなります。 | **Press [Wind 1 turn] three times, then [1 h] next to [Advance]**<br>The force is back, and the [Amplitude] grows again. |
-| 8 | **[立体] か [分解] を選ぶ**<br>歯車の重なりが見えます。図を引くと、向きが変わります。 | **Choose [3D] or [Exploded]**<br>You can see how the gears are stacked. Drag the drawing to turn it. |
+| 7 | **[1 巻き巻く] を押して、[進める] の [1 時間] を押す**<br>力が少し戻り、[振り角] がまた大きくなります。 | **Press [Wind 1 turn], then [1 h] next to [Advance]**<br>Some of the force is back, and the [Amplitude] grows again. |
+| 8 | **[立体] か [分解] を選ぶ**<br>歯車の重なりが見えます。図を引くと、向きが変わります。[文字盤] では選べません。 | **Choose [3D] or [Exploded]**<br>You can see how the gears are stacked. Drag the drawing to turn it. These are not available with [Dial]. |
 
 **試す**
 
 | # | 日本語 | 英語 |
 |---|---|---|
 | 前文 | 時計に故障を入れて、振れ方・進み遅れ・チクタクの音がどう変わるかを見られます。上から順に試してください。 | Put faults into a watch and see how its swing, its timekeeping and its ticking change. Try these steps in order. |
-| 1 | **[速度] を [実際の速さ] にして、[Run] を押す**<br>[タイムグラファー] に、チクタクの音が、点の列になって出ます。 | **Set [Speed] to [Real speed] and press [Run]**<br>The ticking appears in the [Timegrapher] as a line of dots. |
+| 始める前に | 時計が動いていたら、[Pause] で止めます。故障が残っていたら、[故障の前へ戻る] か [故障の無い時計を開く] の、出ているほうを押してから始めます。 | If the watch is running, press [Pause]. If it still has faults, first press [Back to before the faults] or [Open a watch without faults], whichever is shown. |
+| 1 | **[速度] を [実際の速さ] にして、[Run] を押す**<br>[タイムグラファー] に、チクタクの音が、点の列になって出ます。[1 画面] で見えないときは、[音] を選びます。 | **Set [Speed] to [Real speed] and press [Run]**<br>The ticking appears in the [Timegrapher] as a line of dots. If you cannot see it with [One screen], choose [Sound]. |
 | 2 | **[片振り] のつまみを、右へ動かす**<br>点の列が 2 本に分かれます。「チク」と「タク」の間隔が、そろわなくなったためです。 | **Move the [Beat error] slider to the right**<br>The line splits in two, because “tick” and “tock” are no longer evenly spaced. |
 | 3 | **[油切れ: テンプの軸] のつまみを、右へ動かす**<br>摩擦が増えて、[振り角] がしだいに小さくなり、[日差] が遅れる向きに変わります。早く見たいときは、[Pause] を押してから、[進める] の [1 分] を押します。 | **Move the [Dry balance pivots] slider to the right**<br>Friction increases. The [Amplitude] gradually drops and the watch loses time, as the [Rate] shows. To see it sooner, press [Pause] and then [1 min] next to [Advance]. |
 | 4 | **[故障の前へ戻る] を押す**<br>故障を入れる前の時計に戻ります。 | **Press [Back to before the faults]**<br>You return to the watch as it was before any fault. |
-| 5 | **[歯を 1 枚欠く] を押して、[進める] の [1 時間] を押す**<br>欠けたところが来るたびに、針が飛びます。[針の飛び] に、回数と、飛んだ時間が出ます。音は変わらないので、点の列には出ません。 | **Press [Break a tooth], then [1 h] next to [Advance]**<br>The hands jump each time the gap comes round. [Hand jumps] shows how often and by how much. The sound does not change, so the dots do not show it. |
+| 5 | **[歯を欠く歯車] で [四番車] を選び、[歯を 1 枚欠く] を押して、[進める] の [1 時間] を押す**<br>欠けたところが来るたびに、約 1 分に 1 回、針が飛びます。[針の飛び] に、回数と、飛んだ時間が出ます。音は変わらないので、点の列には出ません。 | **Choose [Fourth wheel] under [Wheel to break a tooth off], press [Break a tooth], then [1 h] next to [Advance]**<br>The hands jump each time the gap comes round, about once a minute. [Hand jumps] shows how often and by how much. The sound does not change, so the dots do not show it. |
 | 6 | **[故障の前へ戻る] を押してから、[アンクルを外す] と [Run] を押す**<br>歯を止めるものが無くなり、歯車が勢いよく回り続けます。ゼンマイがほどけきると、止まります。 | **Press [Back to before the faults], then [Remove fork] and [Run]**<br>Nothing holds the teeth any more, so the gears keep racing until the mainspring has run down. |
 
 **眺める**
@@ -2271,8 +2310,8 @@ v1.5.0 で画面に出す文（HLP-01〜07）。作り方は 5.18。`[名前]` �
 |---|---|---|
 | 前文 | 時計が、実際の速さで動きます。針は、[眺める] を選んだときに、いまの時刻に合わせてあります。 | The watch is running at real speed. Its hands were set to the current time when you chose [Watch]. |
 | 1 | **[文字盤] や [脱進機] を選ぶ**<br>見え方が替わります。[重ねる] と [輪列] では、[立体] と [分解] も選べます。 | **Choose [Dial], [Escapement] or another view**<br>The drawing changes. With [Overlay] and [Gear train] you can also choose [3D] or [Exploded]. |
-| 2 | **[♪ 音] を押す**<br>チクタクの音が鳴ります。音の種類は、となりの欄で選べます。もう一度押すと、止まります。 | **Press [♪ Sound]**<br>The watch ticks. Choose the type of sound in the box next to it. Press again to turn it off. |
-| 3 | **[全画面] を押す**<br>画面いっぱいに出ます。{Esc} か [全画面をやめる] で戻ります。 | **Press [Full screen]**<br>The watch fills the screen. Press {Esc} or [Leave full screen] to return. |
+| 2 | **[♪ 音] を押す**<br>チクタクの音が鳴ります（すでに鳴っていれば、止まります）。音の種類は、となりの欄で選べます。 | **Press [♪ Sound]**<br>The watch ticks (or goes silent, if it was already ticking). Choose the type of sound in the box next to it. |
+| 3 | **[全画面] を押す**<br>画面いっぱいに出ます。{Esc} か [全画面をやめる] で戻ります。使えないブラウザーでは、このボタンは出ません。 | **Press [Full screen]**<br>The watch fills the screen. Press {Esc} or [Leave full screen] to return. The button does not appear if your browser cannot do this. |
 | 4 | **[速度] を [1/10 の速さ] にする**<br>ゆっくり動きます。[実時間] を押すと、またいまの時刻に合い、実際の速さで動きます。 | **Set [Speed] to [1/10 speed]**<br>Everything slows down. Press [Real time] to set the hands to the current time and run at real speed again. |
 | 5 | **[学ぶ] を選んで、[Pause] を押す**<br>同じ時計を、[Step] で 1 ビートずつ見られます。 | **Choose [Learn] and press [Pause]**<br>You can go through the same watch one beat at a time with [Step]. |
 
@@ -2281,6 +2320,7 @@ v1.5.0 で画面に出す文（HLP-01〜07）。作り方は 5.18。`[名前]` �
 | # | 日本語 | 英語 |
 |---|---|---|
 | 前文 | 機械式のストップウォッチです。操作の列の左端のボタンは、押すたびに [スタート] → [ストップ] → [0 に戻す] と替わります。この案内を開いている間も、計っている時間は止まりません。 | This is a mechanical stopwatch. The button at the left end of the controls changes with each press: [Start] → [Stop] → [Back to 0]. A measurement keeps running while this help is open. |
+| 始める前に | 左端のボタンが [スタート] でないときは、[スタート] に替わるまで押してから始めます（計った時間は消えます）。 | If the button at the left end does not say [Start], press it until it does (the measured time is lost). |
 | 1 | **[学ぶ] で、[スタート] を押す**<br>レバーが離れるときにテンプをはじき、動き出します。画面の時間も動き出します。速さは [速度] で変えられます。 | **In [Learn], press [Start]**<br>The lever moves away and flicks the balance, and the stopwatch starts. The time on the screen starts too. Change how fast it runs with [Speed]. |
 | 2 | **[ストップ] を押す**<br>レバーがテンプの縁を押さえて、止めます。[計った時間] が、針の読みです。 | **Press [Stop]**<br>The lever presses on the rim of the balance and stops it. [Measured time] is what the hands show. |
 | 3 | **[Step Back] を 2 回押して、[Step] を押す**<br>1 回目で「ストップ」を押す直前に、2 回目でそのビートの初めに戻ります。[Step] で、止まるところをもう一度見られます。 | **Press [Step Back] twice, then [Step]**<br>The first press takes you to just before you pressed “Stop”, and the second to the beginning of that beat. [Step] then shows it stopping once more. |
@@ -2292,7 +2332,7 @@ v1.5.0 で画面に出す文（HLP-01〜07）。作り方は 5.18。`[名前]` �
 | 日本語 | 英語 |
 |---|---|
 | この案内を閉じて試し、もう一度開くと、続きから読めます。 | Close this help to try a step, then open it again to go on from where you were. |
-| 幅の狭い窓では、[学ぶ] と [試す] の [速度] や [進める] は、[ほかの操作] の中にあります。 | In a narrow window, [Speed] and [Advance] in [Learn] and [Lab] are under [More controls]. |
+| [1 画面] で、窓の幅が狭いときは、[速度] や [進める] は [ほかの操作] の中にあります。 | With [One screen] in a narrow window, [Speed] and [Advance] are under [More controls]. |
 | 始め方は、[学ぶ]・[試す]・[眺める] と、ストップウォッチとで違います。切り替えてから開くと、その始め方が出ます。 | [Learn], [Lab], [Watch] and the stopwatch each have their own steps. Switch first, then open this help to see them. |
 
 ### D.3 「画面の見かた」
@@ -2308,18 +2348,18 @@ v1.5.0 で画面に出す文（HLP-01〜07）。作り方は 5.18。`[名前]` �
 | `views` | **[重ねる]・[輪列]・[文字盤]**<br>時計の図の見え方。[重ねる] では、歯車の上に針が重なります。 | **[Overlay], [Gear train], [Dial]**<br>What the drawing of the watch shows. [Overlay] puts the hands on top of the gears. |
 | `enjoyViews` | **[重ねる]・[輪列]・[文字盤]・[脱進機]・[文字盤と脱進機]**<br>見え方を選びます。 | **[Overlay], [Gear train], [Dial], [Escapement], [Dial and escapement]**<br>Choose what to look at. |
 | `stances` | **[正面]・[立体]・[分解]**<br>[立体] は斜めから見た図、[分解] は層の間を広げた図です。図を引くと回り、裏からも見られます。[重ねる] か [輪列] のときに選べます。 | **[Front], [3D], [Exploded]**<br>[3D] shows the watch at an angle, and [Exploded] pulls its layers apart. Drag the drawing to turn it; you can look from behind too. Available with [Overlay] and [Gear train]. |
-| `layers` | **[図に出すもの]**<br>歯車の名前、寸法、力の道（黄色い点線の矢印）などを、出したり消したりします。 | **[What to show]**<br>Show or hide the names of the gears, their sizes, the path of force (yellow dashed arrows) and more. |
-| `clock` | **[時計の時刻]・[実時間との差]**<br>針の指す時刻です。[実時間] で合わせた後は、そこからの進み（＋）か遅れ（−）も出ます。 | **[Time on the watch], [Ahead of real time]**<br>The time the hands show. Once you have set them with [Real time], you also see how far they have gained (+) or lost (−) since. |
+| `layers` | **[図に出すもの]（全部並べるでは [力の道]・[名前]・[寸法] など）**<br>力の道（黄色い点線の矢印）、部品の名前、寸法などを、図に出したり消したりします。 | **[What to show] (with All panels: [Path of force], [Names], [Sizes] and others)**<br>Show or hide the path of force (yellow dashed arrows), the names of the parts, their sizes and more in the drawing. |
+| `clock` | **[時計の時刻]・[実時間との差]**<br>針の指す時刻です。[実時間] で動いている間は、いまの時刻に合わせてからの、進み（＋）か遅れ（−）も出ます。 | **[Time on the watch], [Ahead of real time]**<br>The time the hands show. While the watch is running in [Real time], you also see how much it has gained (+) or lost (−) since the hands were set. |
 | `meters` | **[振り角]・[日差]・[ゼンマイの残量]・[ビート数]**<br>時計の調子を表す数です。振り角と日差の意味は、[時計のことば] にあります。 | **[Amplitude], [Rate], [Mainspring], [Beats]**<br>Figures that tell you how the watch is doing. [Watch terms] explains amplitude and rate. |
 | `timing` | **[計った時間]・[テンプの動いていた時間]・[計った時間の差]**<br>針の読みと、本当に動いていた時間と、その差です。差は、針が 1/5 秒ずつ進むぶんと、テンプの進み・遅れとに分けて出します。 | **[Measured time], [Time the balance ran], [Difference]**<br>What the hands show, how long the stopwatch really ran, and the difference. The difference is split into the part from the 1/5-second steps of the hand and the part from the rate of the balance. |
-| `part` | **[部品の値]**<br>図の部品か、その名前を押すと、歯数・直径・速さ・トルクなどが出ます。 | **[Part details], [Part]**<br>Click a part in the drawing, or its name, to see its teeth, diameter, speed, torque and more. |
-| `force` | **[力の通り道]**<br>香箱からテンプまで、力が伝わる順に並べた表です。 | **[Path of force]**<br>A table of the parts in the order the force passes through them, from the barrel to the balance. |
-| `energy` | **[エネルギー]**<br>1 ビートの間に、テンプがもらったエネルギーと、使ったエネルギーです。 | **[Energy]**<br>The energy the balance receives and spends during one beat. |
-| `faults` | **[故障]**<br>故障を入れるところ。つまみは 0〜10 で、0 が故障なしです。「故障の前」と「いま」の、振り角と日差も出ます。外した部品と欠けた歯は、付け直せません。[故障の前へ戻る] か [Step Back] で戻ります。 | **[Faults]**<br>This is where you put faults in. The sliders go from 0 to 10, and 0 means no fault. The amplitude and rate before the faults and now are shown below. Removed parts and broken teeth cannot be put back; use [Back to before the faults] or [Step Back]. |
-| `timegrapher` | **[タイムグラファー]**<br>音の時刻だけから、日差・振り角・片振りを求めます。点の列は、右上がりなら進み、右下がりなら遅れです。 | **[Timegrapher]**<br>Works out the rate, the amplitude and the beat error from nothing but the times of the sounds. If the line of dots rises to the right, the watch is gaining; if it falls, it is losing. |
-| `jumps` | **[針の飛び]**<br>歯が欠けたところで、針が飛んだ回数と、飛んだ時間です。 | **[Hand jumps]**<br>How many times the hands jumped at a missing tooth, and by how much time. |
+| `part` | **[部品の値]**<br>図の部品か、その名前を押すと、歯数・直径・速さ・トルクなどが出ます。 | **[Part] (with All panels: [Part details])**<br>Click a part in the drawing, or its name, to see its teeth, diameter, speed, torque and more. |
+| `force` | **[力の通り道]（全部並べるでは [力の通り道と、部品の動き]）**<br>香箱からテンプまで、力が伝わる順に並べた表です。 | **[Path of force] (with All panels: [Path of force and motion of the parts])**<br>A table of the parts in the order the force passes through them, from the barrel to the balance. |
+| `energy` | **[エネルギー]（全部並べるでは [テンプのエネルギー（いまの 1 ビート）]）**<br>1 ビートの間に、テンプがもらったエネルギーと、使ったエネルギーです。 | **[Energy] (with All panels: [Energy of the balance (this beat)])**<br>The energy the balance receives and spends during one beat. |
+| `faults` | **[故障]**<br>故障を入れるところ。つまみは 0〜10 で、0 が故障なしです。「故障の前」と「いま」の、振り角と日差も出ます。外した部品と欠けた歯は、付け直せません。[故障の前へ戻る] か [Step Back] で戻ります。故障の前の記録が残っていないとき（故障のある URL を開いたときなど）は、代わりに [故障の無い時計を開く] が出ます。満巻きの新しい時計になり、履歴は消えます。 | **[Faults]**<br>This is where you put faults in. The sliders go from 0 to 10, and 0 means no fault. The amplitude and rate before the faults and now are shown below. Removed parts and broken teeth cannot be put back; use [Back to before the faults] or [Step Back]. If there is no record from before the faults, as when you open a shared URL with faults in it, [Open a watch without faults] appears instead. It gives you a new, fully wound watch, and the history is lost. |
+| `timegrapher` | **[タイムグラファー]**<br>時計の中は見ずに、チクタクの音の時刻と、モデルごとに決まった値から、日差・振り角・片振りを求めます。[1 画面] では、[音] を選ぶと出ます。点の列は、右上がりなら進み、右下がりなら遅れです。 | **[Timegrapher]**<br>Works out the rate, the amplitude and the beat error from the times of the ticking sounds and values fixed for each model, without looking inside the watch. With [One screen], choose [Sound] to see it. If the line of dots rises to the right, the watch is gaining; if it falls, it is losing. |
+| `jumps` | **[針の飛び]**<br>歯が欠けたところで、針が飛んだ回数と、飛んだ時間です。欠いた歯車によっては、針は飛びません。 | **[Hand jumps]**<br>How many times the hands jumped at a missing tooth, and by how much time. With some wheels, no hand jumps. |
 | `sound` | **[♪ 音]**<br>チクタクの音を、入れたり切ったりします。 | **[♪ Sound]**<br>Turns the ticking on and off. |
-| `fullscreen` | **[全画面]**<br>画面いっぱいに出します。 | **[Full screen]**<br>Fills the whole screen. |
+| `fullscreen` | **[全画面]**<br>画面いっぱいに出します。{Esc} か [全画面をやめる] で戻ります。使えないブラウザーでは、出ません。 | **[Full screen]**<br>Fills the whole screen. Press {Esc} or [Leave full screen] to return. It does not appear if your browser cannot do this. |
 | `notice` | **「故障あり」**<br>入れた故障が残っているときに出ます。押すと、[試す] に移ります。 | **“Faults: …”**<br>Appears while there are still faults in the watch. Press it to go to [Lab]. |
 | `layout` | **[1 画面]・[全部並べる]**<br>[1 画面] は、窓 1 つに収め、値は選んだものだけを出します。[全部並べる] は、すべての値を縦に並べます。 | **[One screen], [All panels]**<br>[One screen] fits into the window and shows only the values you choose. [All panels] lists every value down the page. |
 
@@ -2336,14 +2376,14 @@ v1.5.0 で画面に出す文（HLP-01〜07）。作り方は 5.18。`[名前]` �
 | **■ 戻る** | **■ Going back** |
 | **[Step Back]**<br>直前の 1 ビートか、直前の操作（巻く、針を合わせる、故障を入れるなど）を取り消します。ビートの途中からは、そのビートの初めに戻ります。 | **[Step Back]**<br>Undoes the last beat or the last action, such as winding, setting the hands or adding a fault. From the middle of a beat, it returns to the beginning of that beat. |
 | **[履歴]**<br>スライダーで、前の記録に移ります。[最新へ] で、いちばん新しい記録に戻ります。 | **[History]**<br>Move the slider to go to an earlier record. [Latest] returns to the newest one. |
-| **戻った後**<br>[Step] か [Run] で、記録をたどれます。そこで新しい操作をすると、それより後の記録は消えます。 | **After going back**<br>[Step] and [Run] follow the records again. If you do something new there, the records after that point are lost. |
+| **戻った後**<br>[Step] か [Run] で、記録をたどれます。そこで新しい操作をするか、時計で [眺める] を選ぶと、それより後の記録は消えます。 | **After going back**<br>[Step] and [Run] follow the records again. If you do something new there, or choose [Watch] with a watch, the records after that point are lost. |
 | （補足）残るのは、新しいほうから 100,000 件の記録です。1 秒に 8 ビートの時計なら、約 3 時間半ぶんです。[1 日] 進めた後は、元の位置までは戻れません。 | (Note) The newest 100,000 records are kept. For a watch with 8 beats per second, that is about three and a half hours, so after advancing by [1 day] you cannot return to where you started. |
 | **■ 1 ビートの中をのぞく** | **■ Looking inside a beat** |
 | **[前の段階]・[次の段階]**<br>段階の初めへ移ります。段階の名前を押しても移れます。 | **[Previous stage], [Next stage]**<br>Go to the beginning of a stage. You can also press the name of a stage. |
 | **[1 ビートの中]**<br>スライダーで、1 ビートの中の好きなところへ移ります。 | **[Within the beat]**<br>Move the slider to go anywhere within the beat. |
 | **■ 巻く・合わせる・やり直す** | **■ Winding, setting and starting over** |
 | **[1 巻き巻く]**<br>ゼンマイを巻きます。時計の時間は進みません。 | **[Wind 1 turn]**<br>Winds the mainspring. The time on the watch does not move. |
-| **[実時間]**<br>針をいまの時刻に合わせて、実際の速さで動かします。ストップウォッチには、ありません。 | **[Real time]**<br>Sets the hands to the current time and runs at real speed. The stopwatch does not have this. |
+| **[実時間]**<br>針をいまの時刻に合わせて、実際の速さで動かします。時計で [眺める] を選んだときも、同じことをします。ストップウォッチには、ありません。 | **[Real time]**<br>Sets the hands to the current time and runs at real speed. Choosing [Watch] with a watch does the same. The stopwatch does not have this. |
 | **[Reset]**<br>モデルを選んだときの状態（満巻き）に戻します。共有された URL から開いたときは、その URL の状態に戻ります。履歴も消えます。 | **[Reset]**<br>Returns the watch to the state it started in: fully wound, or as in the shared URL if you opened one. The history is lost. |
 
 ### D.5 「モデルと共有」
@@ -2353,7 +2393,7 @@ v1.5.0 で画面に出す文（HLP-01〜07）。作り方は 5.18。`[名前]` �
 | **■ 5 つのモデルの特長** | **■ What each model is like** |
 | **[スモールセコンド]**<br>基本のモデル。秒針が、6 時の側の小さな文字盤で回ります。1 分で 1 回転する四番車に、秒針をじかに付けています。1 秒に 8 ビート、満巻きで約 42 時間動きます。<br>見どころ: 香箱からガンギ車まで、[力の道] を順にたどれます。 | **[Small seconds]**<br>The basic model. The seconds hand turns on a small dial of its own near 6 o’clock. It sits directly on the fourth wheel, which turns once a minute. 8 beats per second, and about 42 hours when fully wound.<br>Look for: the [Path of force] arrows, from the barrel to the escape wheel. |
 | **[中三針]**<br>時針・分針・秒針が、3 本とも中心で回ります。歯車の歯数と動きはスモールセコンドと同じで、違うのは置き方です。四番車を、二番車と同じ中心に重ねています。<br>見どころ: [立体] か [分解] にすると、中心の重なりが見えます。 | **[Center seconds]**<br>The hour, minute and seconds hands all turn at the center. The gears have the same numbers of teeth as in the small seconds model, and it runs the same way. Only the layout differs: the fourth wheel shares the center with the center wheel.<br>Look for: the stack at the center, in [3D] or [Exploded]. |
-| **[ロービート]**<br>1 秒に 5 ビートと、ゆっくり振れます。ほかの時計は 8 ビートです。テンプの慣性モーメント（回しにくさ）は 4 倍で、ガンギ車の歯は、20 枚でなく 15 枚です。約 42 時間動きます。<br>見どころ: [眺める] で [♪ 音] を入れると、チクタクの間隔の違いが分かります。秒針は 1/5 秒ずつ進みます。 | **[Low beat]**<br>Swings slowly, with 5 beats per second where the other watches have 8. Its balance has four times the moment of inertia, so it is harder to turn, and its escape wheel has 15 teeth instead of 20. Runs for about 42 hours.<br>Look for: the wider gap between ticks, with [♪ Sound] on in [Watch]. The seconds hand moves in steps of 1/5 second. |
+| **[ロービート]**<br>1 秒に 5 ビートと、ゆっくり振れる時計。[スモールセコンド] と比べると、テンプの慣性モーメント（回しにくさ）は 4 倍で、ガンギ車の歯は、20 枚でなく 15 枚です。約 42 時間動きます。<br>見どころ: [眺める] で [♪ 音] を入れると、チクタクの間隔の違いが分かります。秒針は 1/5 秒ずつ進みます。 | **[Low beat]**<br>A watch that swings slowly, with 5 beats per second. Compared with [Small seconds], its balance has four times the moment of inertia, so it is harder to turn, and its escape wheel has 15 teeth instead of 20. Runs for about 42 hours.<br>Look for: the wider gap between ticks, with [♪ Sound] on in [Watch]. The seconds hand moves in steps of 1/5 second. |
 | **[8 日巻き]**<br>満巻きで約 8 日動きます。香箱と二番車の間に中間車を足して、香箱を 4 倍ゆっくり、24 時間で 1 回転させます。そのぶん弱まる力は、4 倍強いゼンマイで補います。1 秒に 8 ビートです。<br>見どころ: [進める] で [1 日] 進めても、[振り角] があまり下がりません（284° から約 275°。スモールセコンドは約 240° まで下がります）。 | **[8-day]**<br>Runs for about 8 days when fully wound. An intermediate wheel between the barrel and the center wheel makes the barrel turn four times slower, once in 24 hours. A mainspring four times stronger makes up for the force this costs. 8 beats per second.<br>Look for: how little the [Amplitude] drops when you [Advance] by [1 day]: from 284° to about 275°, while the small seconds model drops to about 240°. |
 | **[ストップウォッチ]**<br>60 秒計と 30 分計が付いた、時間を計るモデル。1 秒に 5 ビートなので、1/5 秒きざみです。1 つのボタンで、計り始め、止め、0 に戻します。時刻は無く、故障も入れられません。<br>見どころ: ボタンを押すたびに [コラムホイール] が回り、[レバー] と [ハンマー] の動きが替わります。 | **[Stopwatch]**<br>A model for timing things, with a 60-second dial and a 30-minute dial. With 5 beats per second, it moves in steps of 1/5 second. A single button starts it, stops it and returns it to 0. It does not tell the time, and faults cannot be put into it.<br>Look for: the [Column wheel], which turns with each press and changes what the [Stop lever] and the [Hammer] do. |
 | （補足）モデルは、題名の帯の欄で選びます。寸法や力の大きさは、桁を合わせた仮の値です。実在の時計を再現したものではありません。 | (Note) Choose a model in the bar at the top. The dimensions and forces are placeholders of a realistic order of magnitude. The models do not reproduce real watches. |
@@ -2378,7 +2418,7 @@ v1.5.0 で画面に出す文（HLP-01〜07）。作り方は 5.18。`[名前]` �
 | **[三番車]**<br>二番車と四番車の間で、回る速さを上げる歯車。7.5 分で 1 回転します。針は付きません。 | **[Third wheel]**<br>Steps up the speed between the center wheel and the fourth wheel. It turns once in 7.5 minutes and carries no hand. |
 | **[四番車]**<br>1 分で 1 回転するので、秒針を付けられる歯車。力を、ガンギ車へ渡します。 | **[Fourth wheel]**<br>Turns once a minute, so it can carry the seconds hand. It passes the force to the escape wheel. |
 | **■ 時をきざむ（脱進機とテンプ）** | **■ Keeping time (escapement and balance)** |
-| **[ガンギ車]**<br>輪列の最後の歯車。歯がアンクルに 1 つずつ止められるので、輪列は、1 ビートに少しずつしか進めません。 | **[Escape wheel]**<br>The last wheel of the gear train. The pallet fork stops its teeth one at a time, so the train can move only a little with each beat. |
+| **[ガンギ車]**<br>輪列の最後の歯車。歯がアンクルに止められるので、1 ビートに、歯の間隔の半分だけ進みます。 | **[Escape wheel]**<br>The last wheel of the gear train. The pallet fork stops its teeth, so it moves on by only half the distance between two teeth with each beat. |
 | **[アンクル]**<br>[入りヅメ] と [出ヅメ] の 2 つのツメで、ガンギ車の歯を止めたり放したりする部品。放した歯に押された力を、テンプへ伝えます。 | **[Pallet fork]**<br>Stops the teeth of the escape wheel and lets them go with its two pallets, [Entry] and [Exit]. When a freed tooth pushes it, it passes that push to the balance. |
 | **振り石**<br>テンプに付いた小さな石。脱進機の図では、小さな赤い丸です。アンクルを押してツメを歯から外し、すぐ後に、アンクルに押し返されます。 | **Impulse jewel**<br>A small jewel on the balance, drawn as a small red circle in the escapement drawing. It pushes the pallet fork to pull the pallet clear of the tooth, and a moment later the fork pushes it back. |
 | **[テンプ]**<br>行ったり来たり振れる輪。1 回振れる時間がほぼ同じなので、時計の進む速さが決まります。 | **[Balance]**<br>A wheel that swings to and fro. Each swing takes almost the same time, and that sets the pace of the watch. |
@@ -2410,8 +2450,8 @@ v1.5.0 で画面に出す文（HLP-01〜07）。作り方は 5.18。`[名前]` �
 | **[静止]**<br>ツメがガンギ車の歯を止め、輪列も針も止まっています。テンプだけが振れています。 | **[Rest]**<br>A pallet holds a tooth of the escape wheel, so the gear train and the hands are still. Only the balance is moving. |
 | **[解放]**<br>テンプがアンクルを押して、ツメを歯から外します。 | **[Unlocking]**<br>The balance pushes the pallet fork and pulls the pallet clear of the tooth. |
 | **[衝撃]**<br>外れた歯がツメの斜面を押し、テンプに勢いを足します。 | **[Impulse]**<br>The freed tooth pushes along the slope of the pallet and gives the balance a boost. |
-| **[落下]**<br>歯がツメを離れ、次の歯がもう片方のツメに当たるまで回ります。 | **[Drop]**<br>The tooth leaves the pallet, and the wheel turns until the next tooth lands on the other pallet. |
-| **もう 1 つの [静止]**<br>次の歯が止まり、テンプは折り返しまで振れます。 | **The second [Rest]**<br>The next tooth is held, and the balance swings on until it turns back. |
+| **[落下]**<br>歯がツメを離れ、もう片方のツメに別の歯が当たるまで、ガンギ車が回ります。 | **[Drop]**<br>The tooth leaves the pallet, and the escape wheel turns until another tooth lands on the other pallet. |
+| **もう 1 つの [静止]**<br>もう片方のツメが歯を受け止め、テンプは折り返しまで振れます。 | **The second [Rest]**<br>The other pallet has caught a tooth, and the balance swings on until it turns back. |
 | **■ ほかのことば** | **■ Other words** |
 | **トルク**<br>軸を回そうとする力の強さ。ゼンマイのトルクは、ほどけるにつれて弱まります。 | **Torque**<br>How strongly something tries to turn a shaft. The torque of the mainspring weakens as it runs down. |
 | **慣性モーメント**<br>回しにくさ。大きくて重い輪ほど、大きくなります。同じばねなら、慣性モーメントの大きいテンプほど、ゆっくり振れます。 | **Moment of inertia**<br>How hard something is to turn. It is larger for a larger or heavier wheel. With the same spring, a balance with more of it swings more slowly. |
@@ -2458,3 +2498,4 @@ v1.5.0 で画面に出す文（HLP-01〜07）。作り方は 5.18。`[名前]` �
 | 0.34 | 2026-12-25 | v1.4.0 の実装に合わせて 5.17 を直した: 計測の欄の日差は、片振りがあるときだけ続く 2 ビートの平均、振り角の下げ止め、欠けた歯の印、速い歯車の回転数の出し方、解説の順、共有 URL の検査、残量のテストの条件、ファイルの表。エンジンと画面のレビューの裁定（付録 B.23・B.24。直した差分の確認まで）を反映し、確認の記録（付録 C.16）を書いた。狭い窓で題名の帯から隠す文字の幅を広げた（5.14） |
 | 0.35 | 2026-12-25 | v1.4.0 の公開の記録（付録 C.17） |
 | 0.36 | 2026-12-25 | 使い方の案内と画面の言葉（v1.5.0）の設計（5.18、AD-31〜AD-33）、試作と文の確かめの記録（付録 C.18）、案内の文（付録 D）を書き、オーナーの合意を得た（P22〜P29）。要件の 0.18 に合わせた。りゅうずは v1.6.0 に送る |
+| 0.37 | 2026-12-25 | Codex の、v1.5.0 の設計のレビュー（付録 B.25）を反映した: 配置ごとの行と名前、「始める前に」、位置を覚える条件、`memo` に渡すもの、「JA」「EN」の読み上げの名前、窓の大きさの下限、テストの環境と比べ方（5.18）。案内の文（付録 D）と、確かめの記録（付録 C.18）を直した。要件の 0.19 に合わせた |
