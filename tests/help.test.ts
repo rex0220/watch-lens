@@ -1,11 +1,12 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { toNumber } from '../src/engine';
+import { DEFAULT_HISTORY_LIMIT, initialState, inspect, type Movement, type Reading, toNumber } from '../src/engine';
 import { SAMPLE_IDS, sampleMovement } from '../src/samples';
 import { HELP_TEXTS, type HelpTopic, type Language, LANGUAGES, type ScreenRow, type Text, TEXTS } from '../src/text';
 import { CLOSED_HELP, HELP_TABS, helpParts, helpPlace, helpTop, README_URLS, screenRows, tabAfterKey, topicOf } from '../src/ui/model/help';
 import { LAYOUTS, MODES } from '../src/ui/model/look';
 import { partKeys, partName } from '../src/ui/model/parts';
+import { createPlayer } from '../src/ui/model/player';
 
 // 使い方の案内の文と決まり（HLP-02・03・06・08、docs/architecture.md 5.18）。ダイアログは tests/ui/help-dialog.test.tsx。
 
@@ -96,21 +97,83 @@ describe('案内の中身（HLP-02・HLP-03）', () => {
     }
   });
 
-  it('モデルの特長の数は、機構の値と同じ', () => {
-    const movements = SAMPLE_IDS.map(sampleMovement);
-    const [small, , low, eight, stopwatch] = movements;
-    const texts = languages.map((language) => HELP_TEXTS[language].models[0]!.rows.map(([, text]) => text));
-    const beats = movements.map(({ beatsPerHour }) => beatsPerHour / 3600);
-    expect(beats).toEqual([8, 8, 5, 8, 5]);
-    for (const index of [0, 2, 3, 4]) {
-      expect(texts[0]![index]).toContain(`1 秒に ${beats[index]} ビート`);
-      expect(texts[1]![index]).toContain(`${beats[index]} beats per second`);
+  /** 軸が 1 回転する時間（時） */
+  const hoursOf = ({ bodies, beatsPerHour }: Movement, index: number): number => 1 / Math.abs(toNumber(bodies[index]!.rate)) / beatsPerHour;
+
+  it('モデルの特長と見どころの数は、機構から求めた値と同じ', () => {
+    const [small, sweep, low, eight, stopwatch] = SAMPLE_IDS.map(sampleMovement) as [Movement, Movement, Movement, Movement, Movement];
+    const beats = (movement: Movement): number => movement.beatsPerHour / 3600;
+    const barrel = (movement: Movement): number => Math.round(hoursOf(movement, movement.springBody) * 1e6) / 1e6;
+    const full = (movement: Movement): Reading => inspect(movement, initialState(movement));
+    /** 満巻きで動く時間（時） */
+    const lasting = (movement: Movement): number => toNumber(full(movement).remaining) * barrel(movement);
+    /** 1 日動かした後の振り角（度）。落ち着くのは早いので、30 分前から動かす */
+    const afterDay = (movement: Movement): number => {
+      const beat = 23.5 * movement.beatsPerHour;
+      const player = createPlayer(movement, { opening: { state: { ...initialState(movement), beat }, place: { stage: 0, part: 0 } } });
+      player.setAnimated(false);
+      for (let count = 0; count < movement.beatsPerHour / 2; count += 1) player.step();
+      return inspect(movement, player.record.state).amplitude;
+    };
+    // 文では「4 倍」「four」「1/5」と書いているもの
+    const { escapement } = small;
+    expect(low.escapement.balance.inertia / escapement.balance.inertia).toBeCloseTo(4, 9);
+    expect([barrel(eight) / barrel(small), full(eight).springTorque / full(small).springTorque].map((times) => Math.round(times * 1e6) / 1e6)).toEqual([4, 4]);
+    expect([low, stopwatch].map(beats)).toEqual([5, 5]);
+    const day = lasting(eight) / 24;
+    const [start, end, plain] = [full(eight).amplitude, afterDay(eight), afterDay(small)].map((angle) => angle.toFixed(0));
+    const dial = (kind: string): number => hoursOf(stopwatch, full(stopwatch).hands.find((hand) => hand.kind === kind)!.body) * 60;
+    const [seconds, minutes] = [Math.round(dial('second') * 60), Math.round(dial('minute'))];
+    const numbers: Readonly<Record<Language, readonly (readonly string[])[]>> = {
+      ja: [
+        [`1 秒に ${beats(small)} ビート`, `満巻きで約 ${lasting(small)} 時間`],
+        [],
+        [`1 秒に ${beats(low)} ビート`, 'は 4 倍で', `${escapement.wheel.teeth} 枚でなく ${low.escapement.wheel.teeth} 枚`, `約 ${lasting(low)} 時間`, '1/5 秒ずつ'],
+        [`満巻きで約 ${day} 日`, `4 倍ゆっくり、${barrel(eight)} 時間で 1 回転`, '4 倍強い', `1 秒に ${beats(eight)} ビート`, `${start}° から約 ${end}°`, `スモールセコンドは約 ${plain}°`],
+        [`${seconds} 秒計と ${minutes} 分計`, `1 秒に ${beats(stopwatch)} ビート`, '1/5 秒きざみ'],
+      ],
+      en: [
+        [`${beats(small)} beats per second`, `about ${lasting(small)} hours when fully wound`],
+        [],
+        [`${beats(low)} beats per second`, 'four times the moment of inertia', `${low.escapement.wheel.teeth} teeth instead of ${escapement.wheel.teeth}`, `about ${lasting(low)} hours`, 'steps of 1/5 second'],
+        [`about ${day} days when fully wound`, `four times slower, once in ${barrel(eight)} hours`, 'four times stronger', `${beats(eight)} beats per second`, `from ${start}° to about ${end}°`, `small seconds model drops to about ${plain}°`],
+        [`a ${seconds}-second dial and a ${minutes}-minute dial`, `${beats(stopwatch)} beats per second`, 'steps of 1/5 second'],
+      ],
+    };
+    for (const language of languages) {
+      const texts = HELP_TEXTS[language].models[0]!.rows.map(([, text, look]) => `${text}\n${look}`);
+      expect(numbers[language].map((each, index) => each.filter((number) => !texts[index]!.includes(number)))).toEqual([[], [], [], [], []]);
     }
-    expect([small!.escapement.wheel.teeth, low!.escapement.wheel.teeth]).toEqual([20, 15]);
-    expect(low!.escapement.balance.inertia / small!.escapement.balance.inertia).toBeCloseTo(4, 9);
-    /** 香箱が 1 回転する時間（時） */
-    const barrelHours = ({ springBody, bodies, beatsPerHour }: (typeof movements)[number]): number => 1 / Math.abs(toNumber(bodies[springBody]!.rate)) / beatsPerHour;
-    expect([small!, low!, eight!, stopwatch!].map(barrelHours).map((hours) => Math.round(hours * 1e6) / 1e6)).toEqual([6, 6, 24, 6]);
+    // 中三針の「歯数と動きはスモールセコンドと同じで、違うのは置き方」
+    const running = ({ meshes, bodies, beatsPerHour, spring, escapement }: Movement): unknown => [meshes.map(({ gears }) => gears.map(({ teeth }) => teeth)), bodies.map(({ rate }) => rate), beatsPerHour, spring, { ...escapement, direction: 0 }];
+    expect(running(sweep)).toEqual(running(small));
+  });
+
+  it('部品の回る時間と、残る記録の数も、機構と決まりの値と同じ', () => {
+    const movements = SAMPLE_IDS.map(sampleMovement);
+    /** その名前の軸が 1 回転する時間（分）。どのモデルでも同じ */
+    const minutesOf = (name: string): readonly number[] => [
+      ...new Set(movements.flatMap((movement) => movement.bodies.flatMap((body, index) => (body.name === name ? [Math.round(hoursOf(movement, index) * 60e6) / 1e6] : [])))),
+    ];
+    const periods = [
+      ['香箱', [360, 1440], ['6 時間で 1 回転', '24 時間'], ['once in 6 hours', '24 hours']],
+      ['二番車', [60], ['1 時間で 1 回転'], ['once an hour']],
+      ['三番車', [7.5], ['7.5 分で 1 回転'], ['once in 7.5 minutes']],
+      ['四番車', [1], ['1 分で 1 回転'], ['once a minute']],
+      ['筒車', [720], ['12 時間で 1 回転'], ['once in 12 hours']],
+      ['分計車', [30], ['30 分で 1 回転'], ['once in 30 minutes']],
+    ] as const;
+    for (const [name, minutes, ja, en] of periods) {
+      expect([name, minutesOf(name)]).toEqual([name, minutes]);
+      for (const [language, numbers] of [['ja', ja], ['en', en]] as const) {
+        const row = HELP_TEXTS[language].parts.flatMap(({ rows }) => rows).find(([names]) => namesIn(names).includes(TEXTS[language].name(name)))!;
+        expect([name, language, numbers.filter((number) => !row[1].includes(number))]).toEqual([name, language, []]);
+      }
+    }
+    expect(DEFAULT_HISTORY_LIMIT / movements[0]!.beatsPerHour).toBeCloseTo(3.5, 1);
+    const notes = languages.map((language) => HELP_TEXTS[language].time[1]!.note!);
+    const count = DEFAULT_HISTORY_LIMIT.toLocaleString('en-US');
+    expect([notes[0]!.includes(`${count} 件`), notes[0]!.includes('約 3 時間半'), notes[1]!.includes(`${count} records`), notes[1]!.includes('three and a half hours')]).toEqual([true, true, true, true]);
   });
 
   it('どのモデルで選べる部品も、すべて「部品の役割」にある', () => {

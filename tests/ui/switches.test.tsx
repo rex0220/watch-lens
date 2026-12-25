@@ -1,8 +1,8 @@
 import { cleanup } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { TEXTS } from '../../src/text';
-import { button, buttonNames, choose, press, settle, shared, show, slide } from './page';
-import { frame, fullscreen } from './setup';
+import { background, button, buttonNames, choose, press, settle, shared, show, slide } from './page';
+import { frame, fullscreen, resetClock } from './setup';
 
 // ボタンを実際に押すテスト（付録 B.24 の B-03 で見送ったもの）: 言語・表示・故障の切り替え。
 
@@ -26,6 +26,45 @@ describe('言語の切り替え（UI-04）', () => {
     expect(await shared('en')).toBe(before);
     press('JA');
     expect(await shared()).toBe(before);
+  });
+
+  const scenes: Readonly<Record<string, readonly [before: () => void, after: () => void, cost?: number]>> = {
+    Run: [() => press('Run'), () => press('Pause')],
+    まとめて進める途中: [() => press('1 時間'), settle, 1],
+    計っているストップウォッチ: [
+      () => {
+        choose('stopwatch-1');
+        press('スタート');
+      },
+      () => {
+        press('ストップ');
+        settle();
+      },
+    ],
+  };
+  it.each(Object.entries(scenes))('%s: 切り替えても動き続け、切り替えないときと、同じ画面と状態になる', async (_name, [before, after, cost]) => {
+    const play = async (switching: boolean): Promise<readonly string[]> => {
+      resetClock(cost);
+      show();
+      before();
+      const start = background();
+      for (let count = 0; count < 30; count += 1) {
+        if (switching && (count === 5 || count === 20)) {
+          press(count === 5 ? 'EN' : 'JA');
+          expect([count, button('Pause').disabled]).toEqual([count, false]);
+        }
+        frame();
+      }
+      expect(button('Pause').disabled).toBe(false); // ここまで、ずっと動いていた
+      const seen = [start, background()];
+      after();
+      seen.push(background(), await shared());
+      cleanup();
+      return seen;
+    };
+    const kept = await play(false);
+    expect(new Set(kept).size).toBe(4); // 動いていて、止めると画面が変わる
+    expect(await play(true)).toEqual(kept);
   });
 });
 

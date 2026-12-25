@@ -11,9 +11,9 @@ const TODAY = new Date(2026, 0, 5, 10, 8, 0).getTime();
 const frames = new Map<number, FrameRequestCallback>();
 let booked = 0;
 
-/** 描画を 1 回進める */
+/** 描画を 1 回進める。計算が長引いていたら、終わった時刻に描く（時刻は後戻りしない） */
 export function frame(milliseconds = 16): void {
-  clock.now += milliseconds;
+  clock.now += Math.max(milliseconds, clock.spent);
   clock.spent = 0;
   const due = [...frames.values()];
   frames.clear();

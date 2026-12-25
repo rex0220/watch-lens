@@ -25,15 +25,19 @@ export function importedModules(source: string): string[] {
   return [...source.matchAll(pattern)].map((match) => match[2] ?? '');
 }
 
-/** ソース 1 つの違反。file は絶対パス。読み込んでよいのは、allowed の下のファイルだけ。 */
-export function violations(file: string, source: string, allowed: readonly string[] = [ENGINE]): string[] {
+/**
+ * ソース 1 つの違反。file は絶対パス。読み込んでよいのは、allowed の下のファイルだけ。
+ * prose は、文を持つファイル。案内の英語には「window」（窓）などのことばがあるので、使わない名前は、引用符の外だけで探す。読み込み先は、どちらでも全部見る。
+ */
+export function violations(file: string, source: string, allowed: readonly string[] = [ENGINE], prose = false): string[] {
   const code = stripComments(source);
+  const names = prose ? code.replace(/'(?:[^'\\\n]|\\.)*'/g, "''") : code;
   const outside = importedModules(code).filter((name) => {
     if (!name.startsWith('.')) return true;
     const target = resolve(dirname(file), name);
     return allowed.every((root) => relative(root, target).split(sep)[0] === '..');
   });
-  return [...outside.map((name) => `import ${name}`), ...(code.match(FORBIDDEN) ?? [])];
+  return [...outside.map((name) => `import ${name}`), ...(names.match(FORBIDDEN) ?? [])];
 }
 
 const filesIn = (root: string): string[] =>
@@ -82,12 +86,20 @@ describe('解説と辞書の境界（5.7・AD-19）', () => {
 
   it.each(filesIn(TEXT))('%s は、解説とエンジンの型のほかを使わない', (file) => {
     const source = readFileSync(file, 'utf8');
-    // 案内の英語には「window」（窓）などのことばがあるので、引用符の中は、読み込み先のほかは見ない
-    const outsideQuotes = source.replace(/'(?:[^'\\\n]|\\.)*'/g, (quoted) => (quoted.startsWith("'.") ? quoted : "''"));
-    expect(violations(file, outsideQuotes, [ENGINE, EXPLAIN, TEXT])).toEqual([]);
+    expect(violations(file, source, [ENGINE, EXPLAIN, TEXT], true)).toEqual([]);
     // エンジンと解説からは、型だけを読み込む
     const code = stripComments(source);
     expect([...code.matchAll(/^import (?!type\b).*from '\.\.\/.*$/gm)].map(([line]) => line)).toEqual([]);
+  });
+
+  it('辞書でも、読み込み先と、引用符の外の名前は見つける。文の中のことばは、違反にしない', () => {
+    const found = (source: string): string[] => violations(join(TEXT, 'x.ts'), source, [ENGINE, EXPLAIN, TEXT], true);
+    expect(found(`import 'react';`)).toEqual(['import react']);
+    expect(found(`import { x } from 'react';`)).toEqual(['import react']);
+    expect(found(`const f = await import('node:fs');`)).toEqual(['import node:fs']);
+    expect(found(`import { play } from '../ui/model/player';`)).toEqual(['import ../ui/model/player']);
+    expect(found(`const width = window.innerWidth; const t = \`\${Date.now()}\`;`)).toEqual(['window', 'Date']);
+    expect(found(`import type { Cause } from '../engine';\nconst note = 'In a narrow window, don\\'t look for the document.';`)).toEqual([]);
   });
 
   it('辞書のファイルを見つけている', () => {

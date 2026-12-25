@@ -161,6 +161,8 @@ export const HelpDialog = memo(function HelpDialog({ mode, timing, layout, langu
   const dialog = useRef<HTMLDialogElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const firstTop = useRef(startTop);
+  /** 開いたことがあるか。閉じた後に中身が替わっても、また開かないようにする */
+  const opened = useRef(false);
   /** 読んでいる所。閉じた後は 0 と読めるので、送るたびに覚える */
   const reading = useRef({ place, top: startTop });
   /** 押した所も離した所も、四角の外だったか */
@@ -172,7 +174,8 @@ export const HelpDialog = memo(function HelpDialog({ mode, timing, layout, langu
     if (element === null) return;
     if (reading.current.place !== place) reading.current = { place, top: 0 };
     // StrictMode は、この処理を 2 回行う。後始末では閉じない（閉じると close が来て、親が外す）
-    const opening = !element.open;
+    const opening = !opened.current;
+    opened.current = true;
     if (opening) {
       element.showModal();
       if (panel.current !== null) panel.current.scrollTop = firstTop.current;
@@ -185,8 +188,10 @@ export const HelpDialog = memo(function HelpDialog({ mode, timing, layout, langu
   const finish = (): void => {
     if (finished.current) return;
     finished.current = true;
+    // 送った直後は、scroll の出来事がまだ届いていないことがある。開いているうちに、いまの所を読む
+    const top = dialog.current?.open === true && panel.current !== null ? panel.current.scrollTop : reading.current.top;
     dialog.current?.close();
-    onClose(place, reading.current.top);
+    onClose(place, top);
   };
   const moveByKey = (event: KeyboardEvent<HTMLButtonElement>): void => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;

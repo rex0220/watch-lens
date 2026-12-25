@@ -13,17 +13,17 @@ export const helpEn: HelpTexts = {
     intro: {
       learn: 'See how force travels through a mechanical watch and moves its hands, one beat at a time. One beat is a single “tick” or “tock”. Try these steps in order.',
       lab: 'Put faults into a watch and see how its swing, its timekeeping and its ticking change. Try these steps in order.',
-      enjoy: 'The watch is running at real speed. Its hands were set to the current time when you chose [Watch].',
+      enjoy: 'When you choose [Watch], the hands are set to the current time and the watch runs at real speed. You can also change the speed or pause it.',
       stopwatch: 'This is a mechanical stopwatch. The button at the left end of the controls changes with each press: [Start] → [Stop] → [Back to 0]. A measurement keeps running while this help is open.',
     },
     before: {
-      learn: 'The steps assume a model you have just chosen. If the watch is running, press [Pause]. [Reset] takes you back to the initial state (the history is lost).',
-      lab: 'If the watch is running, press [Pause]. If it still has faults, first press [Back to before the faults] or [Open a watch without faults], whichever is shown.',
+      learn: 'The steps assume a model you have just chosen. If the watch is running, press [Pause]. [Reset] takes you back to the initial state (the history is lost). If you opened a shared URL, [Reset] takes you back to the state in that URL. Instead, choose another watch under [Model] and then this one again.',
+      lab: 'If the watch is running, press [Pause]. Then press [Reset] to start with no faults and no history. If you opened a shared URL, [Reset] takes you back to the state in that URL. Instead, choose another watch under [Model] and then this one again.',
       stopwatch: 'If the button at the left end does not say [Start], press it until it does (the measured time is lost).',
     },
     steps: {
       learn: [
-        ['Press [Step]', 'The watch moves on by one beat, slowly enough to see a tooth of the escape wheel slip off its pallet and push the balance through the pallet fork.'],
+        ['Press [Step]', 'The watch moves on by one beat, slowly enough to see a tooth of the escape wheel slip off its pallet and push the balance through the pallet fork. If your device is set to reduce motion, you only see the result.'],
         ['Press [Next stage] a few times', 'You stop at each stage of the beat in turn: [Rest], [Unlocking], [Impulse], [Drop] and [Rest]. [Current stage] tells you what is happening.'],
         ['Press [Step Back]', 'You go back. From the middle of a beat, you first return to its beginning.'],
         ['Press [Run], then [Pause]', 'The watch keeps running until you stop it. Change how fast with [Speed].'],
@@ -36,7 +36,7 @@ export const helpEn: HelpTexts = {
         ['Set [Speed] to [Real speed] and press [Run]', 'The ticking appears in the [Timegrapher] as a line of dots. If you cannot see it with [One screen], choose [Sound].'],
         ['Move the [Beat error] slider to the right', 'The line splits in two, because “tick” and “tock” are no longer evenly spaced.'],
         ['Move the [Dry balance pivots] slider to the right', 'Friction increases. The [Amplitude] gradually drops and the watch loses time, as the [Rate] shows. To see it sooner, press [Pause] and then [1 min] next to [Advance].'],
-        ['Press [Back to before the faults]', 'You return to the watch as it was before any fault.'],
+        ['Press [Back to before the faults]', 'You return to the watch as it was before any fault. If you press [Run] here, it follows the records and the same faults come back.'],
         ['Choose [Fourth wheel] under [Wheel to break a tooth off], press [Break a tooth], then [1 h] next to [Advance]', 'The hands jump each time the gap comes round, about once a minute. [Hand jumps] shows how often and by how much. The sound does not change, so the dots do not show it.'],
         ['Press [Back to before the faults], then [Remove fork] and [Run]', 'Nothing holds the teeth any more, so the gears keep racing until the mainspring has run down.'],
       ],
@@ -90,7 +90,7 @@ export const helpEn: HelpTexts = {
     {
       heading: 'Going forward',
       rows: [
-        ['[Step]', 'Moves on by one beat, shown slowly so that you can follow it.'],
+        ['[Step]', 'Moves on by one beat, shown slowly so that you can follow it. If your device is set to reduce motion, you only see the result.'],
         ['[Run], [Pause]', 'One keeps the watch running, and the other stops it.'],
         ['[Speed]', 'How fast [Run] goes: real speed, 1/10 or 1/50.'],
         ['[Advance]', 'Calculates from 1 minute to 1 day at once, without showing the motion in between. On the stopwatch, it goes from 10 seconds to 1 hour.'],

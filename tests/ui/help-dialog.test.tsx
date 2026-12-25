@@ -1,8 +1,9 @@
 import { cleanup, fireEvent, render } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { initialState } from '../../src/engine';
 import { SAMPLE_IDS, sampleMovement } from '../../src/samples';
 import { encodeShare } from '../../src/share';
-import { HELP_TEXTS, type HelpTab, type Language, LANGUAGES, TEXTS } from '../../src/text';
+import { HELP_TEXTS, type HelpSection, type HelpTab, type Language, LANGUAGES, TEXTS } from '../../src/text';
 import * as helpModel from '../../src/ui/model/help';
 import { HELP_TABS, helpParts, README_URLS, screenRows, topicOf } from '../../src/ui/model/help';
 import type { Layout, Mode } from '../../src/ui/model/look';
@@ -44,6 +45,8 @@ function showScreen({ mode, timing, layout, language }: Screen & { readonly lang
   if (mode !== 'learn') press(TEXTS[language].modes[mode]);
 }
 const plain = (text: string): string => helpParts(text).map((part) => part.text).join('');
+/** 見出しと表の文を、出る順に並べる */
+const told = (sections: readonly HelpSection[]): readonly string[] => sections.flatMap(({ heading, rows, note = '' }) => [heading, ...rows.flatMap(([name, text, look = '']) => [name, text, look]), note]);
 const content = (): HTMLElement => dialog().querySelector<HTMLElement>('[role="tabpanel"]')!;
 const title = (): string => document.getElementById(dialog().getAttribute('aria-labelledby')!)!.textContent;
 const tab = (id: HelpTab, language: Language = 'ja'): HTMLButtonElement => button(HELP_TEXTS[language].tabs[id], dialog());
@@ -86,9 +89,20 @@ describe('`?` のボタン（HLP-01）', () => {
     fireEvent.click(tab('screen', language));
     const rows = screenRows(mode, timing, layout).map((id) => texts.screen.rows[id]);
     expect([...content().querySelectorAll('dt')].map((each) => each.textContent)).toEqual(rows.map(([name]) => plain(typeof name === 'string' ? name : name[layout])));
-    // 印は、文字として残らない
+    // どのタブにも、辞書の文が、漏れなく、この順で出る。印は、文字として残らない
+    const { start, time, models, parts, words } = texts;
+    const topic = topicOf(mode, timing);
+    const written: Readonly<Record<HelpTab, readonly string[]>> = {
+      start: [start.intro[topic], ...(topic === 'enjoy' ? [] : [start.before[topic]]), ...steps.flatMap(([action, result], i) => [`${i + 1}`, action, result]), ...start.notes],
+      screen: [texts.screen.intro, ...rows.flatMap(([name, text]) => [typeof name === 'string' ? name : name[layout], text])],
+      time: told(time),
+      models: told(models),
+      parts: told(parts),
+      words: told(words),
+    };
     for (const id of HELP_TABS) {
       fireEvent.click(tab(id, language));
+      expect(content().textContent).toBe(written[id].map(plain).join(''));
       expect(content().textContent).not.toMatch(/[`[\]{}]/);
     }
     const link = dialog().querySelector('a')!;
@@ -122,6 +136,54 @@ describe('`?` のボタン（HLP-01）', () => {
     expect(buttonNames()).not.toContain(TEXTS.ja.enjoy.fullscreen);
     openHelp();
     expect(content().textContent).toContain('使えないブラウザーでは、このボタンは出ません');
+  });
+});
+
+describe('「始める前に」（HLP-07）', () => {
+  const FIRST = 'small-second-1';
+  const { beatsPerHour } = sampleMovement(FIRST);
+  /** 共有 URL の `#` から後ろ。ゼンマイが切れているか、アンクルが外れている */
+  const hashOf = (broken: boolean): string => {
+    const player = createPlayer(sampleMovement(FIRST), { opening: { state: { ...initialState(sampleMovement(FIRST)), beat: broken ? 0 : 42 * beatsPerHour }, place: { stage: 0, part: 0 } } });
+    if (broken) player.setFault({ type: 'remove', part: 'fork' });
+    return `#${encodeShare({ sample: FIRST, state: player.record.state, place: player.place })}`;
+  };
+  const breakFork = (): void => {
+    press('試す');
+    press('Step');
+    settle();
+    press('アンクルを外す');
+  };
+  /** 始める前の画面。3 つ目は、共有 URL から開いたか */
+  const states: readonly (readonly [name: string, reach: () => void, linked: boolean])[] = [
+    ['故障を入れて動いている', () => (show(), breakFork(), press('Run')), false],
+    ['「故障の前へ戻る」を押した後', () => (show(), breakFork(), press('故障の前へ戻る')), false],
+    ['過去の位置で、先に故障の記録がある', () => (show(), breakFork(), slide('history', 0)), false],
+    ['実時間で動いている', () => (show(), press('実時間')), false],
+    ['故障のある共有 URL', () => show({ hash: hashOf(true) }), true],
+    ['ゼンマイの切れた共有 URL', () => show({ hash: hashOf(false) }), true],
+  ];
+
+  it.each(states.flatMap(([name, reach, linked]) => (['learn', 'lab'] as const).map((mode) => [`${name}・${mode}`, reach, linked, mode] as const)))('%s: 書いたとおりにすれば、モデルを選んだすぐ後と同じに始められる', async (_name, reach, linked, mode) => {
+    show();
+    const fresh = await shared();
+    cleanup();
+    reach();
+    const chosenMode = TEXTS.ja.modes[mode];
+    if (button(chosenMode).getAttribute('aria-pressed') === 'false') press(chosenMode);
+    for (let count = 0; count < 5; count += 1) frame();
+    // 文の順: Pause → Reset。共有 URL なら、Reset の代わりに、モデルを選び直す
+    expect(helpParts(HELP_TEXTS.ja.start.before[mode]).flatMap(({ kind, text }) => (kind === 'name' ? [text] : []))).toEqual(['Pause', 'Reset', 'Reset', 'モデル']);
+    if (!button('Pause').disabled) press('Pause');
+    if (linked) {
+      choose('sweep-second-1');
+      choose(FIRST);
+    } else press('Reset');
+    expect([await shared(), button('最新へ').disabled, button(chosenMode).getAttribute('aria-pressed')]).toEqual([fresh, true, 'true']);
+    // 初めの手順（「試す」は Run、「学ぶ」は Step）で、故障の無い時計が動く
+    press(mode === 'lab' ? 'Run' : 'Step');
+    for (let count = 0; count < 200; count += 1) frame();
+    expect(await shared()).toMatch(/^#v=1&.*&beat=[1-9]/);
   });
 });
 
@@ -166,12 +228,26 @@ describe('閉じる（HLP-05）', () => {
     }
   });
 
-  it('閉じた知らせは 1 回だけ', () => {
+  it('閉じた知らせは 1 回だけ。送った直後で、scroll がまだ届いていなくても、いまの位置を渡す', () => {
     const onClose = vi.fn();
     render(<HelpDialog mode="learn" timing={false} layout="fit" language="ja" tab="start" place="a" startTop={30} onTab={vi.fn()} onClose={onClose} />);
+    expect(content().scrollTop).toBe(30);
+    scrollTo(140);
+    content().scrollTop = 194;
     pressEscape();
     deliverClose();
-    expect(onClose.mock.calls).toEqual([['a', 30]]);
+    expect(onClose.mock.calls).toEqual([['a', 194]]);
+  });
+
+  it('cancel の無い閉じ方で、close が届く前に中身が替わっても、また開かない', () => {
+    const onClose = vi.fn();
+    const at = (place: string) => <HelpDialog mode="learn" timing={false} layout="fit" language="ja" tab="start" place={place} startTop={0} onTab={vi.fn()} onClose={onClose} />;
+    const { rerender } = render(at('a'));
+    dialog().close();
+    rerender(at('b'));
+    expect(dialog().open).toBe(false);
+    deliverClose();
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it('中で押して外で離しても、外で押して中で離しても、中のクリックでも、閉じない（指でも）', () => {
@@ -304,8 +380,10 @@ describe('時計は止めない（HLP-04）', () => {
     readonly before: () => void;
     /** 使った後の操作。1 つごとに、画面と状態を比べる */
     readonly after: readonly (() => void)[];
-    /** 時刻を 1 回読むたびに過ぎる時間 */
+    /** 時刻を 1 回読むたびに過ぎる時間。計算に時間がかかるほど、まとめて進める途中が長くなる */
     readonly cost?: number;
+    /** 案内を使い終わっても、まだ動いているか */
+    readonly moving?: boolean;
   }
   const scenes: Readonly<Record<string, Scene>> = {
     '止まって、過去の位置にいる': {
@@ -322,9 +400,10 @@ describe('時計は止めない（HLP-04）', () => {
         settle();
       }),
     },
-    Run: { before: () => press('Run'), after: [() => press('Pause'), () => press('Step Back')] },
-    まとめて進める途中: { before: () => press('1 時間'), after: [settle, () => press('Step Back')], cost: 0.05 },
+    Run: { moving: true, before: () => press('Run'), after: [() => press('Pause'), () => press('Step Back')] },
+    まとめて進める途中: { moving: true, before: () => press('1 時間'), after: [settle, () => press('Step Back')], cost: 1 },
     計っているストップウォッチ: {
+      moving: true,
       before: () => {
         choose('stopwatch-1');
         press('眺める');
@@ -340,7 +419,7 @@ describe('時計は止めない（HLP-04）', () => {
       ],
     },
   };
-  const play = async ({ before, after, cost = 0 }: Scene, helped: boolean): Promise<readonly string[]> => {
+  const play = async ({ before, after, cost = 0, moving = false }: Scene, helped: boolean): Promise<readonly string[]> => {
     resetClock(cost);
     show();
     before();
@@ -349,7 +428,7 @@ describe('時計は止めない（HLP-04）', () => {
       if (helped) using[count]?.();
       frame();
     }
-    expect(dialogOrNull()).toBeNull();
+    expect([dialogOrNull(), button('Pause').disabled]).toEqual([null, !moving]);
     const seen = [start];
     for (const operate of after) {
       operate();
