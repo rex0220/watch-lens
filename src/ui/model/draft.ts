@@ -13,7 +13,7 @@ export interface Draft {
 }
 
 export interface Drafts {
-  /** 前のもの。古い順 */
+  /** 前のもの。古い順。打っている間だけは、打ち始める前に戻ったときのために、KEPT より 1 つ多く持つことがある */
   readonly past: readonly Draft[];
   readonly now: Draft;
   /** 戻したもの。近い順 */
@@ -23,23 +23,24 @@ export interface Drafts {
 }
 
 export const beginDrafts = (now: Draft): Drafts => ({ past: [], now, future: [], typing: null });
+const kept = (past: readonly Draft[]): readonly Draft[] => past.slice(-KEPT);
 const same = (a: Draft | undefined, b: Draft): boolean => a?.text === b.text && a.against === b.against;
 
 /** 変える。typing は、打っている欄の名前。貼り付け・写す・ファイル・ボタンなど、それだけで 1 回のものは省く */
 export function changeDraft(drafts: Drafts, next: Draft, typing: string | null = null): Drafts {
   const { past, now } = drafts;
   if (same(now, next)) return typing === null ? leaveField(drafts) : drafts;
-  if (typing === null || typing !== drafts.typing) return { past: [...past, now].slice(-KEPT), now: next, future: [], typing };
+  if (typing === null || typing !== drafts.typing) return { past: typing === null ? kept([...past, now]) : [...kept(past), now], now: next, future: [], typing };
   // 打ち始める前と同じになったら、変えなかったことにする
   return same(past.at(-1), next) ? { past: past.slice(0, -1), now: next, future: [], typing: null } : { past, now: next, future: [], typing };
 }
 
 /** 欄を離れた。この後に打つものは、別の 1 回になる */
-export const leaveField = (drafts: Drafts): Drafts => (drafts.typing === null ? drafts : { ...drafts, typing: null });
+export const leaveField = (drafts: Drafts): Drafts => (drafts.typing === null ? drafts : { ...drafts, past: kept(drafts.past), typing: null });
 
 export function undoDraft({ past, now, future }: Drafts): Drafts {
   const before = past.at(-1);
-  return before === undefined ? { past, now, future, typing: null } : { past: past.slice(0, -1), now: before, future: [now, ...future], typing: null };
+  return before === undefined ? { past, now, future, typing: null } : { past: kept(past).slice(0, -1), now: before, future: [now, ...future], typing: null };
 }
 
 export function redoDraft({ past, now, future }: Drafts): Drafts {

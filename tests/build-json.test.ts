@@ -164,6 +164,20 @@ describe('元に戻す・やり直す（BLD-07）', () => {
     expect(changeDraft(drafts, draft('04'), 'teeth')).toMatchObject({ past: [draft('0')], future: [] });
   });
 
+  it('200 回ぶんたまった後で、打ってから元の値に打ち直しても、いちばん古いものを失わない。戻れるのは 200 回まで', () => {
+    let drafts = beginDrafts(draft('0'));
+    for (let i = 1; i <= KEPT; i += 1) drafts = changeDraft(drafts, draft(`${i}`));
+    const { past } = drafts;
+    expect([past.length, past[0]]).toEqual([KEPT, draft('0')]);
+    const typed = changeDraft(changeDraft(drafts, draft('2000'), 'teeth'), draft('20'), 'teeth');
+    expect(changeDraft(typed, draft(`${KEPT}`), 'teeth').past).toEqual(past);
+    // 打ったまま欄を離れても、別の欄を打っても、そのまま戻しても、200 回まで
+    for (const ended of [leaveField(typed), changeDraft(typed, draft('x'))]) expect(ended.past.length).toBe(KEPT);
+    let steps = 0;
+    for (let now = changeDraft(typed, draft('y'), 'module'); undoDraft(now).now !== now.now; now = undoDraft(now)) steps += 1;
+    expect(steps).toBe(KEPT);
+  });
+
   it('でたらめな順で変えて戻しても、別に書いた一覧と同じ。覚えるのは 200 回前まで', () => {
     const next = randomNumbers(7);
     let drafts = beginDrafts(draft('はじめ'));

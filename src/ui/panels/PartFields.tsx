@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
-import { accepts, BEATS_PER_HOUR, type Field, LINK_FIELDS, MAX_NAME, PART_FIELDS, type Path, type Rule, VERSION } from '../../engine';
-import { type Build, type BuildLink, type BuildPart, chosenOf, type Chosen, type Group, groupOf, groupWith, isJson, keyOf, linksOf, moduleEdits, modulePaths, numberText } from '../model/build';
+import { accepts, type Field, LINK_FIELDS, MAX_NAME, PART_FIELDS, type Path, VERSION } from '../../engine';
+import { beatsRule, type Build, type BuildLink, type BuildPart, chosenOf, type Chosen, type Group, groupOf, groupWith, isJson, isWritable, keyOf, linksOf, moduleEdits, modulePaths, numberText } from '../model/build';
 import type { Made } from '../model/examine';
 import { type JsonEdit, type JsonNode, nodeAt, valueAt } from '../model/json-text';
 import { partColor } from '../model/parts';
@@ -129,11 +129,10 @@ interface NumberFieldProps {
 }
 /** 数の欄 */
 function NumberField({ editing, path, label, field: { rule, unit }, note, teethOf, edits, usual = '' }: NumberFieldProps) {
-  const { text, json, root, isWrong, onEdit, onPending, onLeave, words: { t: { fields: t } } } = editing;
+  const { build, text, json, root, isWrong, onEdit, onPending, onLeave, words: { t: { fields: t } } } = editing;
   const value = valueAt(json, path);
   const write = edits ?? ((written: string): readonly JsonEdit[] => [{ path, written }]);
-  /** 書き込めるか。場所の欄は、数 2 つの配列になっていなければ、JSON で直す */
-  const writable = rule.kind !== 'only' && write('0') !== null && (nodeAt(root, path) !== null || nodeAt(root, path.slice(0, -1))?.kind === 'object');
+  const writable = isWritable(build, root, path, rule);
   const put = (written: string, typing: Path | null): void => {
     const made = write(written);
     if (made !== null) onEdit(made, typing);
@@ -242,8 +241,6 @@ function unquoted(written: string): string {
 /** 「時計ぜんたい」の欄。名前・振動数・初めの時刻と、決まった値の、形式の版 */
 function WholeFields({ editing }: { readonly editing: Editing }) {
   const { text, json, root, isWrong, onEdit, onPending, onLeave, build, words: { t } } = editing;
-  const quartz = build.links.some(({ type }) => type === 'motor');
-  const beats: Rule = quartz ? { kind: 'only', value: 3600 } : BEATS_PER_HOUR;
   const words = (name: 'name' | 'start', range: string, read: Reading) => {
     const path: Path = [name];
     return (
@@ -269,7 +266,7 @@ function WholeFields({ editing }: { readonly editing: Editing }) {
       <div className="flex max-w-md flex-col gap-1.5">
         {words('name', t.fields.nameRange(MAX_NAME), (typed) => JSON.stringify(typed))}
         {/* クオーツの 1 時間のビート数は、決まっている */}
-        <NumberField editing={editing} path={['beatsPerHour']} label={t.fields.beatsPerHour} field={{ rule: beats, unit: null }} />
+        <NumberField editing={editing} path={['beatsPerHour']} label={t.fields.beatsPerHour} field={{ rule: beatsRule(build), unit: null }} />
         {words('start', t.fields.startRange, (typed) => {
           const time = typed.normalize('NFKC').trim();
           return TIME.test(time) ? JSON.stringify(time) : null;

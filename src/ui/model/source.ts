@@ -1,7 +1,7 @@
 import type { Movement } from '../../engine';
 import { type SampleId, sampleJson, sampleMovement } from '../../samples';
 import { isStopwatch } from './look';
-import { laidOut, readJson } from './json-text';
+import { bytesOf, laidOut, MAX_BYTES, readJson } from './json-text';
 
 // 動かしている機構の出どころ（docs/architecture.md 5.22・AD-45）。エンジンと図は、どれも同じ Movement として扱う。
 
@@ -35,8 +35,10 @@ const valueOf = ({ json }: Machine): unknown => {
   const read = readJson(json ?? '');
   return read.ok ? read.value : null;
 };
+/** 書き直した文字。改行が入ったり、数の書き方が変わったりして上限を超えるなら、検査を通った、元の文字のまま */
+const within = (made: string, { json }: Machine): string => (bytesOf(made) > MAX_BYTES ? (json ?? '') : made);
 /** 共有 URL に入れるための、空白を省いた機構 JSON */
-export const compactOf = (machine: Machine): string => JSON.stringify(valueOf(machine));
+export const compactOf = (machine: Machine): string => within(JSON.stringify(valueOf(machine)), machine);
 
 /** 作りかけが無いときに、「作る」で初めに写すモデル。いまのモデルで、ストップウォッチは写せないので、時計にする。共有された機構は、「写す」で選ぶまで写さない */
 export const startingModel = ({ source, movement }: Machine): SampleId => (source.kind === 'model' && !isStopwatch(movement) ? source.id : movement.kind === 'quartz' ? 'quartz-1' : 'small-second-1');
@@ -44,5 +46,5 @@ export const startingModel = ({ source, movement }: Machine): SampleId => (sourc
 /** 作りかけに写す文字。URL で受け取った機構は、空白を省いてあるので、書き直す */
 export function jsonOf(machine: Machine): string {
   const { source, json } = machine;
-  return source.kind === 'model' ? laidOut(sampleJson(source.id)) : source.kind === 'shared' ? laidOut(valueOf(machine)) : (json ?? '');
+  return source.kind === 'model' ? laidOut(sampleJson(source.id)) : source.kind === 'shared' ? within(laidOut(valueOf(machine)), machine) : (json ?? '');
 }

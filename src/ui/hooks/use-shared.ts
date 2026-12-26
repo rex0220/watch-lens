@@ -18,6 +18,13 @@ export function readAddress(): Arrival | Promise<Arrival> {
   const text = location.hash.replace(/^#/, '');
   return text === '' ? plain() : arrive(text, firstFigure());
 }
+/** ページを開いたとき。機構の入った URL だけは、展開し終えてから始める。待つ間に `#` の後ろが変わったら、そちらを読む（まだ、下の useAddressChange が聞いていない） */
+export function openAddress(start: (arrival: Arrival) => void): void {
+  const { hash } = location;
+  const read = readAddress();
+  if (!(read instanceof Promise)) return start(read);
+  void read.then((arrival) => (location.hash === hash ? start(arrival) : openAddress(start)));
+}
 /** すぐに読めるもの。機構の入った URL は、main.tsx が、読み終えてから App に渡す */
 export function firstArrival(): Arrival {
   const read = readAddress();

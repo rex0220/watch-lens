@@ -1,4 +1,4 @@
-import type { Movement, Part, Path } from '../../engine';
+import { BEATS_PER_HOUR, type Field, LINK_FIELDS, type Movement, type Part, PART_FIELDS, type Path, type Rule } from '../../engine';
 import type { JsonEdit, JsonNode } from './json-text';
 import { nodeAt } from './json-text';
 import { bodyKey, isPowerKey, type PartKey } from './parts';
@@ -113,6 +113,24 @@ export function modulePaths(build: Build, index: number): readonly Path[] {
 export function moduleEdits(build: Build, root: JsonNode, index: number, written: string): readonly JsonEdit[] | null {
   const paths = modulePaths(build, index);
   return paths.every((path) => nodeAt(root, path) !== null) ? paths.map((path) => ({ path, written })) : null;
+}
+
+/** 1 時間のビート数の範囲。クオーツでは、決まっている */
+export const beatsRule = ({ links }: Build): Rule => (links.some(({ type }) => type === 'motor') ? { kind: 'only', value: 3600 } : BEATS_PER_HOUR);
+/** その場所の値を、欄で書き換えられるか。決まった値、噛み合う歯車のどれかに無いモジュール、数 2 つの配列になっていない場所は、JSON で直す */
+export function isWritable(build: Build, root: JsonNode, path: Path, rule: Rule): boolean {
+  const [list, index, name] = path;
+  if (rule.kind === 'only' || (list === 'parts' && name === 'module' && moduleEdits(build, root, index as number, '0') === null)) return false;
+  return nodeAt(root, path) !== null || nodeAt(root, path.slice(0, -1))?.kind === 'object';
+}
+/** 検査の知らせの場所を、欄で直せるか。部品や接続の全体を指すものは、その枠へ移れるので true */
+export function canFix(build: Build, root: JsonNode, path: Path): boolean {
+  const [list, index, name] = path;
+  const own = (fields: Readonly<Record<string, Field>>, key: unknown): Rule | undefined => (typeof key === 'string' && Object.hasOwn(fields, key) ? fields[key]?.rule : undefined);
+  const type = build.parts.find((part) => part.index === index)?.type ?? '';
+  const rule = list === 'beatsPerHour' ? beatsRule(build) : list === 'connections' ? own(LINK_FIELDS, name) : list === 'parts' && Object.hasOwn(PART_FIELDS, type) ? own(PART_FIELDS[type as keyof typeof PART_FIELDS], name) : undefined;
+  if (rule === undefined) return true;
+  return isWritable(build, root, rule.kind === 'spot' && path.length === 3 ? [...path, 0] : path, rule);
 }
 
 /** 欄に打った文字を、JSON に書く数にする。全角の数字も受け付ける。数になっていなければ null */

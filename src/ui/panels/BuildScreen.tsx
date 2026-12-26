@@ -7,7 +7,7 @@ import { copyOf, type DraftBox, TABS } from '../hooks/use-draft';
 import { useForecast } from '../hooks/use-forecast';
 import type { Turn } from '../hooks/use-orbit';
 import { PoseContext, type Watch } from '../hooks/use-player';
-import { buildOf, chosenOf, groupWith, idsOf, keyOf, pointsAt } from '../model/build';
+import { buildOf, canFix, chosenOf, groupWith, idsOf, keyOf, pointsAt } from '../model/build';
 import { askText } from '../model/ask';
 import { type Centering, centeringOf } from '../model/center';
 import type { Draft } from '../model/draft';
@@ -121,8 +121,10 @@ export function BuildScreen({ draft, machine, turn, language, onRun }: BuildScre
     setNotice(null);
     move();
   };
-  /** 検査の結果から、その欄か、JSON の行へ移る。開いてから、下でフォーカスを移す */
-  const goTo = (target: Target): void => {
+  /** 検査の結果から、その欄か、JSON の行へ移る。欄で直せないものは、JSON へ。開いてから、下でフォーカスを移す */
+  const goTo = (wanted: Target): void => {
+    const fixable = wanted.tab === 'json' || build === null || read === null || canFix(build, read.root, wanted.path);
+    const target: Target = fixable ? wanted : { tab: 'json', path: wanted.path };
     draft.show(target.tab === 'parts' ? { tab: 'parts', chosen: target.chosen } : { tab: 'json' });
     setAim({ ...target });
   };

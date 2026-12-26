@@ -2,7 +2,9 @@ import { act, cleanup, fireEvent } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sampleJson } from '../../src/samples';
 import { BUILD_TEXTS, type Language, TEXTS } from '../../src/text';
+import { openAddress } from '../../src/ui/hooks/use-shared';
 import { laidOut } from '../../src/ui/model/json-text';
+import type { Arrival } from '../../src/ui/model/shared-look';
 import { type Json, part } from '../helpers';
 import { button, buttonNames, choose, field, pickFrom, press, settle, shared, show, showShared, type, visit } from './page';
 import { copied, frame } from './setup';
@@ -276,6 +278,41 @@ describe('欄・JSON・図・検査の対応（BLD-03・04・05・12）', () => 
     type(t.fields.beatsPerHour, '18000');
     expect(document.body.textContent).not.toContain(t.stale);
     expect(buttonNames()).not.toContain(t.why);
+  });
+
+  it('欄では直せないもの（決まった値、足りないモジュール）なら、「わけを見る」と検査の行は、JSON のその場所へ移る', () => {
+    const area = (): HTMLTextAreaElement => field(t.json.label) as HTMLTextAreaElement;
+    const picked = (): string => area().value.slice(area().selectionStart, area().selectionEnd);
+    const reasons = (): readonly HTMLButtonElement[] => [...document.querySelectorAll<HTMLButtonElement>(`ul[aria-label="${t.check.list}"] > li > button`)];
+    show();
+    build();
+    rewrite((now) => delete part(now, 'third-wheel').module);
+    for (const go of [() => press(t.why), () => fireEvent.click(reasons()[0]!)]) {
+      press(t.tabs.parts);
+      go();
+      expect(document.activeElement).toBe(area());
+      expect(JSON.parse(picked()).id).toBe('third-wheel');
+    }
+    cleanup();
+    localStorage.clear();
+    show();
+    choose('quartz-1');
+    build();
+    for (const [change, spot] of [
+      [(now) => (part(now, 'crystal').frequency = 32000), '32000'],
+      [(now) => (now.beatsPerHour = 7200), '7200'],
+      [(now) => (part(now, 'crystal').position = 5), '5'],
+      [(now) => (part(now, 'crystal').position = [0, 5000]), null],
+    ] satisfies readonly (readonly [(json: Json) => void, string | null])[]) {
+      rewrite(change);
+      press(t.tabs.parts);
+      press(t.why);
+      const { activeElement } = document;
+      // 数 2 つの配列なら、欄で直せる
+      if (spot === null) expect(activeElement).toBe(document.getElementById('build-parts-1-position-0'));
+      else expect([activeElement === area(), picked()]).toEqual([true, spot]);
+      write(laidOut(sampleJson('quartz-1')));
+    }
   });
 
   it('JSON を読めなければ、行と桁を出し、欄の代わりに、JSON を開くボタンを出す', () => {
@@ -614,6 +651,20 @@ describe('共有 URL（BLD-14・SHR-01〜03）', () => {
     open();
     for (let i = 0; i < 20; i += 1) await arrive();
     expect(chosenModel()).toBe(ja.machine.shared('え'));
+  });
+
+  it('ページを開いて、展開を待つ間に `#` が変わったら、変わった後のものを開く', async () => {
+    const [a, b] = [await makeUrl('え', 74), await makeUrl('び', 73)];
+    const opened = vi.fn<(arrival: Arrival) => void>();
+    history.replaceState(null, '', `/${a}`);
+    openAddress(opened);
+    history.replaceState(null, '', `/${b}`);
+    for (let i = 0; i < 20; i += 1) await arrive();
+    expect(opened.mock.calls.map(([{ machine }]) => machine.movement.name)).toEqual(['び']);
+    // 機構の入っていない URL は、待たずに開く
+    history.replaceState(null, '', '/');
+    openAddress(opened);
+    expect(opened).toHaveBeenCalledTimes(2);
   });
 
   it('展開を待つ間に、ほかのモデルを選んだら、後から届いたもので上書きしない', async () => {

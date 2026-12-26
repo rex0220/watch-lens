@@ -259,6 +259,36 @@ describe('縮める・展開する（AD-48）', () => {
     }
   });
 
+  it('数の書き方や改行で 64 KB の境目をまたいでも、作った URL は開け、受け取った機構は「作る」へ写せる', async () => {
+    const bytes = (text: string): number => new TextEncoder().encode(text).length;
+    /** ちょうど 64 KB の、空白の無い機構 JSON。written は、0.001 の書き方 */
+    const full = (written: string): string => {
+      const json = sample('small-second');
+      const ids = Array.from({ length: 10 }, (_, i) => `${'歯'.repeat(39)}${i}`);
+      for (const id of ids) json.parts.push({ id, type: 'gear', teeth: 10, module: 0.001 });
+      json.name = '';
+      const rest = (): number => MAX_BYTES - bytes(JSON.stringify(json).replaceAll('0.001', written));
+      while (rest() > 1500) json.connections.push({ type: 'fixed', parts: ids });
+      json.connections.push({ type: 'fixed', parts: ids.slice(0, 1) });
+      while (rest() > 121) json.connections.at(-1).parts.push(ids[json.connections.at(-1).parts.length]);
+      const left = rest();
+      json.name = '時'.repeat(Math.floor(left / 3)) + 'a'.repeat(left % 3);
+      return JSON.stringify(json).replaceAll('0.001', written);
+    };
+    // 改行を入れると 64 KB を超えるもの。空白を省いても、数の書き方がそろうと 64 KB を超えるもの
+    for (const text of [full('0.001'), full('1e-3')]) {
+      expect(bytes(text)).toBe(MAX_BYTES);
+      const { movement } = examine(text).made!;
+      const machine: Machine = { source: { kind: 'own' }, movement, json: text, against: null, serial: 1, packed: null };
+      const made = ownText((await pack(compactOf(machine)))!, createPlayer(movement), usual(), 'both', 'fit');
+      if (typeof made === 'string') throw new Error(made);
+      const { problem, machine: received } = await arrive(made.text, 'both');
+      expect(problem).toBeNull();
+      expect(examine(jsonOf(received)).made).not.toBeNull();
+      expect(JSON.parse(jsonOf(received))).toEqual(JSON.parse(text));
+    }
+  });
+
   it('64 KB を超えたら、そこで読むのをやめる。終わりまで展開しない', async () => {
     let made = 0;
     vi.stubGlobal(
