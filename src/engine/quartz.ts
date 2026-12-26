@@ -41,18 +41,20 @@ const ROOM = 25;
 const LEAST_VOLTAGE = 1.2;
 const YEAR = 365.25 * DAY;
 
+/**
+ * パルスの始まりから count 回めの振動が終わる、ビートの中の時刻（秒）。始まる前の振動は、負の回数で表す。
+ * 途中から数え始めたビートでは、2 進で割り切れない。小数を足し合わせず、整数どうしを最後に 1 度だけ割るので、いつもいちばん近い値になる（5.21）。
+ */
+const timeOf = ({ from }: Quartz, frequency: number, count: number): number => ((PULSE_AT - from) * frequency + 1000 * count) / (1000 * frequency);
 /** パルスの始まりの、ビートの中の時刻（秒） */
 const pulseStart = ({ from }: Quartz): number => (PULSE_AT - from) / 1000;
-/** ビートの終わりの、ビートの中の時刻（秒）。ほかの境目と同じく、パルスの始まりから数える */
-const beatEnd = (quartz: Quartz): number => pulseStart(quartz) + REACH;
+/** ビートの終わりの、ビートの中の時刻（秒） */
+const beatEnd = ({ from }: Quartz): number => (1000 - from) / 1000;
 
-/**
- * ビートの中の時刻までに、パルスの始まりから数えた振動の数。始まる前は負。
- * 途中から数え始めたビートでは、過ぎた時間から割り戻すと、丸めで 1 少なくなることがあるので、段階の境目と同じ式の時刻と比べる（5.21）。
- */
-function vibrationsAt(start: number, frequency: number, time: number): number {
-  const near = Math.round((time - start) * frequency);
-  return time < start + near / frequency ? near - 1 : near;
+/** ビートの中の時刻までに、パルスの始まりから数えた振動の数。始まる前は負。過ぎた時間から割り戻すと 1 少なくなることがあるので、振動の終わる時刻と比べる。 */
+function vibrationsAt(quartz: Quartz, frequency: number, time: number): number {
+  const near = Math.round((time - pulseStart(quartz)) * frequency);
+  return time < timeOf(quartz, frequency, near) ? near - 1 : near;
 }
 
 /** 温度による、振動数のずれ（ppm） */
@@ -72,10 +74,10 @@ export function quartzBeat(movement: QuartzMovement, state: State): QuartzBeat {
   const quartz = quartzOf(state);
   const push = pushOf(movement, quartz);
   const pulse = pulseOf(movement, push);
-  const start = pulseStart(quartz);
   const seconds = beatEnd(quartz);
-  const width = movement.motor.circuit.pulse / movement.motor.crystal.frequency;
-  const edges = [0, start, start + width, start + SETTLE, start + SETTLE, seconds];
+  const { circuit, crystal: { frequency } } = movement.motor;
+  const settled = timeOf(quartz, frequency, SETTLE * frequency);
+  const edges = [0, pulseStart(quartz), timeOf(quartz, frequency, circuit.pulse), settled, settled, seconds];
   const beat = state.beat + 1;
   if (!Number.isSafeInteger(beat)) throw new RangeError('数えられるビート数を超えました');
   return {
@@ -129,7 +131,7 @@ export function quartzPose(movement: QuartzMovement, beat: QuartzBeat, seconds: 
   const { stator, crystal } = movement.motor;
   const progress = moved / 180;
   const turned = partsTurned(quartz.steps, progress);
-  const vibrations = vibrationsAt(pulsed, crystal.frequency, time);
+  const vibrations = vibrationsAt(quartz, crystal.frequency, time);
   return {
     kind: 'quartz',
     phase,

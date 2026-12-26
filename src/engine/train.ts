@@ -1,6 +1,6 @@
 import type { MechanicalMovement, Movement } from './movement/compile';
 import { ZERO } from './ratio';
-import type { State } from './state';
+import { checkKind, type State } from './state';
 import { worksOf } from './works';
 
 // 輪列の位置（docs/architecture.md 5.17、AD-29）。ガンギ車の側の位置 x と、香箱の側の位置 X の 2 つがあり、どちらもビートで数える。
@@ -28,8 +28,9 @@ export const partsTurned = (beat: number, progress: number): bigint => BigInt(be
 export const turnedAt = ({ beat, train, quartz }: State): bigint => (quartz !== undefined ? BigInt(quartz.steps) * PARTS : train === undefined ? BigInt(beat) * PARTS : partsTurned(train.beat, train.progress));
 
 /** 欠けた歯のところで、飛んだ回数。x（PARTS を単位とする整数）だけで決まるので、境目で 2 度数えることは無い。 */
-export function jumpsAt(movement: MechanicalMovement, { faults }: State, turned: bigint): bigint {
-  const { gap } = worksOf(movement, faults);
+export function jumpsAt(movement: MechanicalMovement, state: State, turned: bigint): bigint {
+  checkKind(movement, state);
+  const { gap } = worksOf(movement, state.faults);
   if (gap === null) return 0n;
   const passed = (turned * gap.num) / (gap.den * PARTS); // その噛み合いを通った歯の数
   return passed < gap.at ? 0n : 1n + (passed - gap.at) / (gap.teeth - 1n);
@@ -89,6 +90,7 @@ function lastReached(movement: MechanicalMovement, state: State, from: number, b
 
 /** いまの故障のまま、ゼンマイ切れまでに、あと何ビート動けるか。歯が飛ぶぶんも数える（LAB-11）。 */
 export function beatsLeft(movement: MechanicalMovement, state: State): number {
+  checkKind(movement, state);
   const { num, den } = movement.winding.teethPerBeat;
   const now = state.train?.beat ?? state.beat;
   // 歯が欠けていると、これより早く切れる

@@ -1,5 +1,5 @@
 import type { MechanicalMovement, Movement } from './movement/compile';
-import { frozenState, type State } from './state';
+import { checkKind, frozenState, type State } from './state';
 import { teethPassed } from './train';
 import { driverAt } from './works';
 
@@ -73,6 +73,7 @@ export function frozenChange(change: FaultChange): FaultChange {
 
 /** 状態の故障を変える。変わらなければ、同じ状態を返す。 */
 export function changeFault(movement: Movement, state: State, change: FaultChange): State {
+  checkKind(movement, state);
   if (movement.kind === 'quartz') throw new Error('クオーツには、機械式の故障を入れられません');
   if (movement.control !== null) throw new Error('ストップウォッチには、故障を入れられません');
   const now = state.faults ?? NO_FAULTS;

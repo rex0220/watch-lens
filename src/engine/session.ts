@@ -143,6 +143,7 @@ export function createSession(movement: Movement, options: SessionOptions = {}):
   const opened = (): HistoryRecord => {
     const state = frozenState(options.start ?? initialState(movement));
     checkKind(movement, state);
+    if (options.clean !== undefined) checkKind(movement, options.clean.state);
     const { faults } = state;
     if (faults === undefined || options.clean === undefined) return recordOf(0, INITIAL, state, { clean: null, losses: NO_LOSSES });
     const clean = frozenBefore(options.clean.state, options.clean.place);

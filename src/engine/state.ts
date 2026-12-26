@@ -101,7 +101,7 @@ export function quartzOf({ quartz }: State): Quartz {
   return quartz;
 }
 
-/** 機構と状態の種類が合っていることを確かめる。取り違えても、もっともらしい値が出てしまうので、状態を受け取る入口で調べる（5.21）。 */
+/** 機構と状態の種類が合っていることを確かめる。取り違えても、もっともらしい値が出てしまうので、両方を受け取る公開の関数は、初めに調べる（5.21）。 */
 export function checkKind({ kind }: Movement, { quartz }: State): void {
   if ((kind === 'quartz') !== (quartz !== undefined)) throw new Error('機構と状態の、種類（機械式・クオーツ）が違います');
 }
@@ -118,6 +118,7 @@ export function initialState(movement: Movement): State {
 
 /** ゼンマイの残りの巻き数。負なら、機構と合わない状態。 */
 export function remainingTurns(movement: MechanicalMovement, state: State): Ratio {
+  checkKind(movement, state);
   const { winding } = movement;
   if (state.faults?.click === true) return ZERO; // コハゼが無ければ、一気にほどけている
   const used = teethUsed(movement, state);
@@ -125,7 +126,10 @@ export function remainingTurns(movement: MechanicalMovement, state: State): Rati
 }
 
 /** ゼンマイ切れか。残量が次の 1 ビートぶんに足りなければ、切れている（MOV-08）。次のビートで歯が飛ぶなら、そのぶんも要る。 */
-export const isUnwound = (movement: MechanicalMovement, state: State): boolean => state.faults?.click === true || !reaches(movement, state, (state.train?.beat ?? state.beat) + 1);
+export function isUnwound(movement: MechanicalMovement, state: State): boolean {
+  checkKind(movement, state);
+  return state.faults?.click === true || !reaches(movement, state, (state.train?.beat ?? state.beat) + 1);
+}
 
 /** ゼンマイのトルク（N·m）。残りの巻き数に対して直線で変わり、切れていれば 0。 */
 export function springTorque(movement: MechanicalMovement, state: State): number {
@@ -137,6 +141,7 @@ export function springTorque(movement: MechanicalMovement, state: State): number
 
 /** 満巻きまでに、あと何歯巻けるか。1 歯に満たないぶんは、コハゼがかからないので巻けない（MOV-12）。 */
 export function roomTeeth(movement: MechanicalMovement, state: State): number {
+  checkKind(movement, state);
   if (state.faults?.click === true) return 0; // 巻いても、角穴車が戻る
   // 小数で求めると、ちょうど 1 歯ぶん空いたところで 0.99999… になるので、整数だけで計算する
   const used = teethUsed(movement, state);
@@ -145,6 +150,7 @@ export function roomTeeth(movement: MechanicalMovement, state: State): number {
 
 /** ゼンマイを、角穴車の歯の数で巻く。満巻きを超えるぶんは巻かない。コハゼかゼンマイが無ければ巻けない。実際に巻けた歯の数も返す。 */
 export function windMainspring(movement: Movement, state: State, teeth: number): { readonly state: State; readonly teeth: number } {
+  checkKind(movement, state);
   if (movement.kind === 'quartz') return { state, teeth: 0 };
   if (!Number.isSafeInteger(teeth) || teeth < 1) throw new RangeError('巻く歯の数は、1 以上の整数にしてください');
   const added = Math.min(teeth, roomTeeth(movement, state));
@@ -180,6 +186,7 @@ export function settingTurns(movement: Movement, index: number, milliseconds: nu
 
 /** 歯が飛んだぶん、分針の余分に進んだ時間（秒）。飛ぶのが分針より先（ガンギ車の側）でなければ 0（LAB-08）。 */
 export function clockJumped(movement: MechanicalMovement, state: State, turned = turnedAt(state)): number {
+  checkKind(movement, state);
   const { gap } = worksOf(movement, state.faults);
   if (gap === null || gap.springSide[minuteBody(movement)] !== true) return 0;
   return toNumber(ratio(jumpsAt(movement, state, turned) * gap.den * 3600n, gap.num * BigInt(movement.beatsPerHour)));
@@ -222,7 +229,10 @@ export function clockRun(movement: Movement, state: State, share = 0, turned = t
 }
 
 /** 動き始めてから run 秒だけ進んだときの、時計の時刻（0 時からの秒数、0 以上 86,400 未満）。 */
-export const clockAfter = ({ startSeconds }: Movement, { hands }: State, run: number): number => (startSeconds + hands / 1000 + run) % DAY;
+export function clockAfter(movement: Movement, state: State, run: number): number {
+  checkKind(movement, state);
+  return (movement.startSeconds + state.hands / 1000 + run) % DAY;
+}
 
 /** 時計の時刻（0 時からの秒数、0 以上 86,400 未満）。share と turned は、clockRun と同じ。 */
 export function clockTime(movement: Movement, state: State, share = 0, turned = turnedAt(state)): number {
@@ -230,7 +240,10 @@ export function clockTime(movement: Movement, state: State, share = 0, turned = 
 }
 
 /** 角穴車の位置（巻いた歯の数）。コハゼが無ければ、ゼンマイがほどけ切ったところ（使った歯の数）まで戻っている。図に使うので、整数とは限らない。 */
-export const ratchetTeeth = (movement: MechanicalMovement, state: State): number => (state.faults?.click === true ? toNumber(teethUsed(movement, state)) : state.wound);
+export function ratchetTeeth(movement: MechanicalMovement, state: State): number {
+  checkKind(movement, state);
+  return state.faults?.click === true ? toNumber(teethUsed(movement, state)) : state.wound;
+}
 
 /** 香箱の軸（角穴車）の角度（度、時計回り）。wound は、巻く途中の姿のために、整数でなくてもよい。 */
 export function ratchetAngle({ winding }: MechanicalMovement, wound: number): number {

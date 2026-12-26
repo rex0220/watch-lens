@@ -230,6 +230,26 @@ describe('実時間（QTZ-08・UI-10）', () => {
     }
   });
 
+  it('途中から数え始めたビートを、ちょうど終わりまで動かすと、次の記録の初めにいる。「前の段階」と Step Back で、そのビートへ戻れる（端数 1,000 通り）', () => {
+    for (let inside = 0; inside < 1000; inside += 1) {
+      const player = make();
+      const toEnd = (): void => {
+        player.sync(inside, false);
+        player.advance((1125 - inside) / 1000, always); // ミリ秒から求めた、ビートの終わり
+        player.pause();
+      };
+      toEnd();
+      expect([inside, player.record.position, player.seconds]).toEqual([inside, 2, 0]);
+      player.previousStage();
+      expect([inside, player.record.position, player.pose.phase]).toEqual([inside, 1, 'rest']);
+      player.reset();
+      toEnd();
+      player.stepBack();
+      player.advance(10, always);
+      expect([inside, player.record.position, player.seconds]).toEqual([inside, 1, 0]);
+    }
+  });
+
   it('初めのビートの途中で合わせたときも、「前の段階」で戻れる。動き始める前に合わせただけなら、戻れない', () => {
     const player = make();
     player.goToStage(2);
@@ -543,7 +563,8 @@ describe('値と解説（QTZ-01・QTZ-04・GEN-04）', () => {
     const player = make();
     const reading = inspect(movement, player.record.state);
     const factsOf = (language: Language, key: ReturnType<typeof partKeys>[number]) => partDetails(player, reading, key, textsFor(language, 'quartz'));
-    const { source } = textsFor('ja', 'quartz').part;
+    // 画面の辞書を使わずに書く。辞書の取り違えも見つけるため
+    const MARKS = { ja: { data: '（資料）', estimate: '（見積もり）', assumed: '（仮）' }, en: { data: '(data)', estimate: '(estimate)', assumed: '(placeholder)' } } as const;
     const seen: string[] = [];
     for (const key of partKeys(movement)) {
       const { name, facts } = factsOf('ja', key);
@@ -554,8 +575,8 @@ describe('値と解説（QTZ-01・QTZ-04・GEN-04）', () => {
         continue;
       }
       seen.push(name);
-      expect([name, facts.map(({ value }) => value)]).toEqual([name, expected.map(([value, from]) => (from === null ? value : source[from](value)))]);
-      const marks = Object.entries({ data: '(data)', estimate: '(estimate)', assumed: '(placeholder)' });
+      expect([name, facts.map(({ value }) => value)]).toEqual([name, expected.map(([value, from]) => (from === null ? value : value + MARKS.ja[from]))]);
+      const marks = Object.entries(MARKS.en);
       expect([name, factsOf('en', key).facts.map(({ value }) => marks.find(([, mark]) => value.endsWith(mark))?.[0] ?? null)]).toEqual([name, expected.map(([, from]) => from)]);
     }
     expect(seen.sort()).toEqual(Object.keys(SOURCES).sort());

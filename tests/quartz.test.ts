@@ -2,13 +2,23 @@ import { describe, expect, it } from 'vitest';
 import {
   type Beat,
   beatFrom,
+  beatsLeft,
+  breakable,
+  changeFault,
+  clockAfter,
+  clockJumped,
+  clockRun,
   clockTime,
   compileMovement,
   consumptionOf,
   createSession,
   driftAt,
+  type FaultChange,
   initialState,
   inspect,
+  isUnwound,
+  jumpsAt,
+  type Movement,
   parseMovement,
   placeOf,
   poseAt,
@@ -20,12 +30,17 @@ import {
   type QuartzBeat,
   quartzOf,
   quartzRun,
+  ratchetTeeth,
   REACH,
+  remainingTurns,
   restartCount,
+  restingPose,
   restoreState,
+  roomTeeth,
   runPulse,
   secondAt,
   setHands,
+  springTorque,
   type State,
   toNumber,
   turnAt,
@@ -327,9 +342,19 @@ describe('1 ビートと姿（QTZ-03）', () => {
   it('途中から数え始めたビートでも、境目の直前・ちょうど・直後の段階と振動の数が合う（端数 1,000 通り）', () => {
     const tiny = 1e-9;
     for (let inside = 0; inside < 1000; inside += 1) {
-      const beat = beatOf(restartCount(movement, start, 0, inside));
-      const [, drive, settle, redrive, rest] = beat.segments;
+      const state = restartCount(movement, start, 0, inside);
+      const beat = beatOf(state);
       const at = (seconds: number): string => (({ phase, count }) => `${phase} ${count}`)(poseAt(movement, beat, seconds));
+      const [, drive, settle, redrive, rest] = beat.segments;
+      // 振動 count 回めの時刻は、整数の分子と分母を作ってから 1 度だけ割る。どちらも 2^53 より小さいので、いちばん近い値になる
+      const time = (count: number): number => ((1000 - inside) * 32_768 + 1000 * count) / 32_768_000;
+      expect([inside, drive!.from, settle!.from, rest!.from, beat.seconds]).toEqual([inside, ...[0, 256, 1024, 4096].map(time)]);
+      // 終わりは、ミリ秒から求めた値とも同じ。そこまでは合わせ直せて、少しでも過ぎれば断る
+      expect([inside, beat.seconds]).toEqual([inside, (1125 - inside) / 1000]);
+      expect(quartzOf(restartCount(movement, state, beat.seconds, 0)).steps).toBe(1);
+      expect(() => restartCount(movement, state, beat.seconds + tiny, 0)).toThrow(RangeError);
+      // どの振動も、その時刻にちょうど数え終わる
+      for (const count of [1, 100 + inside, 3000 + inside]) expect([inside, at(time(count))]).toEqual([inside, `${count < 256 ? 'drive' : count < 1024 ? 'settle' : 'rest'} ${count}`]);
       const seen = [drive!.from, settle!.from, rest!.from, beat.seconds].flatMap((edge) => [at(edge - tiny), at(edge), at(edge + tiny)]);
       const expected = ['count 32767', 'drive 0', 'drive 0', 'drive 255', 'settle 256', 'settle 256', 'settle 1023', 'rest 1024', 'rest 1024', 'rest 4095', 'rest 4096', 'rest 4096'];
       expect([inside, seen, redrive!.seconds]).toEqual([inside, expected, 0]);
@@ -432,16 +457,48 @@ describe('状態と履歴（QTZ-03・STP-02・AD-41）', () => {
     expect(() => quartzOf(initialState(sampleMovement('small-second-1')))).toThrow('クオーツの状態ではありません');
   });
 
-  it('機構と状態の種類が違えば、時刻も、ビートも、履歴も作らない（AD-37）', () => {
+  it('機構と状態の種類が違えば、両方を受け取るどの関数も断る（AD-37）', () => {
     const mechanical = sampleMovement('small-second-1');
     const [quartz, wound] = [initialState(movement), initialState(mechanical)];
-    const mixed: readonly (() => unknown)[] = [
-      () => clockTime(movement, wound), () => clockTime(mechanical, quartz),
-      () => beatFrom(movement, wound), () => beatFrom(mechanical, quartz),
-      () => inspect(movement, wound), () => inspect(mechanical, quartz),
-      () => createSession(movement, { start: wound }), () => createSession(mechanical, { start: quartz }),
-    ];
-    for (const make of mixed) expect(make).toThrow(/種類（機械式・クオーツ）が違います|クオーツの状態ではありません/);
+    const knob = { type: 'knob', knob: 'trainOil', level: 1 } as const;
+    const place = { stage: 0, part: 0 };
+    // どちらの種類でも使う関数
+    const both: Readonly<Record<string, (each: Movement, state: State) => unknown>> = {
+      clockRun, clockTime, beatFrom, restingPose, inspect,
+      clockAfter: (each, state) => clockAfter(each, state, 0),
+      windMainspring: (each, state) => windMainspring(each, state, 1),
+      changeFault: (each, state) => changeFault(each, state, knob),
+      start: (each, state) => createSession(each, { start: state }),
+      clean: (each, state) => createSession(each, { clean: { state, place } }),
+    };
+    for (const [name, call] of Object.entries(both)) {
+      for (const make of [() => call(movement, wound), () => call(mechanical, quartz)]) expect(make, name).toThrow('機構と状態の、種類（機械式・クオーツ）が違います');
+    }
+    // 機械式だけで使う関数。状態の型は 1 つなので、クオーツの状態も渡せてしまう
+    const wounds: Readonly<Record<string, () => unknown>> = {
+      remainingTurns: () => remainingTurns(mechanical, quartz),
+      isUnwound: () => isUnwound(mechanical, quartz),
+      springTorque: () => springTorque(mechanical, quartz),
+      roomTeeth: () => roomTeeth(mechanical, quartz),
+      ratchetTeeth: () => ratchetTeeth(mechanical, quartz),
+      clockJumped: () => clockJumped(mechanical, quartz),
+      jumpsAt: () => jumpsAt(mechanical, quartz, 0n),
+      beatsLeft: () => beatsLeft(mechanical, quartz),
+    };
+    for (const [name, make] of Object.entries(wounds)) expect(make, name).toThrow('機構と状態の、種類（機械式・クオーツ）が違います');
+  });
+
+  it('故障の前の時計も、種類が違えば、履歴を作る前に断る。合っていれば戻せる（AD-34・AD-37）', () => {
+    const mechanical = sampleMovement('small-second-1');
+    const place = { stage: 0, part: 0 };
+    const mesh = breakable(mechanical).at(-1)!.mesh;
+    const changes: readonly FaultChange[] = [{ type: 'knob', knob: 'trainOil', level: 1 }, { type: 'remove', part: 'fork' }, { type: 'remove', part: 'click' }, { type: 'tooth', mesh }];
+    for (const change of changes) {
+      const state = changeFault(mechanical, initialState(mechanical), change);
+      expect(() => createSession(mechanical, { start: state, clean: { state: initialState(movement), place } })).toThrow('種類（機械式・クオーツ）が違います');
+      const session = createSession(mechanical, { start: state, clean: { state: initialState(mechanical), place } });
+      expect([change, session.restore('all'), session.current.state]).toEqual([change, true, initialState(mechanical)]);
+    }
   });
 
   it('外から来た値の検査: 合わない項目の名前を返す', () => {

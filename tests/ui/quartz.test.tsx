@@ -150,10 +150,15 @@ describe('クオーツの画面（QTZ-06・QTZ-10）', () => {
       return [far * Math.cos(turn), far * Math.sin(turn)];
     };
     expect(watch().querySelectorAll('[data-north]')).toHaveLength(1);
+    // 印は白く、N 極の半円（回す前の図の右側。弧を時計回りに描く）の中に収まる
+    const mark = watch().querySelector('[data-north]')!;
+    const half = /^M0 -([\d.]+)A\1 \1 0 0 1 0 \1Z$/.exec(north().getAttribute('d')!);
+    expect(mark.getAttribute('fill')).toBe('var(--color-ink)');
+    const [cx, r] = [Number(mark.getAttribute('cx')), Number(mark.getAttribute('r'))];
+    expect([r > 1, cx - r > 0, cx + r < Number(half?.[1]), mark.getAttribute('cy') ?? '0']).toEqual([true, true, true, '0']);
     const [rest, [x, y]] = [magnet(), dot()];
-    expect(Math.hypot(x, y)).toBeGreaterThan(2);
     middle();
-    expect(Math.abs(magnet() - rest)).toBeCloseTo(139, 0);
+    expect(magnet() - rest).toBeCloseTo(139, 0); // 時計回り
     press(t.stage.names.rest);
     press(t.stage.next); // 次のビートの初めで、ちょうど止まる向きになる
     expect(dot()).toEqual([expect.closeTo(-x, 6), expect.closeTo(-y, 6)]);

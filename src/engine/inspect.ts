@@ -4,7 +4,7 @@ import type { MechanicalMovement, Movement, QuartzMovement } from './movement/co
 import type { HandKind } from './movement/types';
 import { type Consumption, consumptionOf, quartzBeat, quartzRate, roomTemperature } from './quartz';
 import { add, fractionOfTurn, multiply, type Ratio, ratio, toNumber, ZERO } from './ratio';
-import { remainingTurns, springTorque as torqueOfSpring, type State } from './state';
+import { checkKind, remainingTurns, springTorque as torqueOfSpring, type State } from './state';
 import { bodyTurns, PARTS, partsTurned, turnedAt } from './train';
 import { worksOf } from './works';
 
@@ -132,6 +132,7 @@ export function inspect(movement: MechanicalMovement, state: State): MechanicalR
 export function inspect(movement: QuartzMovement, state: State): QuartzReading;
 export function inspect(movement: Movement, state: State): Reading;
 export function inspect(movement: Movement, state: State): Reading {
+  checkKind(movement, state);
   if (movement.kind === 'quartz') return inspectQuartz(movement, state);
   const { stopwatch } = state;
   // 途中で押さえていれば、ガンギ車も途中にいる

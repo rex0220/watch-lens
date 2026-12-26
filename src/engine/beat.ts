@@ -325,6 +325,7 @@ const forkAt = ({ fork }: Escapement, balance: number): number => (-Math.min(Mat
 export function restingPose(movement: MechanicalMovement, state: State): MechanicalPose;
 export function restingPose(movement: Movement, state: State): Pose;
 export function restingPose(movement: Movement, state: State): Pose {
+  checkKind(movement, state);
   if (movement.kind === 'quartz') return quartzPose(movement, quartzBeat(movement, state), 0);
   const { swing, stopwatch, train } = state;
   const { escapement, offset } = worksOf(movement, state.faults);
