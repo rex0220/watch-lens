@@ -1,4 +1,4 @@
-import { beatFrom, initialState, type Movement } from '../../engine';
+import { beatFrom, initialState, type MechanicalMovement } from '../../engine';
 import type { Player } from './player';
 import { soundsIn, STRIKES } from './sounds';
 
@@ -20,7 +20,7 @@ export interface Standard {
   readonly first: number;
 }
 
-export function standardOf(movement: Movement): Standard {
+export function standardOf(movement: MechanicalMovement): Standard {
   const beat = beatFrom(movement, initialState(movement));
   if (typeof beat === 'string') throw new Error('動かない見本です');
   const angleAt = (at: string): number => beat.segments.find(({ phase }) => phase === at)?.angle ?? 0;

@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import type { Text } from '../../text';
 import { digits, fixed, signed } from '../../text/format';
 import { jumpsSoFar } from '../model/lab';
-import type { Player } from '../model/player';
+import type { MechanicalPlayer } from '../model/player';
 import { STRIKES } from '../model/sounds';
 import { dotsOf, listen, type Listening, measureSounds, REACH, SPAN, type Standard, standardOf, wholeTick } from '../model/timegrapher';
 import { Panel } from './Panel';
@@ -108,7 +108,7 @@ function StrikesChart({ listening, standard: { nominal }, text: { timegrapher: t
 }
 
 /** タイムグラファーの値と図（LAB-07・LAB-08）。 */
-export function SoundValues({ player, text }: { readonly player: Player; readonly text: Text }) {
+export function SoundValues({ player, text }: { readonly player: MechanicalPlayer; readonly text: Text }) {
   const { timegrapher: t, meters } = text;
   const { movement, record, pose } = player;
   const standard = useMemo(() => standardOf(movement), [movement]);
@@ -141,7 +141,7 @@ export function SoundValues({ player, text }: { readonly player: Player; readonl
   );
 }
 
-export function TimegrapherPanel(props: { readonly player: Player; readonly text: Text }) {
+export function TimegrapherPanel(props: { readonly player: MechanicalPlayer; readonly text: Text }) {
   return (
     <Panel title={props.text.timegrapher.title}>
       <SoundValues {...props} />

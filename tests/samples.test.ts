@@ -1,11 +1,11 @@
 import { createHash } from 'node:crypto';
 import { readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { beatFrom, initialState, inspect, isUnwound, type Movement, type State, toNumber } from '../src/engine';
+import { beatFrom, initialState, inspect, isUnwound, type MechanicalMovement, type State, toNumber } from '../src/engine';
 import { isSampleId, SAMPLE_IDS, sampleMovement } from '../src/samples';
 import { bodyWith, compiled, sample } from './helpers';
 
-const NAMES = { 'small-second-1': 'small-second', 'sweep-second-1': 'sweep-second', 'low-beat-1': 'low-beat', 'eight-day-1': 'eight-day', 'stopwatch-1': 'stopwatch' } as const;
+const NAMES = { 'small-second-1': 'small-second', 'sweep-second-1': 'sweep-second', 'low-beat-1': 'low-beat', 'eight-day-1': 'eight-day', 'stopwatch-1': 'stopwatch', 'quartz-1': 'quartz' } as const;
 const hour = 3600;
 
 describe('見本の時計（UI-07・5.5）', () => {
@@ -19,6 +19,7 @@ describe('見本の時計（UI-07・5.5）', () => {
       'low-beat-1': 'd4b08e6a88649251',
       'eight-day-1': '235f813f6be881ff',
       'stopwatch-1': 'e2c463ce252884dd',
+      'quartz-1': '58aa83e25b394609',
     });
   });
 
@@ -54,7 +55,7 @@ describe('見本の時計（UI-07・5.5）', () => {
    * 切れるまで、とびとびに動かす。1 ビートの結果はトルクと振り角だけで決まり、どちらもゆっくり変わるので、間を飛ばしてよい。
    * すべてのビートを続けて動かした記録は、付録 C.3 にある。visit には、止まる直前の状態も渡す。
    */
-  const sweep = (movement: Movement, visit: (state: State) => void): string => {
+  const sweep = (movement: MechanicalMovement, visit: (state: State) => void): string => {
     const end = Math.floor(movement.winding.fullTeeth / toNumber(movement.winding.teethPerBeat));
     let state = initialState(movement);
     for (let i = 0; i <= 60; i += 1) {

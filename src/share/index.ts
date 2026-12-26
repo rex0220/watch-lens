@@ -20,12 +20,12 @@ export type LookKey = (typeof LOOK_KEYS)[number];
 /** 見え方の鍵と、書いてある文字。初めの見え方と同じものは書かない */
 export type LookText = Readonly<Partial<Record<LookKey, string>>>;
 
-type Kind = 'clock' | 'stopwatch' | 'faulty';
+type Kind = 'clock' | 'stopwatch' | 'faulty' | 'quartz';
 interface Format {
   readonly kind: Kind;
   readonly keys: readonly string[];
 }
-/** 版ごとの、書くものと鍵の順。1 は時計、2 はストップウォッチ、3 は故障のある時計。4〜6 は、1〜3 に、見え方と、故障を入れる前の時計を足したもの */
+/** 版ごとの、書くものと鍵の順。1 は時計、2 はストップウォッチ、3 は故障のある時計。4〜6 は、1〜3 に、見え方と、故障を入れる前の時計を足したもの。7 はクオーツで、見え方も書ける（5.21） */
 const FORMATS = {
   '1': { kind: 'clock', keys: ['v', 'm', 'beat', 'wound', 'hands', 'swing', 'elapsed', 'stage', 'part'] },
   '2': { kind: 'stopwatch', keys: ['v', 'm', 'beat', 'wound', 'swing', 'elapsed', 'pushes', 'from', 'zero', 'stage', 'part'] },
@@ -33,13 +33,15 @@ const FORMATS = {
   '4': { kind: 'clock', keys: ['v', 'm', 'beat', 'wound', 'hands', 'swing', 'elapsed', 'stage', 'part', ...LOOK_KEYS] },
   '5': { kind: 'stopwatch', keys: ['v', 'm', 'beat', 'wound', 'swing', 'elapsed', 'pushes', 'from', 'zero', 'stage', 'part', ...LOOK_KEYS] },
   '6': { kind: 'faulty', keys: ['v', 'm', 'beat', 'wound', 'hands', 'swing', 'elapsed', 'faults', 'tooth', 'train', 'before', 'stage', 'part', ...LOOK_KEYS] },
+  '7': { kind: 'quartz', keys: ['v', 'm', 'beat', 'hands', 'elapsed', 'from', 'stage', 'part', ...LOOK_KEYS] },
 } as const satisfies Readonly<Record<string, Format>>;
 type Version = keyof typeof FORMATS;
 /** 足す鍵が無いときと、あるときの版 */
-const VERSIONS = { clock: ['1', '4'], stopwatch: ['2', '5'], faulty: ['3', '6'] } as const satisfies Readonly<Record<Kind, readonly [Version, Version]>>;
+const VERSIONS = { clock: ['1', '4'], stopwatch: ['2', '5'], faulty: ['3', '6'], quartz: ['7', '7'] } as const satisfies Readonly<Record<Kind, readonly [Version, Version]>>;
 const ALL_KEYS: ReadonlySet<string> = new Set(Object.values(FORMATS).flatMap(({ keys }) => keys));
-/** 持つときだけ書く鍵。押さえた位置、欠けた歯、輪列の位置、故障を入れる前の時計、見え方 */
+/** 持つときだけ書く鍵。押さえた位置、欠けた歯、輪列の位置、故障を入れる前の時計、見え方。クオーツの `from` は、数え始めた位置で、いつも書く */
 const OPTIONAL: ReadonlySet<string> = new Set(['from', 'tooth', 'train', 'before', ...LOOK_KEYS]);
+const isOptional = (kind: Kind, key: string): boolean => OPTIONAL.has(key) && !(kind === 'quartz' && key === 'from');
 const isVersion = (value: string | undefined): value is Version => value !== undefined && Object.hasOwn(FORMATS, value);
 
 export interface Shared<Id extends string = string> {
@@ -62,12 +64,12 @@ export type ShareResult<Id extends string> = { readonly ok: true; readonly share
 
 /** `#` の後ろに書く文字を作る。ビート数が多すぎて、開けるものにならなければ null。 */
 export function encodeShare({ sample, state, place, clean, look = {} }: Shared): string | null {
-  const { stopwatch, faults, train } = state;
+  const { stopwatch, faults, train, quartz } = state;
   if (state.beat > MAX_SHARED_BEATS || (stopwatch !== undefined && stopwatch.pushes > MAX_SHARED_BEATS) || (train !== undefined && train.beat > MAX_SHARED_BEATS)) return null;
   const before = faults === undefined ? undefined : clean;
   // 足すものが無ければ、前からの版で書く。前からのページでも開ける（SHR-01）
   const extended = before !== undefined || Object.keys(look).length > 0;
-  const version = VERSIONS[faults !== undefined ? 'faulty' : stopwatch === undefined ? 'clock' : 'stopwatch'][extended ? 1 : 0];
+  const version = VERSIONS[quartz !== undefined ? 'quartz' : faults !== undefined ? 'faulty' : stopwatch === undefined ? 'clock' : 'stopwatch'][extended ? 1 : 0];
   // String は、読み戻すとビットまで同じ値になる、いちばん短い 10 進で書く（言語仕様）
   const values: Readonly<Record<string, string | number | undefined>> = {
     v: version,
@@ -79,7 +81,7 @@ export function encodeShare({ sample, state, place, clean, look = {} }: Shared):
     elapsed: state.elapsed,
     ...place,
     pushes: stopwatch?.pushes,
-    from: stopwatch?.from == null ? undefined : HELD.map((key) => stopwatch.from?.[key]).join(),
+    from: quartz !== undefined ? quartz.from : stopwatch?.from == null ? undefined : HELD.map((key) => stopwatch.from?.[key]).join(),
     zero: stopwatch === undefined ? undefined : ZERO.map((key) => stopwatch.zero[key]).join(),
     faults: faults === undefined ? undefined : FAULTS.map((key) => Number(faults[key])).join(),
     tooth: faults?.tooth == null ? undefined : TOOTH.map((key) => faults.tooth?.[key]).join(),
@@ -117,6 +119,7 @@ function isPlace(movement: Movement, state: State, { stage, part }: Place): bool
 
 /** 故障を入れる直前の時計を読む。故障の無い時計として、また、いまの時計 now より前のものとして、ありうることを調べる（5.19）。 */
 function readBefore(movement: Movement, now: State, written: string | undefined): Before | ShareProblem {
+  if (movement.kind === 'quartz') return 'impossible';
   const numbers = readGroup(written, NUMBERS);
   if (numbers === null) return 'unreadable';
   const { stage, part, ...given } = numbers;
@@ -148,10 +151,10 @@ export function decodeShare<Id extends string>(
   const version = values.get('v');
   if (!isVersion(version)) return no(version !== undefined && /^[1-9]\d{0,3}$/.test(version) ? 'newer' : 'unreadable');
   const { kind, keys }: Format = FORMATS[version];
-  if ([...values.keys()].some((key) => !keys.includes(key)) || keys.some((key) => !OPTIONAL.has(key) && !values.has(key))) return no('unreadable');
+  if ([...values.keys()].some((key) => !keys.includes(key)) || keys.some((key) => !isOptional(kind, key) && !values.has(key))) return no('unreadable');
 
-  // ストップウォッチでは、針を合わせないので hands を書かない
-  const numbers = Object.fromEntries(NUMBERS.map((key) => [key, key === 'hands' && kind === 'stopwatch' ? 0 : readNumber(values.get(key))])) as Record<NumberKey, number>;
+  // ストップウォッチでは、針を合わせないので hands を、クオーツでは wound と swing を書かない
+  const numbers = Object.fromEntries(NUMBERS.map((key) => [key, keys.includes(key) ? readNumber(values.get(key)) : 0])) as Record<NumberKey, number>;
   const { stage, part, ...base } = numbers;
   if (Object.values(numbers).some(Number.isNaN)) return no('unreadable');
   let given: State = base;
@@ -161,6 +164,12 @@ export function decodeShare<Id extends string>(
     const zero = readGroup(values.get('zero'), ZERO);
     if (Number.isNaN(pushes) || zero === null || (from === null && values.has('from'))) return no('unreadable');
     given = { ...base, stopwatch: { pushes, from, zero } };
+  }
+  if (kind === 'quartz') {
+    const from = readNumber(values.get('from'));
+    if (Number.isNaN(from)) return no('unreadable');
+    // 版 7 の時計は空振りしないので、回った数とパルスの向きは、ビート数で決まる
+    given = { ...base, quartz: { steps: base.beat, polarity: base.beat % 2 === 0 ? 1 : -1, from } };
   }
   if (kind === 'faulty') {
     const faults = readGroup(values.get('faults'), FAULTS);

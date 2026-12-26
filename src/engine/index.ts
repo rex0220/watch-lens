@@ -12,12 +12,16 @@ export {
   type Control,
   type Escapement,
   type HeartAxis,
+  type MechanicalMovement,
   type MeshLink,
+  type Motor,
   type Movement,
   type Position,
+  type QuartzMovement,
   type Winding,
 } from './movement/compile';
 export {
+  clockAfter,
   clockJumped,
   clockRun,
   clockTime,
@@ -34,12 +38,34 @@ export {
   settingTurns,
   springTorque,
   type Held,
+  type Quartz,
   type State,
   type Stopwatch,
   type Zero,
   windMainspring,
 } from './state';
-export { type Beat, type BeatEnergy, beatFrom, carryPlace, energyOf, type Phase, type Place, placeOf, type Pose, poseAt, restingPose, secondsOf, type Segment, shareOf, type StopReason } from './beat';
+export {
+  type Beat,
+  type BeatEnergy,
+  beatFrom,
+  carryPlace,
+  energyOf,
+  type MechanicalBeat,
+  type MechanicalPhase,
+  type MechanicalPose,
+  type Phase,
+  type Place,
+  placeOf,
+  type Pose,
+  poseAt,
+  restingPose,
+  secondsOf,
+  type Segment,
+  shareOf,
+  type StopReason,
+} from './beat';
+export { type Pulse, type Push, pulseOf, REACH, runPulse, turnAt } from './motor';
+export { type Consumption, consumptionOf, driftAt, QUARTZ_PHASES, type QuartzBeat, quartzBeat, quartzOf, type QuartzPhase, type QuartzPose, quartzRun, type QuartzStage, restartCount, secondAt } from './quartz';
 export {
   type Breakable,
   breakable,
@@ -59,7 +85,7 @@ export { beatsLeft, jumpsAt, SPIN_SECONDS, type Spin, type Train, turnedAt } fro
 export { BALANCE_DRAG, MAGNET_STIFFNESS, PALLET_LOSS, TRAIN_LOSS } from './works';
 export { type ButtonAction, type ButtonCause, kickOf, type Measured, measure, nextAction, pressButton } from './stopwatch';
 export { isEarlier, MAX_SHARED_BEATS, restoreState } from './restore';
-export { type BodyReading, DIAL_SECONDS, dialSeconds, type HandReading, inspect, type Reading } from './inspect';
+export { type BodyReading, DIAL_SECONDS, dialSeconds, type HandReading, inspect, type MechanicalReading, type QuartzReading, type Reading } from './inspect';
 export {
   type Before,
   type Cause,

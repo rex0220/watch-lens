@@ -1,11 +1,12 @@
-import { type Beat, beatsLeft, type Movement, poseAt, type Ratio, ratio, type Reading, toNumber } from '../../engine';
+import { beatsLeft, type MechanicalBeat, type MechanicalMovement, type MechanicalReading, type Movement, poseAt, type Ratio, ratio, type Reading, toNumber } from '../../engine';
 import type { Text } from '../../text';
 import { controlShape, hammerLifted, leverLifted } from './control';
 import { digits, fixed, orLess, span, withUnit } from '../../text/format';
 import { slips } from './look';
 import { bodyOf, gearsOf, isRemoved, type PartKey, shownName } from './parts';
+import { quartzDetails } from './quartz-details';
 import { spinningAt } from './whirl';
-import type { Player } from './player';
+import type { MechanicalPlayer, Player, QuartzPlayer } from './player';
 
 // 選んだ部品の値（UI-08、docs/architecture.md 5.6）。機構の値と、計算の結果から作る。
 
@@ -35,11 +36,11 @@ const NONE = '—';
 const SAMPLES = 200;
 
 /** 1 ビートの中の、テンプのいちばん速いときの速さ（度/秒）。 */
-export const fastest = (movement: Movement, beat: Beat): number =>
+export const fastest = (movement: MechanicalMovement, beat: MechanicalBeat): number =>
   Math.max(...Array.from({ length: SAMPLES + 1 }, (_, i) => Math.abs(poseAt(movement, beat, (beat.seconds * i) / SAMPLES).balanceVelocity)));
 
 /** ゼンマイが turns だけほどけるのにかかる時間（秒）。公称の振動数で数える */
-const runningSeconds = ({ unwindPerBeat, beatsPerHour }: Movement, turns: number): number => (turns / toNumber(unwindPerBeat)) * (3600 / beatsPerHour);
+const runningSeconds = ({ unwindPerBeat, beatsPerHour }: MechanicalMovement, turns: number): number => (turns / toNumber(unwindPerBeat)) * (3600 / beatsPerHour);
 
 /** 歯の数の比（80 と 10 なら 8 : 1）。 */
 function ratioText(teeth: number, partner: number): string {
@@ -55,7 +56,7 @@ function gearFacts(movement: Movement, key: PartKey, text: Text): readonly GearF
     module: `${digits(module)} mm`,
     diameter: `${digits(teeth * module)} mm`,
   });
-  if (key === 'ratchet') return [{ ...base(movement.winding.ratchet), partner: null }];
+  if (key === 'ratchet' && movement.kind === 'mechanical') return [{ ...base(movement.winding.ratchet), partner: null }];
   const body = bodyOf(movement, key);
   if (body === null) return [];
   return gearsOf(body).flatMap((gear): readonly GearFact[] => {
@@ -70,16 +71,56 @@ function gearFacts(movement: Movement, key: PartKey, text: Text): readonly GearF
   });
 }
 
+type Labelled = Readonly<Partial<Record<keyof Text['part']['labels'], string>>>;
+const factsOf = (list: Labelled, { part: { labels } }: Text): readonly Fact[] => Object.entries(list).map(([label, value]) => ({ label: labels[label as keyof typeof labels], value }));
+const torqueText = (value: number | null): string => (value === null ? NONE : withUnit(value, 'N·m'));
+
 /** 選んだ部品の値を並べる。reading は、いまの記録のもの。 */
-export function partDetails({ movement, beat, record, pose }: Player, reading: Reading, key: PartKey, text: Text): PartDetails {
+export function partDetails(player: Player, reading: Reading, key: PartKey, text: Text): PartDetails {
+  if (player.kind === 'quartz') {
+    if (reading.kind === 'mechanical') throw new Error('機構と値の種類が違います');
+    return quartzPart(player, reading, key, text);
+  }
+  if (reading.kind === 'quartz') throw new Error('機構と値の種類が違います');
+  return mechanicalPart(player, reading, key, text);
+}
+
+/** 1 回転の時間と向き、速さ、トルク、付いている針。どの軸にもある値 */
+function axleFacts(movement: Movement, reading: Reading, key: PartKey, text: Text): Labelled {
+  const t = text.part;
+  const body = bodyOf(movement, key);
+  if (body === null) throw new RangeError('部品がありません');
+  const { index, rate, parts } = body;
+  const now = reading.bodies[index];
+  const perBeat = Math.abs(toNumber(rate));
+  // 二番車の軸には、分針でなく、分針の付いた筒カナがはまっている（5.20）
+  const cannon = movement.path.includes(index) && gearsOf(body).some((gear) => slips(movement, gear));
+  const hands = parts.flatMap((part) => (part.type === 'hand' ? [cannon && part.kind === 'minute' ? t.onCannon(t.hands.minute) : t.hands[part.kind]] : []));
+  return {
+    ...(perBeat === 0 ? {} : { turn: t.turn(span(3600 / movement.beatsPerHour / perBeat, text.span), t.direction(rate.num > 0n)) }),
+    speed: text.parts.perMinute(digits((now?.turnsPerSecond ?? 0) * 60)),
+    torque: torqueText(now?.torque ?? null),
+    ...(hands.length === 0 ? {} : { hands: hands.join(t.and) }),
+  };
+}
+
+/** クオーツの部品（5.21） */
+function quartzPart(player: QuartzPlayer, reading: Extract<Reading, { kind: 'quartz' }>, key: PartKey, text: Text): PartDetails {
+  const { movement, record } = player;
+  const own = quartzDetails(player, reading, key, text);
+  const body = bodyOf(movement, key);
+  const axle = body === null ? {} : axleFacts(movement, reading, key, text);
+  const note = own !== null ? own.note : body !== null && movement.path.includes(body.index) ? text.part.notes.quartzTrain : text.part.notes.outside;
+  return { name: shownName(movement, key, text, record.state.faults), facts: factsOf({ ...axle, ...own?.values }, text), gears: gearFacts(movement, key, text), note };
+}
+
+function mechanicalPart({ movement, beat, record, pose }: MechanicalPlayer, reading: MechanicalReading, key: PartKey, text: Text): PartDetails {
   const t = text.part;
   const { faults } = record.state;
   const { escapement, winding, spring, beatsPerHour } = movement;
   const degrees = (value: number): string => `${digits(value)}°`;
-  const torque = (value: number | null): string => (value === null ? NONE : withUnit(value, 'N·m'));
   const time = (seconds: number): string => span(seconds, text.span);
-  const facts = (list: Readonly<Partial<Record<keyof Text['part']['labels'], string>>>): readonly Fact[] =>
-    Object.entries(list).map(([label, value]) => ({ label: t.labels[label as keyof typeof t.labels], value }));
+  const facts = (list: Labelled): readonly Fact[] => factsOf(list, text);
   const result = (list: readonly Fact[], note: string | null = null): PartDetails => ({ name: shownName(movement, key, text, faults), facts: list, gears: gearFacts(movement, key, text), note });
 
   /** 部品を外した後か。いつもの送りを前提にした値は、当てはまらない（5.17） */
@@ -97,7 +138,7 @@ export function partDetails({ movement, beat, record, pose }: Player, reading: R
         facts({
           winding: t.direction(winding.sense > 0),
           ...(loose ? {} : { tooth: time(runningSeconds(movement, 1 / winding.ratchet.teeth)) }),
-          torque: torque(reading.springTorque),
+          torque: torqueText(reading.springTorque),
         }),
         faults?.click === true ? t.notes.ratchetFree : t.notes.ratchet,
       );
@@ -160,7 +201,7 @@ export function partDetails({ movement, beat, record, pose }: Player, reading: R
     facts({
       ...(perBeat === 0 ? {} : { turn: t.turn(time(3600 / beatsPerHour / perBeat), t.direction(rate.num > 0n)) }),
       [free ? 'speedNow' : 'speed']: text.parts.perMinute(digits(turnsPerSecond * 60)),
-      torque: torque(now?.torque ?? null),
+      torque: torqueText(now?.torque ?? null),
       ...(hands.length === 0 ? {} : { hands: hands.join(t.and) }),
       ...(slipsOn === null ? {} : { carrier: text.name(movement.bodies[slipsOn]?.name ?? '') }),
       ...(index !== movement.springBody

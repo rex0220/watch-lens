@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { energyOf, initialState, inspect, poseAt, type State } from '../src/engine';
-import { SAMPLE_IDS, sampleMovement } from '../src/samples';
+import { MECHANICAL_IDS, sampleMovement } from '../src/samples';
 import { tellHappening, tellScene, type Text, TEXTS } from '../src/text';
 import { digits, fixed, lap, signed, withUnit } from '../src/text/format';
 import { dialOf, handAngle } from '../src/ui/model/dial';
@@ -9,7 +9,7 @@ import { INITIAL_LAYERS, layersIn, revealing, SPREAD_LAYERS } from '../src/ui/mo
 import { partDetails } from '../src/ui/model/part-details';
 import { partRows } from '../src/ui/model/part-rows';
 import { bodyKey, CONTROL_KEYS, type PartKey, partKeys, partName } from '../src/ui/model/parts';
-import { createPlayer, type Player, shareAt } from '../src/ui/model/player';
+import { createPlayer, type MechanicalPlayer, shareAt } from '../src/ui/model/player';
 import { storyOf } from '../src/ui/model/story';
 import { createSchedule, type Strike } from '../src/ui/sound/schedule';
 import { CLOCK_IDS, randomNumbers } from './helpers';
@@ -21,31 +21,31 @@ const { ja, en } = TEXTS;
 const always = () => true;
 const DEG = Math.PI / 180;
 
-const make = (state?: State): Player => {
+const make = (state?: State): MechanicalPlayer => {
   const player = createPlayer(movement, state === undefined ? {} : { opening: { state, place: { stage: 0, part: 0 } } });
   player.setAnimated(false);
   player.setSpeed(1);
   return player;
 };
 /** 始めて seconds 秒進めて止める */
-const measure = (player: Player, seconds: number): void => {
+const measure = (player: MechanicalPlayer, seconds: number): void => {
   player.press('start');
   player.advance(seconds, always);
   player.press('stop');
 };
 /** 計っている時計を Pause し、いまのビートの、その段階のまん中へ移る */
-const into = (player: Player, stage: number): void => {
+const into = (player: MechanicalPlayer, stage: number): void => {
   player.pause();
   const { beat } = player;
   const { from, seconds } = beat!.segments[stage]!;
   player.moveTo(shareAt(beat!, from + seconds / 2));
   expect([player.stage, player.seconds]).toEqual([stage, expect.closeTo(from + seconds / 2, 9)]);
 };
-const told = (player: Player, text: Text = ja): readonly string[] => {
+const told = (player: MechanicalPlayer, text: Text = ja): readonly string[] => {
   const { happening } = storyOf(player);
   return happening === null ? [] : tellHappening(happening, text);
 };
-const scene = (player: Player, text: Text = ja): string => tellScene(storyOf(player).scene, text);
+const scene = (player: MechanicalPlayer, text: Text = ja): string => tellScene(storyOf(player).scene, text);
 const keyNamed = (name: string): PartKey => bodyKey(movement.bodies.find((body) => body.name === name)!.index);
 
 describe('文字盤と部品（SWT-01）', () => {
@@ -88,12 +88,12 @@ describe('文字盤と部品（SWT-01）', () => {
   it('「日の裏」は時計だけ、「ボタンのしくみ」はストップウォッチだけで選べる', () => {
     expect(layersIn(movement)).toEqual(['main', 'escapement', 'control', 'winding', 'force', 'names', 'sizes']);
     for (const id of CLOCK_IDS) expect(layersIn(sampleMovement(id))).toEqual(['main', 'escapement', 'motion', 'winding', 'force', 'names', 'sizes']);
-    expect(CLOCK_IDS).toEqual(SAMPLE_IDS.filter((id) => id !== 'stopwatch-1'));
+    expect(CLOCK_IDS).toEqual(MECHANICAL_IDS.filter((id) => id !== 'stopwatch-1'));
   });
 });
 
 describe('ボタンのしくみの値（SWT-01・SWT-07・SWT-09）', () => {
-  const facts = (player: Player, key: PartKey, text = ja): Record<string, string | null> => {
+  const facts = (player: MechanicalPlayer, key: PartKey, text = ja): Record<string, string | null> => {
     const { facts: list, note } = partDetails(player, inspect(movement, player.record.state), key, text);
     return { ...Object.fromEntries(list.map(({ label, value }) => [label, value])), note };
   };
@@ -142,7 +142,7 @@ describe('ボタンのしくみの値（SWT-01・SWT-07・SWT-09）', () => {
   });
 
   it('止まっている間は、段階の途中でも、部品の表を「動いている」にしない（SWT-02）', () => {
-    const states = (player: Player) => Object.fromEntries(partRows(player, inspect(movement, player.record.state), ja).map(({ name, state }) => [name, state]));
+    const states = (player: MechanicalPlayer) => Object.fromEntries(partRows(player, inspect(movement, player.record.state), ja).map(({ name, state }) => [name, state]));
     const player = make();
     expect(states(player)).toMatchObject({ 香箱: 'pushing', ガンギ車: 'pushing', アンクル: 'pushing', テンプ: 'still', 分計車: 'still', 秒針の軸: 'still' });
     player.press('start');
@@ -384,7 +384,7 @@ describe('ボタンの後の解説（SWT-02・SWT-03・SWT-09）', () => {
 
 describe('ストップウォッチの音（SWT-07・5.8）', () => {
   /** 描画のたびに予約したときに、鳴る音。every には、後で取り消したものも入れる */
-  const listen = (player: Player, seconds: number, operate = (_time: number): boolean => false, every: Strike[] = []): Strike[] => {
+  const listen = (player: MechanicalPlayer, seconds: number, operate = (_time: number): boolean => false, every: Strike[] = []): Strike[] => {
     const schedule = createSchedule();
     const booked: Strike[] = [];
     for (let i = 0; i < seconds * 60; i += 1) {

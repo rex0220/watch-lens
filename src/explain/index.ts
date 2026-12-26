@@ -1,6 +1,5 @@
 import {
   BALANCE_DRAG,
-  type Beat,
   type BeatEnergy,
   beatFrom,
   type Before,
@@ -18,12 +17,15 @@ import {
   KNOBS,
   MAGNET_STIFFNESS,
   measure,
+  type MechanicalBeat,
+  type MechanicalMovement,
+  type MechanicalPhase,
   type Movement,
   NO_FAULTS,
   PALLET_LOSS,
-  type Phase,
   type Place,
   poseAt,
+  type QuartzBeat,
   type Restored,
   secondsOf,
   springTorque,
@@ -34,6 +36,9 @@ import {
   turnedAt,
   ZERO,
 } from '../engine';
+import { pulsed, type QuartzHappening, quartzScene, type QuartzScene } from './quartz';
+
+export { pulsedMany } from './quartz';
 
 // 起きたことを、解説に使う値にする（docs/architecture.md 5.7、AD-19）。文は持たず、言語ごとの辞書（src/text/）が文にする。
 
@@ -43,7 +48,7 @@ export type Pallet = 'entry' | 'exit';
 export type Scene =
   | {
       readonly kind: 'stage';
-      readonly phase: Phase;
+      readonly phase: MechanicalPhase;
       /** 段階の長さ（秒） */
       readonly seconds: number;
       /** 歯を止めていたツメと、次の歯を受けるツメ */
@@ -68,7 +73,9 @@ export type Scene =
       readonly spinning: readonly [from: number, to: number];
     }
   /** next は、ストップウォッチのレバーが押さえているときの、次の動き。ほかは null */
-  | { readonly kind: 'stopped'; readonly reason: StopReason; readonly next: NextPress | null };
+  | { readonly kind: 'stopped'; readonly reason: StopReason; readonly next: NextPress | null }
+  /** クオーツの段階（5.21） */
+  | QuartzScene;
 
 /** 時計の調子。まとめて進めた前と後を比べるのに使う。 */
 export interface Condition {
@@ -171,7 +178,7 @@ export type Happening =
   | {
       readonly kind: 'stop';
       /** 止めた段階。折り返しで止めたら null */
-      readonly phase: Phase | null;
+      readonly phase: MechanicalPhase | null;
       /** 止めたテンプの角度（度） */
       readonly angle: number;
       /** 止めた動きのエネルギーと、ヒゲゼンマイに残ったエネルギー（J） */
@@ -185,7 +192,8 @@ export type Happening =
   /** ストップウォッチの「0 に戻す」。秒針と分針の回った角度（度）。時計回りが正 */
   | { readonly kind: 'zero'; readonly turns: readonly [second: number, minute: number] }
   /** 途中の状態から始めた（共有 URL） */
-  | { readonly kind: 'open'; readonly name: string; readonly beat: number };
+  | { readonly kind: 'open'; readonly name: string; readonly beat: number }
+  | QuartzHappening;
 
 const degrees = (radians: number): number => (Math.abs(radians) * 180) / Math.PI;
 
@@ -193,8 +201,15 @@ const degrees = (radians: number): number => (Math.abs(radians) * 180) / Math.PI
 export type NextPress = 'start' | 'empty' | 'zero';
 
 /** いまの場面を求める。stage は、ビートの中の段階の番号。next は、レバーが押さえているときの、次の動き。 */
-export function sceneOf(movement: Movement, beat: Beat | StopReason, stage: number, next: NextPress | null = null): Scene {
+export function sceneOf(movement: MechanicalMovement, beat: MechanicalBeat | StopReason, stage: number, next?: NextPress | null): Scene;
+export function sceneOf(movement: Movement, beat: MechanicalBeat | QuartzBeat | StopReason, stage: number, next?: NextPress | null): Scene;
+export function sceneOf(movement: Movement, beat: MechanicalBeat | QuartzBeat | StopReason, stage: number, next: NextPress | null = null): Scene {
   if (typeof beat === 'string') return { kind: 'stopped', reason: beat, next: beat === 'held' ? next : null };
+  if (movement.kind === 'quartz') {
+    if (beat.kind !== 'quartz') throw new Error('機構とビートの種類が違います');
+    return quartzScene(movement, beat, stage);
+  }
+  if (beat.kind === 'quartz') throw new Error('機構とビートの種類が違います');
   if (beat.spin !== null) {
     const { from, to } = beat.spin;
     return {
@@ -225,10 +240,10 @@ export function sceneOf(movement: Movement, beat: Beat | StopReason, stage: numb
 }
 
 /** 部品を外した後の輪列の様子。next は、その状態から始まる 1 件 */
-const freeTrain = ({ faults }: State, next: Beat | StopReason): FreeTrain => (faults?.click === true ? 'no-click' : typeof next === 'string' || next.spin === null || next.spin.stop === 0 ? 'empty' : 'spinning');
+const freeTrain = ({ faults }: State, next: MechanicalBeat | StopReason): FreeTrain => (faults?.click === true ? 'no-click' : typeof next === 'string' || next.spin === null || next.spin.stop === 0 ? 'empty' : 'spinning');
 
 /** 目盛りの故障が、機構の値を何倍にしているか。 */
-export const effectsOf = ({ path }: Movement, { trainOil, palletOil, balanceOil, magnet, beatError }: Pick<Faults, 'trainOil' | 'palletOil' | 'balanceOil' | 'magnet' | 'beatError'>): Effects => ({
+export const effectsOf = ({ path }: MechanicalMovement, { trainOil, palletOil, balanceOil, magnet, beatError }: Pick<Faults, 'trainOil' | 'palletOil' | 'balanceOil' | 'magnet' | 'beatError'>): Effects => ({
   mesh: 1 - TRAIN_LOSS * trainOil,
   train: (1 - TRAIN_LOSS * trainOil) ** (path.length - 1),
   impulse: 1 - PALLET_LOSS * palletOil,
@@ -239,7 +254,7 @@ export const effectsOf = ({ path }: Movement, { trainOil, palletOil, balanceOil,
 });
 
 /** 状態 from から to までに、歯の欠けたところで飛んだ回数と量。飛んでいなければ null。 */
-export function jumpsBetween(movement: Movement, from: State, to: State): Jumps | null {
+export function jumpsBetween(movement: MechanicalMovement, from: State, to: State): Jumps | null {
   if (to.faults?.tooth == null) return null;
   const at = (state: State): bigint => jumpsAt(movement, { ...state, faults: to.faults }, turnedAt(state));
   const count = Number(at(to) - at(from));
@@ -247,14 +262,14 @@ export function jumpsBetween(movement: Movement, from: State, to: State): Jumps 
 }
 
 /** 時計の、いまの調子。 */
-export function conditionOf(movement: Movement, state: State): Condition {
+export function conditionOf(movement: MechanicalMovement, state: State): Condition {
   const { remaining, amplitude, dailyRate } = inspect(movement, state);
   const next = beatFrom(movement, state);
   return { remaining: toNumber(remaining), amplitude, dailyRate, impulse: typeof next === 'string' ? null : energyOf(movement, next).impulse };
 }
 
 /** まとめて進めた前と後を比べる。 */
-export function skipped(movement: Movement, from: State, to: State): Happening {
+export function skipped(movement: MechanicalMovement, from: State, to: State): Happening {
   const [before, after] = [conditionOf(movement, from), conditionOf(movement, to)];
   // 止まった後は、次のビートの仕事が無いので、結び付けない
   const weakened = before.impulse !== null && after.impulse !== null && after.impulse < before.impulse && after.amplitude < before.amplitude;
@@ -262,7 +277,7 @@ export function skipped(movement: Movement, from: State, to: State): Happening {
 }
 
 /** 「スタート」で、レバーがテンプをはじいて動き出したこと。state は、押した後の状態。 */
-function launched(movement: Movement, state: State): Happening {
+function launched(movement: MechanicalMovement, state: State): Happening {
   const beat = beatFrom(movement, state);
   if (typeof beat === 'string') return { kind: 'start', launch: null };
   const angle = degrees(state.stopwatch?.from?.angle ?? state.swing);
@@ -273,7 +288,7 @@ function launched(movement: Movement, state: State): Happening {
 const shownMilliseconds = (seconds: number): number => Math.round(seconds * 1000);
 
 /** 「ストップ」で、レバーがテンプを押さえたこと。before は押す前の状態、place は止めた位置。 */
-function halted(movement: Movement, before: State, state: State, place: Place): Happening {
+function halted(movement: MechanicalMovement, before: State, state: State, place: Place): Happening {
   const beat = beatFrom(movement, before);
   const { stiffness, omega0 } = movement.escapement;
   const angle = state.stopwatch?.from?.angle ?? state.swing;
@@ -303,6 +318,8 @@ function halted(movement: Movement, before: State, state: State, place: Place): 
 export function happeningOf(movement: Movement, { cause, state }: HistoryRecord, previous: HistoryRecord | null, opened: boolean, healthy: Before | null = null, now: State = state): Happening | null {
   if (cause.type === 'initial') return opened ? { kind: 'open', name: movement.name, beat: state.beat } : null;
   if (cause.type === 'hands') return { kind: 'hands', clock: cause.clock };
+  // クオーツの記録は、初めと、ビートと、針を合わせたことだけ
+  if (movement.kind === 'quartz') return previous === null || cause.type !== 'beat' ? null : pulsed(movement, previous);
   if (cause.type === 'start') return launched(movement, state);
   if (cause.type === 'fault') {
     const { change } = cause;

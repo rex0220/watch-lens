@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { beatFrom, breakable, type FaultChange, initialState, inspect, jumpsAt, type Knob, type Movement, placeOf, ratchetTeeth, type State, toNumber, turnedAt } from '../src/engine';
+import { beatFrom, breakable, type FaultChange, initialState, inspect, jumpsAt, type Knob, type MechanicalMovement, placeOf, ratchetTeeth, type State, toNumber, turnedAt } from '../src/engine';
 import { sampleMovement } from '../src/samples';
-import { createPlayer, type Player } from '../src/ui/model/player';
+import { createPlayer, type MechanicalPlayer } from '../src/ui/model/player';
 import { CLOCK_IDS } from './helpers';
 
 // 故障の操作と、再生の位置（docs/architecture.md 5.17）
@@ -12,27 +12,27 @@ const knob = (name: Knob, level: number): FaultChange => ({ type: 'knob', knob: 
 const FORK: FaultChange = { type: 'remove', part: 'fork' };
 const CLICK: FaultChange = { type: 'remove', part: 'click' };
 
-const make = (movement: Movement = small, options: Parameters<typeof createPlayer>[1] = {}): Player => {
+const make = (movement: MechanicalMovement = small, options: Parameters<typeof createPlayer>[1] = {}): MechanicalPlayer => {
   const player = createPlayer(movement, options);
   player.setAnimated(false);
   player.setSpeed(1);
   return player;
 };
 /** 実際の速さで、seconds 秒だけ動かして止める */
-const ran = (player: Player, seconds: number): Player => {
+const ran = (player: MechanicalPlayer, seconds: number): MechanicalPlayer => {
   player.run();
   player.advance(seconds, always);
   player.pause();
   return player;
 };
 /** まとめて進め終わるまで待つ */
-const skipped = (player: Player, seconds: number): Player => {
+const skipped = (player: MechanicalPlayer, seconds: number): MechanicalPlayer => {
   player.skip(seconds);
   while (player.motion !== 'idle') player.advance(0, always);
   return player;
 };
-const at = (player: Player) => [player.record.position, player.seconds];
-const place = (player: Player) => ({ stage: player.place.stage, part: expect.closeTo(player.place.part, 9) });
+const at = (player: MechanicalPlayer) => [player.record.position, player.seconds];
+const place = (player: MechanicalPlayer) => ({ stage: player.place.stage, part: expect.closeTo(player.place.part, 9) });
 
 describe('つまみを動かしたときの、履歴と位置（LAB-09・STP-02）', () => {
   it('同じ段階の、同じ割合に移る。続けて動かしている間は 1 件で、Step Back で動かす前の時刻に戻る', () => {
@@ -229,7 +229,7 @@ describe('さかのぼって読む記録（LAB-07）', () => {
 
 describe('時計の時刻と、見せる速さ（5.3・LAB-08）', () => {
   /** 分針から読んだ、0 分からの秒数 */
-  const minutes = (movement: Movement, player: Player): number => {
+  const minutes = (movement: MechanicalMovement, player: MechanicalPlayer): number => {
     const { pose } = player;
     const body = movement.bodies.findIndex(({ parts }) => parts.some((part) => part.type === 'hand' && part.kind === 'minute'));
     const start = ((movement.startSeconds + player.record.state.hands / 1000) % 3600) / 3600;
@@ -240,7 +240,7 @@ describe('時計の時刻と、見せる速さ（5.3・LAB-08）', () => {
     for (const id of CLOCK_IDS) {
       const movement = sampleMovement(id);
       const beat = 3600 / movement.beatsPerHour;
-      const near = (player: Player, label: unknown): void => {
+      const near = (player: MechanicalPlayer, label: unknown): void => {
         const gap = (((player.clock - minutes(movement, player)) % 3600) + 3600 + 1800) % 3600 - 1800;
         expect([label, Math.abs(gap) <= beat]).toEqual([label, true]);
       };

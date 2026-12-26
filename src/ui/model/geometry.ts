@@ -1,4 +1,6 @@
-import { type Body, breakable, type Escapement, type Faults, type Gear, type Movement, type Winding } from '../../engine';
+import { type Body, breakable, type Escapement, type Faults, type Gear, type MechanicalMovement, type Movement, type QuartzMovement, type Winding } from '../../engine';
+import { motorReach, motorShape, powerCenter } from './motor';
+import { POWER_KEYS, type PowerKey } from './parts';
 
 // 図の線を作る（docs/architecture.md 4.7）。DOM を使わない。角度は度で、12 時が 0°、時計回り。
 
@@ -51,7 +53,7 @@ export function mainspringPath({ teeth, module }: Gear): string {
  * 歯車ごとの、図での初めの向き（歯車の ID → 度）。
  * 噛み合うところで、片方の歯ともう片方の谷がそろうように決める。回しても、そろったままになる。
  */
-export function toothPhases({ meshes }: Movement): ReadonlyMap<string, number> {
+export function toothPhases({ meshes }: Pick<Movement, 'meshes'>): ReadonlyMap<string, number> {
   const phases = new Map<string, number>();
   const settle = (gear: Gear): void => {
     const phase = phases.get(gear.id) ?? 0;
@@ -74,6 +76,7 @@ export function toothPhases({ meshes }: Movement): ReadonlyMap<string, number> {
  * 初めて飛ぶときに、噛み合うところに来ている歯とする。その後も、1 周ごとに同じ歯がそこへ来て、飛ぶ。
  */
 export function missingTooth(movement: Movement, faults: Faults | undefined, phases: ReadonlyMap<string, number>): { readonly gear: string; readonly index: number } | null {
+  if (movement.kind === 'quartz') return null;
   const tooth = faults?.tooth ?? null;
   const driver = tooth === null ? undefined : breakable(movement).find(({ mesh }) => mesh === tooth.mesh);
   const link = driver === undefined ? undefined : movement.meshes[driver.link];
@@ -85,9 +88,8 @@ export function missingTooth(movement: Movement, faults: Faults | undefined, pha
   return { gear, index: ((at % teeth) + teeth) % teeth };
 }
 
-/** 図の原点から、いちばん遠い歯先（かテンプの縁、角穴車、コハゼ）までの距離。 */
+/** 図の原点から、いちばん遠い歯先（かテンプの縁、角穴車、コハゼ。クオーツでは、電気の部品も）までの距離。 */
 export function extentOf(movement: Movement): number {
-  const { springBody, winding } = movement;
   const reaches = movement.bodies.flatMap(({ position, parts }) => {
     if (position === null) return [];
     const far = Math.hypot(position.x, position.y) * SCALE;
@@ -96,6 +98,9 @@ export function extentOf(movement: Movement): number {
       return part.type === 'escapement_wheel' ? far + (part.diameter * SCALE) / 2 : far;
     });
   });
+  // 電池とコイルは縁の近くにあるので、文字盤の目盛りの内側に入れる
+  if (movement.kind === 'quartz') return Math.max(...reaches, motorReach(motorShape(movement)) / DIAL_MARKS);
+  const { springBody, winding } = movement;
   const balance = balanceCenter(movement);
   if (balance !== null) reaches.push(Math.hypot(...balance) + BALANCE_RADIUS * escapementScale(movement.escapement));
   const barrel = bodyCenter(movement, springBody);
@@ -122,27 +127,27 @@ export const DIAL_MARKS = 0.92;
 /** 図の縁の、いちばん遠い歯先に対する比。ストップウォッチでは、12 時の外側に、ボタンの出るぶんを足す */
 export const RIM = 1.035;
 export const MARGIN = 1.05;
-export const topMargin = ({ control }: Movement): number => (control === null ? MARGIN : 1.17);
+export const topMargin = (movement: Movement): number => (movement.kind === 'quartz' || movement.control === null ? MARGIN : 1.17);
 
 /** 軸の部品のうち、いちばん大きいものの半径（図の長さ）。 */
 export const radiusOf = ({ parts }: Body): number =>
   Math.max(0, ...parts.map((part) => (part.type === 'gear' ? part.teeth * part.module : part.type === 'escapement_wheel' ? part.diameter : 0))) * (SCALE / 2);
 
 /** 図での軸の位置。決まらなければ null。 */
-export function bodyCenter({ bodies }: Movement, index: number): Point | null {
+export function bodyCenter({ bodies }: Pick<Movement, 'bodies'>, index: number): Point | null {
   const position = bodies[index]?.position ?? null;
   return position === null ? null : [position.x * SCALE, position.y * SCALE];
 }
 
 /** 脱進機の模式図で、ガンギ車の中心から height のところの、図での位置。ガンギ車の位置が決まらなければ null。 */
-function escapementPoint(movement: Movement, height: number): Point | null {
+function escapementPoint(movement: MechanicalMovement, height: number): Point | null {
   const { escapeBody, escapement } = movement;
   const center = bodyCenter(movement, escapeBody);
   return center === null ? null : add(center, polar(-height * escapementScale(escapement), escapement.direction));
 }
 /** 図でのテンプの中心と、アンクルの軸 */
-export const balanceCenter = (movement: Movement): Point | null => escapementPoint(movement, escapementShape(movement.escapement).balanceY);
-export const forkCenter = (movement: Movement): Point | null => escapementPoint(movement, escapementShape(movement.escapement).forkY);
+export const balanceCenter = (movement: MechanicalMovement): Point | null => escapementPoint(movement, escapementShape(movement.escapement).balanceY);
+export const forkCenter = (movement: MechanicalMovement): Point | null => escapementPoint(movement, escapementShape(movement.escapement).forkY);
 
 /** 名前の文字の大きさ */
 export const LABEL_SIZE = 5;
@@ -150,23 +155,51 @@ export const LABEL_SIZE = 5;
 /** 字の幅の目安（em）。欧文の字は、和文の半分ほど */
 export const widthOf = (name: string): number => [...name].reduce((sum, char) => sum + (char < '\u0100' ? 0.56 : 1), 0);
 
+/** 置き終わった名前など、ほかの名前が重ならないようにするところ */
+interface Taken {
+  readonly at: Point;
+  readonly width: number;
+}
+
 /**
  * 力の道の軸の名前を置く位置（文字の中心）。機構 JSON には書かず、ここで決める（AD-10）。
  * 自分の歯車の上で、ほかの軸・歯車・名前からいちばん離れたところを選ぶ。ratchet は、角穴車の中心に書く名前。
  */
-export function labelPlaces(movement: Movement, names: readonly string[], ratchet: string): readonly (Point | null)[] {
-  const path = movement.path.map((index) => movement.bodies[index]);
-  const centers = movement.path.map((index) => bodyCenter(movement, index));
+export function labelPlaces(movement: MechanicalMovement, names: readonly string[], ratchet: string): readonly (Point | null)[] {
   const balance = balanceCenter(movement);
-  const placed: { at: Point; width: number }[] = balance === null ? [] : [{ at: balance, width: 4 * LABEL_SIZE }];
+  const taken: Taken[] = balance === null ? [] : [{ at: balance, width: 4 * LABEL_SIZE }];
   const barrel = bodyCenter(movement, movement.springBody);
   if (barrel !== null) {
     const click = polar(ratchetRadius(movement.winding) * 1.15, movement.winding.direction - movement.winding.sense * 22);
-    placed.push({ at: barrel, width: widthOf(ratchet) * LABEL_SIZE }, { at: add(barrel, click), width: 3 * LABEL_SIZE });
+    taken.push({ at: barrel, width: widthOf(ratchet) * LABEL_SIZE }, { at: add(barrel, click), width: 3 * LABEL_SIZE });
   }
   // ツメと歯の触れるところも空けておく
-  const escape = centers[path.length - 1];
-  if (escape) placed.push({ at: add(escape, polar(100 * escapementScale(movement.escapement), movement.escapement.direction)), width: 8 * LABEL_SIZE });
+  const escape = bodyCenter(movement, movement.path.at(-1) ?? -1);
+  if (escape) taken.push({ at: add(escape, polar(100 * escapementScale(movement.escapement), movement.escapement.direction)), width: 8 * LABEL_SIZE });
+  // 角穴車の上には、角穴車の名前だけを書く
+  const onRatchet = (at: Point): boolean => barrel !== null && Math.hypot(at[0] - barrel[0], at[1] - barrel[1]) < ratchetRadius(movement.winding) + LABEL_SIZE;
+  return placeNames(movement, movement.path, names, taken, onRatchet);
+}
+
+/** 電気の部品の名前を、部品の中心から少しずらすところ（mm）。歯車と針の軸を避ける */
+const POWER_LABELS: Readonly<Record<PowerKey, Point>> = { battery: [-0.6, 1.4], crystal: [0.3, 0.3], circuit: [0, 0], coil: [0.2, 0.2], stator: [1.9, 3.4] };
+
+/** クオーツの、電気の部品と力の道の軸の名前を置く位置。軸の名前は、機械式と同じ決め方で、ローターだけは小さいので上に書く。 */
+export function quartzLabels(movement: QuartzMovement, nameOf: (part: PowerKey | number) => string): { readonly power: ReadonlyMap<PowerKey, Point>; readonly path: readonly (Point | null)[] } {
+  const shape = motorShape(movement);
+  const power = new Map(POWER_KEYS.map((key) => [key, add(powerCenter(shape, key), [POWER_LABELS[key][0] * SCALE, POWER_LABELS[key][1] * SCALE])] as const));
+  const rotor = add(shape.rotor.center, [0.4 * SCALE, -1.35 * SCALE]);
+  const taken: Taken[] = [...[...power].map(([key, at]) => ({ at, width: widthOf(nameOf(key)) * LABEL_SIZE })), { at: rotor, width: widthOf(nameOf(movement.rotorBody)) * LABEL_SIZE }];
+  const train = movement.path.slice(1);
+  const places = placeNames(movement, train, train.map(nameOf), taken, () => false);
+  return { power, path: [rotor, ...places] };
+}
+
+/** 軸 indexes の名前を、自分の歯車の上に置く。taken は、先に置いたもの。poor は、なるべく避けるところ */
+function placeNames(movement: Movement, indexes: readonly number[], names: readonly string[], taken: readonly Taken[], poor: (at: Point) => boolean): readonly (Point | null)[] {
+  const path = indexes.map((index) => movement.bodies[index]);
+  const centers = indexes.map((index) => bodyCenter(movement, index));
+  const placed = [...taken];
   const places: (Point | null)[] = path.map(() => null);
   // 小さい歯車ほど置ける場所が少ないので、先に決める
   const order = [...path.keys()].sort((a, b) => (path[a] ? radiusOf(path[a]) : 0) - (path[b] ? radiusOf(path[b]) : 0));
@@ -182,9 +215,7 @@ export function labelPlaces(movement: Movement, names: readonly string[], ratche
         const toAxles = centers.map((other) => (other === null ? Infinity : gap(other, width / 2 + 6, LABEL_SIZE / 2 + 6)));
         const toLabels = placed.map((other) => gap(other.at, (width + other.width) / 2, LABEL_SIZE));
         const covered = path.filter((other, i) => other !== undefined && i !== index && Math.hypot(at[0] - (centers[i]?.[0] ?? 0), at[1] - (centers[i]?.[1] ?? 0)) < radiusOf(other)).length;
-        // 角穴車の上には、角穴車の名前だけを書く
-        const onRatchet = barrel !== null && Math.hypot(at[0] - barrel[0], at[1] - barrel[1]) < ratchetRadius(movement.winding) + LABEL_SIZE;
-        const score = Math.min(6, ...toAxles, ...toLabels) - 2.5 * covered - (onRatchet ? 5 : 0);
+        const score = Math.min(6, ...toAxles, ...toLabels) - 2.5 * covered - (poor(at) ? 5 : 0);
         if (score <= best) continue;
         best = score;
         places[index] = at;
@@ -281,10 +312,10 @@ export interface Pallet {
 export const escapementScale = ({ wheel }: Escapement): number => (wheel.diameter * SCALE) / 200;
 
 /** ガンギ車が時計回りなら 1、反時計回りなら -1。模式図は時計回りで作ってあるので、-1 なら左右を反転する。 */
-export const senseOf = ({ bodies, escapeBody }: Movement): 1 | -1 => ((bodies[escapeBody]?.rate.num ?? 0n) < 0n ? -1 : 1);
+export const senseOf = ({ bodies, escapeBody }: MechanicalMovement): 1 | -1 => ((bodies[escapeBody]?.rate.num ?? 0n) < 0n ? -1 : 1);
 
 /** テンプが balance 度のときの、図での振り石の中心。ガンギ車の位置が決まらなければ null */
-export function jewelCenter(movement: Movement, balance: number): Point | null {
+export function jewelCenter(movement: MechanicalMovement, balance: number): Point | null {
   const { escapeBody, escapement } = movement;
   const center = bodyCenter(movement, escapeBody);
   if (center === null) return null;

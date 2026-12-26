@@ -1,5 +1,5 @@
 import { memo, useMemo } from 'react';
-import { type Movement, ratchetAngle } from '../../engine';
+import { type MechanicalMovement, ratchetAngle } from '../../engine';
 import { clickLift, clickShape, ratchetPath, ratchetRadius } from '../model/geometry';
 import { Moving } from './Moving';
 import { Selectable, type Selecting } from './Selectable';
@@ -11,10 +11,10 @@ export const ClickGhost = ({ path, width }: { readonly path: string; readonly wi
 );
 
 /** 一気にほどけている間の、角穴車。速すぎて歯を描けないので、輪にする */
-export const RatchetRing = ({ movement: { winding } }: { readonly movement: Movement }) => <Ring inner={ratchetRadius(winding) * 0.89} outer={ratchetRadius(winding)} color="var(--color-winding)" />;
+export const RatchetRing = ({ movement: { winding } }: { readonly movement: MechanicalMovement }) => <Ring inner={ratchetRadius(winding) * 0.89} outer={ratchetRadius(winding)} color="var(--color-winding)" />;
 
 interface WindingPartsProps extends Selecting {
-  readonly movement: Movement;
+  readonly movement: MechanicalMovement;
   /** コハゼを外したか */
   readonly removed: boolean;
 }

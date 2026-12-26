@@ -1,6 +1,7 @@
 import { beatFrom, heldProgress } from './beat';
 import { type Faults, hasFault, isLevel, KNOBS } from './faults';
-import type { Movement } from './movement/compile';
+import type { MechanicalMovement, Movement } from './movement/compile';
+import { restoreQuartz } from './quartz';
 import { frozenState, type Held, initialState, isHands, type State, type Stopwatch, type Zero } from './state';
 import { AT_TURN, heldRange, nextAction } from './stopwatch';
 import { SPIN_SECONDS, teethPassed, teethUsed, type Train } from './train';
@@ -15,7 +16,7 @@ export const MAX_SHARED_BEATS = 1_000_000_000;
 const within = (value: number, least: number, most: number): boolean => Number.isFinite(value) && value >= least && value <= most;
 
 /** 押さえた位置が、この状態のビートの中にありうるか。 */
-function isHeld(movement: Movement, state: State, stopwatch: Stopwatch, { stage, angle, share }: Held): boolean {
+function isHeld(movement: MechanicalMovement, state: State, stopwatch: Stopwatch, { stage, angle, share }: Held): boolean {
   const { swing } = state;
   if (stage === 0 && angle === swing && share === 0) return true; // 折り返し。振り角が小さくて、解放に届かなくてもよい
   const range = heldRange(movement, swing, stage);
@@ -29,7 +30,7 @@ function isHeld(movement: Movement, state: State, stopwatch: Stopwatch, { stage,
 const samePlace = (zero: Zero, state: State, { share }: Held): boolean => zero.beat === state.beat && zero.share === share && zero.elapsed === state.elapsed;
 
 /** ボタンのしくみの状態が、時計の状態と合っているか。 */
-function isStopwatch(movement: Movement, state: State, stopwatch: Stopwatch): boolean {
+function isStopwatch(movement: MechanicalMovement, state: State, stopwatch: Stopwatch): boolean {
   const { pushes, from, zero } = stopwatch;
   const { beat, elapsed } = state;
   const nominal = 3600 / movement.beatsPerHour;
@@ -58,7 +59,7 @@ function isStopwatch(movement: Movement, state: State, stopwatch: Stopwatch): bo
 }
 
 /** 輪列の位置が、外した部品と合っているか。 */
-function isTrain(movement: Movement, { beat }: State, { fork, click }: Faults, train: Train | undefined): boolean {
+function isTrain(movement: MechanicalMovement, { beat }: State, { fork, click }: Faults, train: Train | undefined): boolean {
   if (!fork && !click) return train === undefined;
   if (train === undefined || !Number.isInteger(train.beat) || !within(train.beat, 0, MAX_SHARED_BEATS)) return false;
   if (beat === 0 && (train.beat !== 0 || train.progress !== 0 || train.speed !== 0)) return false; // まだ動いていない
@@ -71,7 +72,7 @@ function isTrain(movement: Movement, { beat }: State, { fork, click }: Faults, t
 }
 
 /** 欠けた歯が、この状態までに欠いたものとして、ありうるか。at は、欠いたときに通っていた歯の数に 2 を足したもの。 */
-function isTooth(movement: Movement, state: State, { tooth }: Faults): boolean {
+function isTooth(movement: MechanicalMovement, state: State, { tooth }: Faults): boolean {
   if (tooth === null) return true;
   if (!Number.isSafeInteger(tooth.at) || tooth.at < 2 || !Number.isInteger(tooth.mesh)) return false;
   const driver = driverAt(movement, tooth.mesh);
@@ -81,6 +82,8 @@ function isTooth(movement: Movement, state: State, { tooth }: Faults): boolean {
 /** 外から来た値を検査し、この機構の状態にする。合わなければ、合わない項目の名前を返す（SHR-02）。 */
 export function restoreState(movement: Movement, given: State): State | keyof State {
   const state = frozenState(given); // 先に写して、その値を検査する。検査した後に変わることは無い
+  if (movement.kind === 'quartz') return restoreQuartz(state, MAX_SHARED_BEATS);
+  if (state.quartz !== undefined) return 'quartz';
   const { beat, wound, hands, swing, elapsed, stopwatch, faults, train } = state;
   const start = initialState(movement);
   const { winding, escapement, beatsPerHour, control } = movement;
@@ -115,7 +118,7 @@ export function restoreState(movement: Movement, given: State): State | keyof St
  * 故障を入れる前の時計 before が、いまの時計 now より前のものとして、ありうるか（LAB-10・5.19）。どちらも、restoreState の検査を通ったもの。
  * 実際にたどり着けるかまでは調べず、2 つの値を比べるだけで分かる矛盾を断る。
  */
-export function isEarlier(movement: Movement, before: State, now: State): boolean {
+export function isEarlier(movement: MechanicalMovement, before: State, now: State): boolean {
   const beats = now.beat - before.beat;
   const passed = now.elapsed - before.elapsed;
   const nominal = (beats * 3600) / movement.beatsPerHour;

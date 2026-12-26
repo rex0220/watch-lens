@@ -59,7 +59,7 @@ export const DialFace = memo(function DialFace({ dial: { radius, scale, small },
                 return word([small.center[0] + x, small.center[1] + y], small.radius * 0.24, String(number), `small-${number}`);
               })}
           {word([0, side * radius * (side < 0 ? 0.5 : 0.41)], 6.4, 'WATCH LENS')}
-          <g fontWeight={400}>{word([0, side * radius * (side < 0 ? 0.41 : 0.5)], 4, text.meters.beatsNote(movement.beatsPerHour.toLocaleString('en-US')))}</g>
+          <g fontWeight={400}>{word([0, side * radius * (side < 0 ? 0.41 : 0.5)], 4, movement.kind === 'quartz' ? text.motor.dialNote(movement.motor.crystal.frequency.toLocaleString('en-US')) : text.meters.beatsNote(movement.beatsPerHour.toLocaleString('en-US')))}</g>
         </g>
       ) : null}
     </g>

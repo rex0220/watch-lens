@@ -7,7 +7,7 @@ import { placeCallouts } from '../model/callouts';
 import { dimensionsOf } from '../model/dimensions';
 import { LABEL_SIZE } from '../model/geometry';
 import type { Layers } from '../model/look';
-import { forceRoute, frameOf, letteringOf, namedDiscs, ROOM_FOR_NAMES, routePaths, type Size, sizeLines } from '../model/marks';
+import { currentRoute, type Flow, flowOpacity, FLOWS, forceRoute, frameOf, letteringOf, namedDiscs, ROOM_FOR_NAMES, routePaths, type Size, sizeLines } from '../model/marks';
 import { planeAt } from '../model/orbit';
 import { bodyOf, partColor, type PartKey, shownName } from '../model/parts';
 import type { Floor, Stack } from '../model/stack';
@@ -16,12 +16,12 @@ import type { Floor, Stack } from '../model/stack';
 
 const CAPTION = { fontWeight: 600, textAnchor: 'middle', stroke: '#1b1c25', paintOrder: 'stroke' } as const;
 
-/** 力の道。輪列が動いている間は、はっきり見せる（4.7）。 */
-function Force({ children }: { readonly children: ReactNode }) {
+/** 力の道。力か電気が通っている間は、はっきり見せる（4.7・5.21）。 */
+function Force({ flow, children }: { readonly flow: Flow; readonly children: ReactNode }) {
   const line = useRef<SVGGElement>(null);
-  usePose(useCallback(({ phase }: Pose) => line.current?.setAttribute('opacity', phase === 'impulse' || phase === 'drop' ? '1' : '0.5'), []));
+  usePose(useCallback(({ phase }: Pose) => line.current?.setAttribute('opacity', flowOpacity(flow, phase)), [flow]));
   return (
-    <g ref={line} data-force="">
+    <g ref={line} data-force={flow === 'force' ? '' : flow}>
       {children}
     </g>
   );
@@ -44,23 +44,34 @@ interface SolidMarksProps {
 export function SolidMarks({ movement, stack, floors, faced, layers, faults, powered, selected, size, turn, text }: SolidMarksProps) {
   const { lens, orbit, turning } = useShown(turn, (shown) => shown);
   const { gap } = orbit;
-  const route = useMemo(() => forceRoute(movement, stack, faults), [movement, stack, faults]);
+  const routes = useMemo(
+    () => [
+      { flow: 'force' as const, spots: forceRoute(movement, stack, faults) },
+      ...(movement.kind === 'quartz' && stack.kind === 'quartz' ? [{ flow: 'current' as const, spots: currentRoute(movement, stack) }] : []),
+    ],
+    [movement, stack, faults],
+  );
   const { seen, letter } = letteringOf(movement, frameOf(movement, stack, faced, lens, gap), size);
   const unit = letter / LABEL_SIZE;
   const dimensions = layers.sizes && selected !== null ? dimensionsOf(movement, selected, layers) : null;
   const lines = dimensions === null ? [] : sizeLines(dimensions, stack, lens, gap, seen, letter);
   const { tags, discs } = namedDiscs(movement, floors, gap, (part) => shownName(movement, part, text, faults));
   const callouts = layers.names && !turning && Math.min(size.width, size.height) >= ROOM_FOR_NAMES ? placeCallouts(tags, discs, { lens, frame: seen, size: letter, taken: lines }) : [];
-  const { line, arrows } = routePaths(route, lens, gap, unit);
   const round = dimensions?.diameter ?? null;
   return (
     <g pointerEvents="none">
-      {layers.force && powered ? (
-        <Force>
-          <path d={line} fill="none" stroke="var(--color-here)" strokeWidth={1.1 * unit} strokeDasharray={`${2.2 * unit} ${1.4 * unit}`} />
-          <path d={arrows} fill="var(--color-here)" stroke="var(--color-panel)" strokeWidth={0.4 * unit} />
-        </Force>
-      ) : null}
+      {layers.force && powered
+        ? routes.map(({ flow, spots }) => {
+            const { line, arrows } = routePaths(spots, lens, gap, unit);
+            const { color, dash } = FLOWS[flow];
+            return (
+              <Force key={flow} flow={flow}>
+                <path d={line} fill="none" stroke={color} strokeWidth={(flow === 'force' ? 1.1 : 1.5) * unit} strokeLinecap={flow === 'force' ? 'butt' : 'round'} strokeDasharray={`${dash[0] * unit} ${dash[1] * unit}`} />
+                <path d={arrows} fill={color} stroke="var(--color-panel)" strokeWidth={0.4 * unit} />
+              </Force>
+            );
+          })
+        : null}
       {round === null ? null : (
         <g transform={planeAt(lens, (stack.wheels.get(round.wheel) ?? 0) * gap)}>
           <circle cx={round.center[0]} cy={round.center[1]} r={round.radius} fill="none" stroke="var(--color-ink)" strokeWidth={0.5 * unit} strokeDasharray={`${2 * unit} ${1.4 * unit}`} />

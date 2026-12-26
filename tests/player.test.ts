@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { beatFrom, createSession, initialState, type Movement, poseAt, type State } from '../src/engine';
+import { beatFrom, createSession, initialState, type MechanicalMovement, poseAt, type State } from '../src/engine';
 import { sampleMovement } from '../src/samples';
-import { createPlayer, type Player, secondsAt, shareAt, SPEEDS } from '../src/ui/model/player';
+import { createPlayer, type MechanicalPlayer, secondsAt, shareAt, SPEEDS } from '../src/ui/model/player';
 import { compiled, fixed, gear, machine, mesh, randomNumbers, sample } from './helpers';
 
 const SMALL_SECOND = sampleMovement('small-second-1');
@@ -12,7 +12,7 @@ const short = compiled(machine([gear('a', 60), gear('b', 9)], [fixed('spring', '
 
 const always = () => true;
 /** 動きが終わるまで、1/60 秒ずつ進める。 */
-const settle = (player: Player): number => {
+const settle = (player: MechanicalPlayer): number => {
   let frames = 0;
   for (; player.motion !== 'idle'; frames += 1) {
     if (frames > 100_000) throw new Error('終わりません');
@@ -21,12 +21,12 @@ const settle = (player: Player): number => {
   return frames;
 };
 /** エンジンだけで beats ビート進めた状態。 */
-const direct = (from: Movement, beats: number): State => {
+const direct = (from: MechanicalMovement, beats: number): State => {
   const session = createSession(from);
   for (let i = 0; i < beats; i += 1) session.step();
   return session.current.state;
 };
-const at = (player: Player) => [player.record.position, player.seconds];
+const at = (player: MechanicalPlayer) => [player.record.position, player.seconds];
 
 describe('ビートの中の位置（AD-15）', () => {
   it('引き伸ばした位置と、ビートの中の時刻は、互いに直せる', () => {
@@ -550,8 +550,8 @@ describe('始まりの状態（5.5・5.9）', () => {
 describe('実時間（UI-10・5.4）', () => {
   const DAY = 86_400;
   /** 時計の時刻と時刻 now（0 時からの秒数）の差。真夜中をまたいでも近いほうで数える */
-  const gap = (player: Player, now: number) => ((player.clock - now + DAY * 1.5) % DAY) - DAY / 2;
-  const synced = (now: number): Player => {
+  const gap = (player: MechanicalPlayer, now: number) => ((player.clock - now + DAY * 1.5) % DAY) - DAY / 2;
+  const synced = (now: number): MechanicalPlayer => {
     const player = createPlayer(movement);
     player.setAnimated(false);
     for (let i = 0; i < 7; i += 1) player.step();
@@ -604,7 +604,7 @@ describe('実時間（UI-10・5.4）', () => {
   });
 
   it('ビートの境目ちょうどに着くときは、分け方で境目の前後に分かれることがある。時間の差は 1e-9 秒以内', () => {
-    const at = (parts: number): Player => {
+    const at = (parts: number): MechanicalPlayer => {
       const player = createPlayer(movement);
       player.moveTo(0.5812176356685159);
       player.sync(0);
@@ -612,7 +612,7 @@ describe('実時間（UI-10・5.4）', () => {
       return player;
     };
     const [whole, fine] = [at(1), at(36_000)];
-    const passed = ({ record, seconds }: Player) => record.state.elapsed + seconds;
+    const passed = ({ record, seconds }: MechanicalPlayer) => record.state.elapsed + seconds;
     expect(Math.abs(whole.record.state.beat - fine.record.state.beat)).toBeLessThanOrEqual(1);
     expect(Math.abs(passed(whole) - passed(fine))).toBeLessThan(1e-9);
     expect(Math.abs(whole.ahead! - fine.ahead!)).toBeLessThan(1e-7);
@@ -649,7 +649,7 @@ describe('実時間（UI-10・5.4）', () => {
     player.setSpeed(1);
     player.run();
     player.advance(0.5, always);
-    expect(player.record.state.beat - (before[0] as Player['record']).state.beat).toBeLessThanOrEqual(5);
+    expect(player.record.state.beat - (before[0] as MechanicalPlayer['record']).state.beat).toBeLessThanOrEqual(5);
   });
 
   it('戻った直後に巻いても、先に時間を進め切っていれば、巻く前の時間は巻く前のトルクで進む', () => {

@@ -2,11 +2,11 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { inspect } from '../src/engine';
-import { SAMPLE_IDS, sampleMovement } from '../src/samples';
+import { MECHANICAL_IDS, sampleMovement } from '../src/samples';
 import { TEXTS } from '../src/text';
 import { createTurn, type Turn } from '../src/ui/hooks/use-orbit';
 import { dialOf } from '../src/ui/model/dial';
-import { createPlayer, type Player } from '../src/ui/model/player';
+import { createPlayer, type MechanicalPlayer } from '../src/ui/model/player';
 import { FRONT, type Shown } from '../src/ui/model/turntable';
 import { ControlPanel } from '../src/ui/panels/ControlPanel';
 import { DialFace } from '../src/ui/panels/DialParts';
@@ -25,16 +25,16 @@ vi.mock('../src/ui/hooks/use-orbit', async (original) => ({
 const { ja } = TEXTS;
 const always = () => true;
 const nothing = (): void => {};
-const make = (id: (typeof SAMPLE_IDS)[number] = 'stopwatch-1'): Player => {
+const make = (id: (typeof MECHANICAL_IDS)[number] = 'stopwatch-1'): MechanicalPlayer => {
   const player = createPlayer(sampleMovement(id));
   player.setAnimated(false);
   player.setSpeed(1);
   return player;
 };
-const handle = (player: Player) => ({ player, act: nothing, sync: nothing, watch: () => nothing, open: nothing, text: ja });
-const stagePanel = (player: Player): string => renderToStaticMarkup(createElement(StagePanel, handle(player)));
+const handle = (player: MechanicalPlayer) => ({ player, act: nothing, sync: nothing, watch: () => nothing, open: nothing, text: ja });
+const stagePanel = (player: MechanicalPlayer): string => renderToStaticMarkup(createElement(StagePanel, handle(player)));
 /** 「眺める」。向きを変える動きは使わない。全画面かどうかを初めに調べるので、その間だけ代わりを置く */
-const enjoyScreen = (player: Player): string => {
+const enjoyScreen = (player: MechanicalPlayer): string => {
   vi.stubGlobal('document', { fullscreenElement: null });
   try {
     return renderToStaticMarkup(createElement(EnjoyScreen, { ...handle(player), view: 'skeleton', onView: nothing, turn: createTurn(FRONT), onLab: nothing }));
@@ -42,7 +42,7 @@ const enjoyScreen = (player: Player): string => {
     vi.unstubAllGlobals();
   }
 };
-const controlPanel = (player: Player): string => renderToStaticMarkup(createElement(ControlPanel, handle(player)));
+const controlPanel = (player: MechanicalPlayer): string => renderToStaticMarkup(createElement(ControlPanel, handle(player)));
 /** 名前が label のボタンの、開くタグ */
 const button = (html: string, label: string): string => {
   const found = [...html.matchAll(/<button[^>]*>(?:(?!<\/button>).)*/g)].map(([each]) => each).filter((each) => each.endsWith(`>${label}`));
@@ -52,7 +52,7 @@ const button = (html: string, label: string): string => {
 
 describe('目盛りの向き（UI-09・SWT-01）', () => {
   /** 描いた目盛りの輪ごとの、線の向き。文字盤、小さな文字盤の順 */
-  const rings = (id: (typeof SAMPLE_IDS)[number]): number[][] => {
+  const rings = (id: (typeof MECHANICAL_IDS)[number]): number[][] => {
     const movement = sampleMovement(id);
     const html = renderToStaticMarkup(createElement('svg', null, createElement(DialFace, { dial: dialOf(movement), movement, solid: true, text: ja })));
     return [...html.matchAll(/<g transform="translate\([^"]*" stroke="currentColor">(.*?)<\/g>/g)].map(([, lines = '']) => [...lines.matchAll(/rotate\(([^)]*)\)/g)].map(([, angle]) => Number(angle)));
@@ -66,7 +66,7 @@ describe('目盛りの向き（UI-09・SWT-01）', () => {
   });
 
   it('時計: 1 分（1 秒）の目盛りが 6° おきに 60 本', () => {
-    for (const id of SAMPLE_IDS.filter((each) => each !== 'stopwatch-1')) {
+    for (const id of MECHANICAL_IDS.filter((each) => each !== 'stopwatch-1')) {
       const found = rings(id);
       expect(found.length).toBeGreaterThan(0);
       for (const ring of found) expect([id, ring]).toEqual([id, Array.from({ length: 60 }, (_, i) => expect.closeTo(i * 6, 9))]);
@@ -108,8 +108,8 @@ describe('計測と操作の欄（SWT-04・SWT-05・UI-06）', () => {
   });
 
   it('戻れる段階が無ければ「前の段階」を選べない。選べるときは、押すと必ず動く（B.21 の B-5）', () => {
-    const at = (player: Player) => [player.record.position, player.seconds];
-    const check = (player: Player, can: boolean): void => {
+    const at = (player: MechanicalPlayer) => [player.record.position, player.seconds];
+    const check = (player: MechanicalPlayer, can: boolean): void => {
       expect(button(stagePanel(player), ja.stage.previous).includes('disabled=""')).toBe(!can);
       const before = at(player);
       player.previousStage();

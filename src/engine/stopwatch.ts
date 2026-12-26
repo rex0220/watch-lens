@@ -1,6 +1,6 @@
 import { radians } from './angle';
-import { type Beat, beatFrom, heldProgress, kickFrom, type Place, placeOf, poseAt, shareOf, swingAt } from './beat';
-import type { Movement } from './movement/compile';
+import { beatFrom, heldProgress, kickFrom, type MechanicalBeat, type Place, placeOf, poseAt, shareOf, swingAt } from './beat';
+import type { MechanicalMovement, Movement } from './movement/compile';
 import { frozenState, type Held, type State, type Stopwatch } from './state';
 
 // ストップウォッチのボタンと、計った時間（docs/architecture.md 5.16）。
@@ -16,7 +16,7 @@ export const nextAction = ({ pushes }: Stopwatch): ButtonAction => ACTIONS[pushe
 export const AT_TURN = 1e-6;
 
 /** その段階で、ありうるテンプの角度の範囲。どちらも、テンプの進む向きを正としたラジアン。 */
-export function heldRange({ escapement }: Movement, swing: number, stage: number): readonly [least: number, most: number] | null {
+export function heldRange({ escapement }: MechanicalMovement, swing: number, stage: number): readonly [least: number, most: number] | null {
   const { fork, maxSwing } = escapement;
   const touch = radians(fork.liftAngle / 2);
   const released = touch - radians(fork.unlockAngle);
@@ -25,7 +25,7 @@ export function heldRange({ escapement }: Movement, swing: number, stage: number
 }
 
 /** ビートの初めから seconds 秒で、レバーがテンプを押さえた位置。落下の途中なら、ガンギ車だけは落ち切る。 */
-function heldAt(movement: Movement, beat: Beat, seconds: number, { stage }: Place): Held {
+function heldAt(movement: MechanicalMovement, beat: MechanicalBeat, seconds: number, { stage }: Place): Held {
   const settled = stage === 3 ? 4 : stage;
   const forward = beat.direction * swingAt(movement, beat, seconds).angle;
   const [least, most] = heldRange(movement, beat.start.swing, settled) ?? [forward, forward];
@@ -34,7 +34,7 @@ function heldAt(movement: Movement, beat: Beat, seconds: number, { stage }: Plac
 }
 
 /** 動いているテンプを止める。返す place は、止めた位置（記録をたどるときに使う）。 */
-function stop(movement: Movement, state: State, stopwatch: Stopwatch, seconds: number): { readonly state: State; readonly place: Place } {
+function stop(movement: MechanicalMovement, state: State, stopwatch: Stopwatch, seconds: number): { readonly state: State; readonly place: Place } {
   const pushes = stopwatch.pushes + 1;
   /** いまの折り返しで押さえる */
   const atTurn = (turned: State): State => ({ ...turned, stopwatch: { ...stopwatch, pushes, from: { stage: 0, angle: turned.swing, share: 0 } } });
@@ -59,7 +59,7 @@ export type ButtonCause = { readonly type: 'start' } | { readonly type: 'zero' }
 /** ボタンを押す。seconds は、いまの状態から始まるビートの中の時刻。 */
 export function pressButton(movement: Movement, state: State, seconds: number): { readonly state: State; readonly cause: ButtonCause } {
   const { stopwatch } = state;
-  if (stopwatch === undefined) throw new Error('ストップウォッチではありません');
+  if (movement.kind === 'quartz' || stopwatch === undefined) throw new Error('ストップウォッチではありません');
   if (!Number.isSafeInteger(stopwatch.pushes + 1)) throw new RangeError('数えられる回数を超えました');
   const type = nextAction(stopwatch);
   if (type === 'stop') {
@@ -86,7 +86,7 @@ export interface Measured {
 }
 
 /** 0 に戻してから計った時間。beat は、いまの状態から始まるビート（止まっていれば null）、seconds は、その中の時刻。 */
-export function measure(movement: Movement, state: State, beat: Beat | null, seconds: number): Measured {
+export function measure(movement: MechanicalMovement, state: State, beat: MechanicalBeat | null, seconds: number): Measured {
   const { stopwatch, swing, elapsed } = state;
   if (stopwatch === undefined) throw new Error('ストップウォッチではありません');
   const { from, zero } = stopwatch;
@@ -100,7 +100,7 @@ export function measure(movement: Movement, state: State, beat: Beat | null, sec
 }
 
 /** はじいて動き出したビートで、実際のはじく強さ（ラジアン）と、弱めたか。押さえた位置からでなければ null。 */
-export function kickOf(movement: Movement, { start }: Beat): { readonly strength: number; readonly weakened: boolean } | null {
+export function kickOf(movement: MechanicalMovement, { start }: MechanicalBeat): { readonly strength: number; readonly weakened: boolean } | null {
   const from = start.stopwatch?.from ?? null;
   if (from === null) return null;
   const strength = kickFrom(movement, from.angle);

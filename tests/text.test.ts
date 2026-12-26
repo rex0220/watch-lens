@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { beatFrom, createSession, energyOf, initialState, inspect, type Knob, KNOBS, springTorque, toNumber } from '../src/engine';
 import { happeningOf, skipped } from '../src/explain';
-import { SAMPLE_IDS, sampleMovement } from '../src/samples';
+import { MECHANICAL_IDS, sampleMovement } from '../src/samples';
 import { isLanguage, LANGUAGES, type Language, languageFor, tellHappening, tellScene, type Text, TEXTS } from '../src/text';
 import { digits, fixed, withUnit } from '../src/text/format';
 import type { EffectKey } from '../src/text/ja';
-import { createPlayer, type Player } from '../src/ui/model/player';
+import { createPlayer, type MechanicalPlayer } from '../src/ui/model/player';
 import { storyOf } from '../src/ui/model/story';
 import { CLOCK_IDS, compiled, sample } from './helpers';
 
@@ -14,16 +14,16 @@ const languages = Object.keys(LANGUAGES) as Language[];
 const small = sampleMovement('small-second-1');
 const JAPANESE = /[\u3000-\u30ff\u3400-\u9fff\uff00-\uffef]/;
 
-const still = (movement = small): Player => {
+const still = (movement = small): MechanicalPlayer => {
   const player = createPlayer(movement);
   player.setAnimated(false);
   return player;
 };
-const finish = (player: Player): void => {
+const finish = (player: MechanicalPlayer): void => {
   while (player.motion !== 'idle') player.advance(0, () => true);
 };
-const scene = (player: Player, text: Text = ja): string => tellScene(storyOf(player).scene, text);
-const happening = (player: Player, text: Text = ja): readonly string[] => {
+const scene = (player: MechanicalPlayer, text: Text = ja): string => tellScene(storyOf(player).scene, text);
+const happening = (player: MechanicalPlayer, text: Text = ja): readonly string[] => {
   const found = storyOf(player).happening;
   return found === null ? [] : tellHappening(found, text);
 };
@@ -104,7 +104,7 @@ describe('2 つの言語の辞書（UI-04）', () => {
 
   it('英語の文に、日本語が残っていない。見本の名前と部品の名前も、すべて英語にする', () => {
     expect(sentencesOf(en).filter((text) => JAPANESE.test(text))).toEqual([]);
-    const names = SAMPLE_IDS.flatMap((id) => {
+    const names = MECHANICAL_IDS.flatMap((id) => {
       const movement = sampleMovement(id);
       return [movement.name, ...movement.bodies.map(({ name }) => name)];
     });

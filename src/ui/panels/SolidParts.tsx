@@ -1,5 +1,5 @@
 import { memo, useMemo } from 'react';
-import { type Faults, type Movement, ratchetAngle } from '../../engine';
+import { type Faults, type MechanicalMovement, type Movement, ratchetAngle } from '../../engine';
 import { type Dial } from '../model/dial';
 import {
   BALANCE_RADIUS,
@@ -25,6 +25,7 @@ import {
   toothPhases,
 } from '../model/geometry';
 import { slippedAngle, slips } from '../model/look';
+import { motorShape } from '../model/motor';
 import { type Lens, project } from '../model/orbit';
 import { bodyKey, partColor, type PartKey } from '../model/parts';
 import type { Slab } from '../model/stack';
@@ -33,8 +34,9 @@ import { ControlPart, Heart } from './ControlParts';
 import { DialFace, Hand } from './DialParts';
 import { ForkGhost, Hairspring } from './EscapementParts';
 import { GapMark } from './GapMark';
-import { Moving } from './Moving';
+import { mechanical, Moving } from './Moving';
 import { bar, type Layer, paint, shade } from './paint';
+import { PowerPart, Wires } from './PowerParts';
 import { Selectable, type Selecting } from './Selectable';
 import type { Text } from '../../text';
 import { Ring, ringOf, Whirling } from './Whirling';
@@ -43,7 +45,7 @@ import { ClickGhost } from './WindingParts';
 // 「立体」と「分解」の、平たい部品 1 枚（docs/architecture.md 5.15）。面と側面と輪郭を、同じ形で描く。
 
 interface PinProps {
-  readonly movement: Movement;
+  readonly movement: MechanicalMovement;
   readonly lens: Lens;
   /** 両端の高さ（図の長さ） */
   readonly from: number;
@@ -55,7 +57,7 @@ interface PinProps {
 export function JewelPin({ movement, lens, from, to, onSelect }: PinProps) {
   const [p, q] = [project(lens, [0, 0], from), project(lens, [0, 0], to)];
   return (
-    <Moving place={({ balance }) => `translate(${project(lens, jewelCenter(movement, balance) ?? [0, 0], 0).join(' ')})`}>
+    <Moving place={mechanical(({ balance }) => `translate(${project(lens, jewelCenter(movement, balance) ?? [0, 0], 0).join(' ')})`)}>
       <Selectable part="balance" onSelect={onSelect}>
         <line data-pin="" x1={p[0]} y1={p[1]} x2={q[0]} y2={q[1]} stroke={shade('var(--color-jewel)', 42)} strokeWidth={2 * JEWEL_RADIUS * escapementScale(movement.escapement)} />
       </Selectable>
@@ -69,8 +71,8 @@ function FastDisc({ layer, inner, outer, color }: { readonly layer: Layer; reado
   return <circle r={outer} fillOpacity={0.5} {...paint(layer, color, 0.35)} />;
 }
 
-interface SlabPartsProps {
-  readonly movement: Movement;
+interface SlabPartsProps<M extends Movement = Movement> {
+  readonly movement: M;
   readonly faults: Faults | undefined;
   readonly shape: Slab['shape'];
   readonly layer: Layer;
@@ -83,15 +85,13 @@ interface SlabPartsProps {
   readonly marked?: boolean;
 }
 
+const at = (center: Point | null): string => `translate(${center?.[0] ?? 0} ${center?.[1] ?? 0})`;
+
 /** 平たい部品 1 枚。図の原点に置き、姿に合わせて動かす。 */
-export const SlabParts = memo(function SlabParts({ movement, faults, shape, layer, dial, text, onSelect, only, marked = false }: SlabPartsProps) {
-  const { escapement, escapeBody, springBody, winding } = movement;
+export const SlabParts = memo(function SlabParts(props: SlabPartsProps) {
+  const { movement, faults, shape, layer, dial, text, onSelect, marked = false } = props;
   const phases = useMemo(() => toothPhases(movement), [movement]);
-  const escape = useMemo(() => escapementShape(escapement), [escapement]);
   const missing = useMemo(() => missingTooth(movement, faults, phases), [movement, faults, phases]);
-  const at = (center: Point | null): string => `translate(${center?.[0] ?? 0} ${center?.[1] ?? 0})`;
-  /** 脱進機の模式図を、図に重ねる */
-  const local = `${at(bodyCenter(movement, escapeBody))} rotate(${escapement.direction}) scale(${escapementScale(escapement)}) scale(${senseOf(movement)} 1)`;
 
   switch (shape.kind) {
     case 'gear': {
@@ -112,6 +112,48 @@ export const SlabParts = memo(function SlabParts({ movement, faults, shape, laye
         </g>
       );
     }
+    case 'dial':
+      return (
+        <g pointerEvents="none">
+          <circle r={dial.radius * RIM} fill="var(--color-dial)" fillOpacity={0.13} stroke="var(--color-dial-edge)" strokeWidth={1.2} />
+          <DialFace dial={dial} movement={movement} solid={false} text={text} />
+        </g>
+      );
+    case 'hand': {
+      const hand = dial.hands.find(({ kind }) => kind === shape.hand);
+      return hand === undefined ? null : (
+        <g pointerEvents="none" stroke="var(--color-panel)" strokeWidth={0.4}>
+          <Hand hand={hand} movement={movement} solid={false} />
+        </g>
+      );
+    }
+    case 'battery':
+    case 'crystal':
+    case 'circuit':
+    case 'coil':
+    case 'stator':
+    case 'magnet':
+      if (movement.kind !== 'quartz') return null;
+      return (
+        <>
+          {/* 線は、回路と一緒に、いちばん奥の面に描く */}
+          {shape.kind === 'circuit' && layer === 'face' ? <Wires wires={motorShape(movement).wires} /> : null}
+          <PowerPart movement={movement} part={shape.kind} layer={layer} onSelect={onSelect} />
+        </>
+      );
+    default:
+      return movement.kind === 'mechanical' ? <WorksParts {...props} movement={movement} /> : null;
+  }
+});
+
+/** 機械式の、脱進機・巻き上げ・ボタンのしくみの 1 枚。 */
+function WorksParts({ movement, faults, shape, layer, onSelect, only }: SlabPartsProps<MechanicalMovement>) {
+  const { escapement, escapeBody, springBody, winding } = movement;
+  const escape = useMemo(() => escapementShape(escapement), [escapement]);
+  /** 脱進機の模式図を、図に重ねる */
+  const local = `${at(bodyCenter(movement, escapeBody))} rotate(${escapement.direction}) scale(${escapementScale(escapement)}) scale(${senseOf(movement)} 1)`;
+
+  switch (shape.kind) {
     case 'escape-wheel': {
       const color = 'var(--color-escape)';
       return (
@@ -144,7 +186,7 @@ export const SlabParts = memo(function SlabParts({ movement, faults, shape, laye
       const arms = `M${entry.hold.join(' ')}L0 0L${exit.hold.join(' ')}M0 0L0 -46`;
       return (
         <g transform={local}>
-          <Moving place={({ fork }) => `translate(0 ${escape.forkY}) rotate(${fork})`}>
+          <Moving place={mechanical(({ fork }) => `translate(0 ${escape.forkY}) rotate(${fork})`)}>
             <Selectable part="fork" onSelect={onSelect}>
               {/* 腕は太い線なので、輪郭は、下に敷いた少し太い線で出す */}
               {layer === 'outline' ? <path d={arms} {...bar('face', 'var(--color-ink)', 15)} stroke="var(--color-ink)" /> : null}
@@ -163,7 +205,7 @@ export const SlabParts = memo(function SlabParts({ movement, faults, shape, laye
       const color = 'var(--color-balance)';
       return (
         <g transform={local}>
-          <Moving place={({ balance }) => `translate(0 ${escape.balanceY}) rotate(${balance})`}>
+          <Moving place={mechanical(({ balance }) => `translate(0 ${escape.balanceY}) rotate(${balance})`)}>
             <Selectable part="balance" onSelect={onSelect}>
               {shape.kind === 'jewel' ? (
                 <circle cy={ROLLER_JEWEL} r={JEWEL_RADIUS} {...paint(layer, 'var(--color-jewel)', 0.8)} />
@@ -230,20 +272,7 @@ export const SlabParts = memo(function SlabParts({ movement, faults, shape, laye
       return <ControlPart movement={movement} part={shape.kind} layer={layer} onSelect={onSelect} />;
     case 'heart':
       return <Heart movement={movement} which={shape.which} layer={layer} onSelect={onSelect} />;
-    case 'dial':
-      return (
-        <g pointerEvents="none">
-          <circle r={dial.radius * RIM} fill="var(--color-dial)" fillOpacity={0.13} stroke="var(--color-dial-edge)" strokeWidth={1.2} />
-          <DialFace dial={dial} movement={movement} solid={false} text={text} />
-        </g>
-      );
-    case 'hand': {
-      const hand = dial.hands.find(({ kind }) => kind === shape.hand);
-      return hand === undefined ? null : (
-        <g pointerEvents="none" stroke="var(--color-panel)" strokeWidth={0.4}>
-          <Hand hand={hand} movement={movement} solid={false} />
-        </g>
-      );
-    }
+    default:
+      return null;
   }
-});
+}

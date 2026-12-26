@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { beatFrom, type ButtonAction, initialState, type Pose, poseAt, type State } from '../src/engine';
+import { beatFrom, type ButtonAction, initialState, type MechanicalPose, poseAt, type State } from '../src/engine';
 import { sampleMovement } from '../src/samples';
 import { controlPose, controlShape, faceGap, hammerLifted, heartReach, leverLifted, NOSE_RADIUS, struckAngle, TIP_RADIUS, touchesOf, touchOf, turnOf, zeroing } from '../src/ui/model/control';
 import { createPace } from '../src/ui/model/pace';
-import { createPlayer, type Player, secondsAt, shareAt, type Speed } from '../src/ui/model/player';
+import { createPlayer, type MechanicalPlayer, secondsAt, shareAt, SPEEDS } from '../src/ui/model/player';
 import { CLOCK_IDS, randomNumbers } from './helpers';
 
 const movement = sampleMovement('stopwatch-1');
@@ -12,34 +12,34 @@ const ACTIONS = ['start', 'stop', 'zero'] as const;
 const always = () => true;
 const never = () => false;
 
-const make = (options: Parameters<typeof createPlayer>[1] = {}): Player => {
+const make = (options: Parameters<typeof createPlayer>[1] = {}): MechanicalPlayer => {
   const player = createPlayer(movement, options);
   player.setAnimated(false);
   return player;
 };
-const push = (player: Player): ButtonAction => {
+const push = (player: MechanicalPlayer): ButtonAction => {
   const action = player.action!;
   player.press(action);
   return action;
 };
 /** 画面に出るものすべて */
-const view = (player: Player) => ({ state: player.record.state, position: player.record.position, seconds: player.seconds, pose: player.pose, stage: player.stage, measured: player.measured });
+const view = (player: MechanicalPlayer) => ({ state: player.record.state, position: player.record.position, seconds: player.seconds, pose: player.pose, stage: player.stage, measured: player.measured });
 /** 動きが止まるまで、少しずつ進める */
-const settle = (player: Player, step = 0.05): void => {
+const settle = (player: MechanicalPlayer, step = 0.05): void => {
   for (let i = 0; player.motion !== 'idle'; i += 1) {
     if (i > 1e6) throw new Error('止まりません');
     player.advance(step, always);
   }
 };
 /** 始めて、seconds 秒進めて、止める */
-const measured = (player: Player, seconds: number, speed: Speed = 1): void => {
+const measured = (player: MechanicalPlayer, seconds: number, speed: (typeof SPEEDS)[number] = 1): void => {
   player.setSpeed(speed);
   player.press('start');
   player.advance(seconds / speed, always);
   player.press('stop');
 };
 /** ゼンマイが切れる beats ビート前の、計っているところから始める */
-const nearEnd = (beats: number): Player => {
+const nearEnd = (beats: number): MechanicalPlayer => {
   const at = (beat: number): State => ({ ...initialState(movement), beat, stopwatch: { pushes: 1, from: null, zero: { beat: 0, progress: 0, share: 0, elapsed: 0 } } });
   let [alive, empty] = [0, 1e9];
   while (empty - alive > 1) {
@@ -49,7 +49,7 @@ const nearEnd = (beats: number): Player => {
   }
   return make({ opening: { state: { ...at(empty - beats), elapsed: (empty - beats) * N }, place: { stage: 0, part: 0 } } });
 };
-const causes = (player: Player): string[] => {
+const causes = (player: MechanicalPlayer): string[] => {
   const at = player.record.position;
   const list: string[] = [];
   for (let i = player.oldest; i <= player.latest; i += 1) {
@@ -826,7 +826,7 @@ describe('0 に戻す動き（SWT-03・5.16）', () => {
     player.press('zero');
     const latest = player.latest;
     const hearts = hammer.faces.map(({ body }) => body);
-    const others = (pose: Pose) => [pose.balance, pose.fork, pose.progress, ...pose.bodies.filter((_, index) => !hearts.includes(index))];
+    const others = (pose: MechanicalPose) => [pose.balance, pose.fork, pose.progress, ...pose.bodies.filter((_, index) => !hearts.includes(index))];
     let frames = 0;
     for (; player.moving; frames += 1) {
       expect(others(player.pose)).toEqual(others(before));
@@ -840,7 +840,7 @@ describe('0 に戻す動き（SWT-03・5.16）', () => {
 
   it('スタートで針が回り出すとき、ハンマーは先に離れていて、ハートに当たらない（付録 B.21 の A-3）', () => {
     /** 面からハートまでの、いちばん狭いすき間（図の長さ） */
-    const gap = (player: Player): number => {
+    const gap = (player: MechanicalPlayer): number => {
       const { hammer: degrees } = controlPose(shape, player.record.state.stopwatch!.pushes, player.pressShown);
       return Math.min(...hammer.faces.map((face) => faceGap(hammer, face, degrees) - heartReach(face.heart, Math.abs(((((player.pose.bodies[face.body]! + 180) % 360) + 360) % 360) - 180))));
     };

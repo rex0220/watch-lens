@@ -1,5 +1,5 @@
 import { Fragment, memo, type ReactNode, useMemo } from 'react';
-import type { Faults, Movement } from '../../engine';
+import type { Faults, MechanicalMovement, Movement } from '../../engine';
 import type { Text } from '../../text';
 import { type Turn, useDrag, useShown } from '../hooks/use-orbit';
 import { useSize } from '../hooks/use-size';
@@ -9,7 +9,7 @@ import type { Layers, View } from '../model/look';
 import { frameOf } from '../model/marks';
 import { planeAt, project, THICKNESS } from '../model/orbit';
 import { bodyKey, partColor, type PartKey } from '../model/parts';
-import { type Floor, floorsOf, type Rod, type Slab, type Stack, stackOf } from '../model/stack';
+import { type Floor, floorsOf, type MechanicalStack, type Rod, type Slab, type Stack, stackOf } from '../model/stack';
 import { tipShift } from './ControlParts';
 import { Moving } from './Moving';
 import { shade } from './paint';
@@ -23,7 +23,7 @@ import { JewelPin, SlabParts } from './SolidParts';
 /** 側面を、何枚に分けて描くか */
 const SLICES = 5;
 /** 部品の厚み（歯車に対する比）。書いていないものは、厚みを描かない */
-const THICK: Partial<Record<Slab['shape']['kind'], number>> = { gear: 1, 'escape-wheel': 0.7, fork: 0.7, roller: 0.7, balance: 0.85, ratchet: 0.6, column: 0.8, hammer: 0.5, lever: 0.5, heart: 0.8, pusher: 0.4 };
+const THICK: Partial<Record<Slab['shape']['kind'], number>> = { gear: 1, 'escape-wheel': 0.7, fork: 0.7, roller: 0.7, balance: 0.85, ratchet: 0.6, column: 0.8, hammer: 0.5, lever: 0.5, heart: 0.8, pusher: 0.4, battery: 1.6, crystal: 0.9, circuit: 0.3, coil: 1.2, stator: 0.4, magnet: 1 };
 
 interface PlaneProps {
   readonly turn: Turn;
@@ -49,7 +49,7 @@ function Rods({ turn, movement, rods }: { readonly turn: Turn; readonly movement
         const [p, q] = [project(lens, at, from * orbit.gap - half), project(lens, at, to * orbit.gap + half)];
         const line = <line x1={p[0]} y1={p[1]} x2={q[0]} y2={q[1]} stroke={shade(partColor(movement, part), 78)} strokeWidth={part === 'balance' ? 1.6 : part === 'lever' ? 2 * TIP_RADIUS : 2.2} />;
         // レバーの先は、レバーと一緒に動く
-        return part === 'lever' ? (
+        return part === 'lever' && movement.kind === 'mechanical' ? (
           <Moving key={key} place={(_, player) => `translate(${project(lens, tipShift(movement, player), 0).join(' ')})`}>
             {line}
           </Moving>
@@ -62,18 +62,20 @@ function Rods({ turn, movement, rods }: { readonly turn: Turn; readonly movement
 }
 
 /** 振り石の側面。振り座から、アンクルの層まで伸びる */
-function Pin({ turn, movement, stack: { roller, fork }, onSelect }: { readonly turn: Turn; readonly movement: Movement; readonly stack: Stack; readonly onSelect: Selecting['onSelect'] }) {
+function Pin({ turn, movement, stack: { roller, fork }, onSelect }: { readonly turn: Turn; readonly movement: MechanicalMovement; readonly stack: MechanicalStack; readonly onSelect: Selecting['onSelect'] }) {
   const { lens, orbit } = useShown(turn, (shown) => shown);
   return <JewelPin movement={movement} lens={lens} from={roller * orbit.gap} to={fork * orbit.gap} onSelect={onSelect} />;
 }
 
 /** 選んだ部品の輪郭を描く部品か */
-function chosen({ shape }: Slab, selected: PartKey, escapeBody: number): boolean {
+function chosen({ shape }: Slab, selected: PartKey, movement: Movement): boolean {
   switch (shape.kind) {
     case 'gear':
       return selected === bodyKey(shape.body);
     case 'escape-wheel':
-      return selected === bodyKey(escapeBody);
+      return movement.kind === 'mechanical' && selected === bodyKey(movement.escapeBody);
+    case 'magnet':
+      return movement.kind === 'quartz' && selected === bodyKey(movement.rotorBody);
     case 'ratchet':
       return selected === 'ratchet' || selected === 'click';
     case 'heart':
@@ -110,7 +112,7 @@ export const SolidFigure = memo(function SolidFigure({ movement, turn, view, lay
 
   const floorParts = ({ level, slabs, rods }: Floor): ReactNode => {
     const shared = { movement, faults, dial, text, onSelect, marked: layers.names };
-    const pin = slabs.some(({ shape }) => shape.kind === 'jewel') ? <Pin turn={turn} movement={movement} stack={stack} onSelect={onSelect} /> : null;
+    const pin = movement.kind === 'mechanical' && stack.kind === 'mechanical' && slabs.some(({ shape }) => shape.kind === 'jewel') ? <Pin turn={turn} movement={movement} stack={stack} onSelect={onSelect} /> : null;
     return (
       <g data-level={level}>
         {/* 振り石は、アンクルより奥の振り座から伸びる。裏からは、アンクルの手前に見える */}
@@ -155,7 +157,7 @@ export const SolidFigure = memo(function SolidFigure({ movement, turn, view, lay
         ? null
         : floors.flatMap(({ level, slabs }) =>
             slabs
-              .filter((slab) => chosen(slab, selected, movement.escapeBody))
+              .filter((slab) => chosen(slab, selected, movement))
               .map(({ key, shape }) => (
                 <Plane key={`outline-${key}`} turn={turn} level={level} lift={(near * (THICK[shape.kind] ?? 0) * THICKNESS) / 2}>
                   <g data-outline={key} pointerEvents="none">

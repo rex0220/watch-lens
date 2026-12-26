@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { type Beat, beatFrom, inspect, type Movement, poseAt, ratchetAngle, toNumber } from '../src/engine';
-import { SAMPLE_IDS, type SampleId, sampleMovement } from '../src/samples';
+import { type MechanicalBeat, beatFrom, inspect, type MechanicalMovement, poseAt, ratchetAngle, toNumber } from '../src/engine';
+import { MECHANICAL_IDS, type MechanicalId, sampleMovement } from '../src/samples';
 import { TEXTS } from '../src/text';
 import { span } from '../src/text/format';
 import { dialOf, handAngle } from '../src/ui/model/dial';
@@ -14,7 +14,7 @@ import { CLOCK_IDS, compiled, sample, startedState } from './helpers';
 
 const { ja, en } = TEXTS;
 const small = sampleMovement('small-second-1');
-const keyNamed = (movement: Movement, name: string): PartKey => bodyKey(movement.bodies.find((body) => body.name === name)!.index);
+const keyNamed = (movement: MechanicalMovement, name: string): PartKey => bodyKey(movement.bodies.find((body) => body.name === name)!.index);
 const details = (key: PartKey, text = ja, movement = small, beat = 0) => {
   const start = createPlayer(movement);
   const player = beat === 0 ? start : createPlayer(movement, { opening: { state: { ...start.record.state, beat }, place: { stage: 0, part: 0 } } });
@@ -103,7 +103,7 @@ describe('巻く動き（MOV-12）', () => {
   it('コハゼは、巻く間も角穴車の歯に食い込まず、先は歯に触れたまま', () => {
     const { winding } = small;
     const windings = [12, 24, 48, 100, 200].flatMap((teeth) => ([1, -1] as const).map((sense) => ({ ...winding, sense, ratchet: { ...winding.ratchet, teeth } })));
-    for (const each of [...SAMPLE_IDS.map((id) => sampleMovement(id).winding), ...windings]) {
+    for (const each of [...MECHANICAL_IDS.map((id) => sampleMovement(id).winding), ...windings]) {
       const { teeth, module } = each.ratchet;
       const wheel = pointsOf(ratchetPath(each));
       const { pivot, path, head } = clickShape(each);
@@ -147,7 +147,7 @@ describe('巻く動き（MOV-12）', () => {
   });
 
   it('巻く間、図の角穴車は香箱と同じ向きに 1 回転する', () => {
-    for (const id of SAMPLE_IDS) {
+    for (const id of MECHANICAL_IDS) {
       const movement = sampleMovement(id);
       const player = createPlayer(movement, { opening: { state: { ...createPlayer(movement).record.state, beat: 700_000 }, place: { stage: 0, part: 0 } } });
       player.wind();
@@ -176,7 +176,7 @@ describe('部品を選ぶ（UI-08）', () => {
   });
 
   it('力の道の部品は、色が重ならない', () => {
-    for (const id of SAMPLE_IDS) {
+    for (const id of MECHANICAL_IDS) {
       const movement = sampleMovement(id);
       const colors = movement.path.map((index) => partColor(movement, bodyKey(index)));
       expect(new Set(colors).size).toBe(movement.path.length);
@@ -244,9 +244,9 @@ describe('選んだ部品の値（UI-08）', () => {
   });
 
   it('テンプのいちばん速いときの速さは、細かく調べた値と同じ', () => {
-    for (const id of SAMPLE_IDS) {
+    for (const id of MECHANICAL_IDS) {
       const movement = sampleMovement(id);
-      const beat = beatFrom(movement, startedState(movement)) as Beat;
+      const beat = beatFrom(movement, startedState(movement)) as MechanicalBeat;
       let most = 0;
       for (let i = 0; i <= 20_000; i += 1) most = Math.max(most, Math.abs(poseAt(movement, beat, (beat.seconds * i) / 20_000).balanceVelocity));
       expect(fastest(movement, beat) / most).toBeGreaterThan(1 - 5e-5);
@@ -270,7 +270,7 @@ describe('選んだ部品の値（UI-08）', () => {
     expect(facts('balance', ja, movement)).toMatchObject({ いちばん速いとき: '—' });
   });
 
-  it.each(SAMPLE_IDS)('%s: 歯車の値と図の寸法は、機構の値から計算したものと同じ', (id: SampleId) => {
+  it.each(MECHANICAL_IDS)('%s: 歯車の値と図の寸法は、機構の値から計算したものと同じ', (id: MechanicalId) => {
     const movement = sampleMovement(id);
     const all = { ...INITIAL_LAYERS, motion: true };
     /** 歯車の付いていない部品。ストップウォッチの針の軸には、歯車が無い */

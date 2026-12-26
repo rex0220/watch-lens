@@ -1,5 +1,6 @@
 import type { Reading } from '../../engine';
 import { type PartRow, type PartState, partRows } from '../model/part-rows';
+import { isStopwatch } from '../model/look';
 import { outsideBodies, type PartKey } from '../model/parts';
 import type { Player } from '../model/player';
 import type { Text } from '../../text';
@@ -28,9 +29,9 @@ export function ForceValues({ player, reading, selected, text, tight = false }: 
   const cell = `py-1 ${gap} text-right font-mono whitespace-nowrap tabular-nums`;
   const rows = partRows(player, reading, text);
   const { branch } = outsideBodies(player.movement);
-  const free = player.beat !== null && player.beat.spin !== null;
+  const free = player.beat?.kind === 'mechanical' && player.beat.spin !== null;
   /** 力の道の外の軸の、呼び方と注。ストップウォッチでは、日の裏の代わりに 30 分計がある */
-  const outside = player.movement.control === null ? { heading: t.outside, note: text.part.notes.outside } : { heading: t.counter, note: text.part.notes.counter };
+  const outside = isStopwatch(player.movement) ? { heading: t.counter, note: text.part.notes.counter } : { heading: t.outside, note: text.part.notes.outside };
   const row = ({ key, name, state, torque, angle, speed }: PartRow) => (
     <tr key={key} aria-current={key === selected ? 'true' : undefined} className={`border-t border-line ${key === selected ? 'bg-here/10' : ''}`}>
       <th scope="row" className={`py-1 ${gap} text-left font-semibold whitespace-nowrap ${key === selected ? 'text-here underline underline-offset-4' : ''}`}>

@@ -1,12 +1,12 @@
 import { type ReactNode, useState } from 'react';
-import type { BeatEnergy, Reading } from '../../engine';
+import type { Reading } from '../../engine';
 import type { Text } from '../../text';
 import type { PlayerHandle } from '../hooks/use-player';
 import { type Figure, FIGURES, type Values, VALUES } from '../model/look';
 import { Segments } from './Button';
-import { EscapementFigure } from './EscapementFigure';
+import { CloseupFigure } from './CloseupFigure';
 import { FigurePair } from './FigurePair';
-import { EnergyValues, MeterStrip, MeterValues } from './MetersPanel';
+import { type Balance, EnergyValues, MeterStrip, MeterValues } from './MetersPanel';
 import { Panel } from './Panel';
 import { PartValues } from './PartPanel';
 import { ForceValues } from './PartsPanel';
@@ -17,11 +17,14 @@ import { LayerChoices, type Look, ViewChoice } from './WatchPanel';
 import { WatchView } from './WatchView';
 import { WhirlNote } from './WhirlNote';
 
+/** 力の道に力がかかっているか。クオーツの電池は、いつも力を出せる */
+export const poweredBy = (reading: Reading): boolean => reading.kind === 'quartz' || reading.springTorque > 0;
+
 /** 「学ぶ」の 2 つの配置に、同じものを渡す */
 export interface LearnProps extends Selecting {
   readonly handle: PlayerHandle;
   readonly reading: Reading;
-  readonly energy: BeatEnergy | null;
+  readonly energy: Balance;
   readonly look: Look;
   readonly text: Text;
 }
@@ -47,12 +50,12 @@ export function FitFrame({ handle, reading, look, text, figure, onFigure, select
   const { fit, watch } = text;
   const { player } = handle;
   const { movement, record } = player;
-  // 脱進機だけのときは、出す層の欄が無い
+  // 拡大図だけのときは、出す層の欄が無い
   const choosing = open && figure !== 'escapement';
   const flat = look.view === 'dial';
   const shared = { movement, faults: record.state.faults, text, className: 'block size-full min-h-0 min-w-0', selected, onSelect };
-  const watchFigure = <WatchView {...shared} view={look.view} layers={look.layers} turn={look.turn} powered={reading.springTorque > 0} upright />;
-  const escapementFigure = <EscapementFigure {...shared} />;
+  const watchFigure = <WatchView {...shared} view={look.view} layers={look.layers} turn={look.turn} powered={poweredBy(reading)} upright />;
+  const closeup = <CloseupFigure {...shared} />;
   return (
     <main className="mt-2 grid grid-cols-[minmax(0,1fr)] gap-2 md:flex-1 md:grid-cols-[minmax(0,1fr)_min(50%,31rem)] md:grid-rows-[auto_auto_1fr] wide:grid-rows-[auto_1fr_auto]">
       {/* スマートフォンの幅では、解説と図をひとまとまりにして、窓の高さに収める。図は、残りの高さに合わせて小さくなる */}
@@ -90,7 +93,7 @@ export function FitFrame({ handle, reading, look, text, figure, onFigure, select
               {/* 「図に出すもの」を開いて高さが足りないときは、図をつぶさずに、欄の中を送る */}
               <div className={`relative min-h-40 md:flex-1 ${choosing ? 'md:min-h-48' : 'md:min-h-0'} ${figure === 'both' ? 'max-md:h-[150vw]' : 'max-md:h-[85vw]'}`}>
                 <div className="absolute inset-0">
-                  {figure === 'both' ? <FigurePair watch={watchFigure} escapement={escapementFigure} /> : figure === 'watch' ? watchFigure : escapementFigure}
+                  {figure === 'both' ? <FigurePair watch={watchFigure} closeup={closeup} /> : figure === 'watch' ? watchFigure : closeup}
                   <WhirlNote player={player} text={text} className="pointer-events-none absolute bottom-0 left-0" />
                 </div>
               </div>

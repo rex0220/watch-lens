@@ -2,11 +2,15 @@ import { radians } from '../angle';
 import { absolute, equals, multiply, negate, type Ratio, ratio, ZERO } from '../ratio';
 import type {
   Balance,
+  Battery,
+  Circuit,
   Click,
+  Coil,
   ColumnWheel,
+  Connection,
+  Crystal,
   Diagnostic,
   DiagnosticCode,
-  EscapementLink,
   EscapeWheel,
   Fixed,
   Gear,
@@ -15,12 +19,14 @@ import type {
   HeartCam,
   Mainspring,
   Mesh,
+  MotorLink,
   MovementDefinition,
   PalletFork,
   Part,
+  Rotor,
   Slip,
+  Stator,
   StopLever,
-  StopwatchLink,
   WindingLink,
 } from './types';
 
@@ -35,9 +41,9 @@ export interface Body {
   readonly index: number;
   readonly name: string;
   readonly parts: readonly Part[];
-  /** 1 ビートに回る量（回転）。時計回りが正。力の届かない軸は 0 */
+  /** 1 ビートに回る量（回転）。クオーツでは、ローターの 1 歩に回る量。時計回りが正。力の届かない軸は 0 */
   readonly rate: Ratio;
-  /** 香箱のトルクを 1 としたときの、この軸のトルク。力の道の外では null */
+  /** 力の道の初めの軸（香箱か、ローター）のトルクを 1 としたときの、この軸のトルク。力の道の外では null */
   readonly torqueRatio: number | null;
   /** 分針の軸（ストップウォッチでは秒針の軸、無ければガンギ車の軸）を原点とした位置。力の届かない軸は null */
   readonly position: Position | null;
@@ -106,15 +112,20 @@ export interface Control {
   readonly hearts: readonly [HeartAxis, HeartAxis];
 }
 
-/** 計算の済んだ機構。中の値まで凍結してある。 */
-export interface Movement {
+/** 機械式にもクオーツにもあるもの（AD-37） */
+interface Common {
   readonly name: string;
   readonly beatsPerHour: number;
   readonly startSeconds: number;
   readonly bodies: readonly Body[];
   readonly meshes: readonly MeshLink[];
-  /** ゼンマイの軸からガンギ車の軸までの、力の通る軸の番号 */
+  /** 力の通る軸の番号。機械式では、ゼンマイの軸からガンギ車の軸まで。クオーツでは、ローターの軸から分針の軸まで */
   readonly path: readonly number[];
+}
+
+/** 機械式の時計とストップウォッチ */
+export interface MechanicalMovement extends Common {
+  readonly kind: 'mechanical';
   readonly spring: Mainspring;
   readonly springBody: number;
   readonly winding: Winding;
@@ -125,6 +136,29 @@ export interface Movement {
   /** ストップウォッチでなければ null */
   readonly control: Control | null;
 }
+
+/** クオーツの、電気の部品とモーター（5.21）。 */
+export interface Motor {
+  readonly battery: Battery;
+  readonly crystal: Crystal;
+  readonly circuit: Circuit;
+  readonly coil: Coil;
+  readonly stator: Stator;
+  readonly rotor: Rotor;
+  /** ローターから見て、コイルを置く向き（度。12 時が 0°、時計回り）。コイルの磁力は、これと直角の向きにローターを通る */
+  readonly angle: number;
+}
+
+/** 針式のクオーツ（5.21） */
+export interface QuartzMovement extends Common {
+  readonly kind: 'quartz';
+  readonly motor: Motor;
+  /** ローターの軸の番号 */
+  readonly rotorBody: number;
+}
+
+/** 計算の済んだ機構。中の値まで凍結してある。種類は `kind` で見分ける。 */
+export type Movement = MechanicalMovement | QuartzMovement;
 
 export type CompileResult =
   | { readonly ok: true; readonly movement: Movement; readonly warnings: readonly Diagnostic[] }
@@ -145,7 +179,7 @@ function deepFreeze<T>(value: T): T {
 export const centerDistance = (a: Gear, b: Gear): number => (a.module * (a.teeth + b.teeth)) / 2;
 
 /** 回り続ける軸ではない部品 */
-const OUTSIDE: ReadonlySet<Part['type']> = new Set(['pallet_fork', 'balance', 'click', 'column_wheel', 'hammer', 'stop_lever']);
+const OUTSIDE: ReadonlySet<Part['type']> = new Set(['pallet_fork', 'balance', 'click', 'column_wheel', 'hammer', 'stop_lever', 'battery', 'crystal', 'circuit', 'coil', 'stator']);
 
 // 環境の言語で順が変わらないように、localeCompare は使わない
 const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -172,6 +206,15 @@ function solveEscapement(wheel: EscapeWheel, fork: PalletFork, balance: Balance,
   };
 }
 
+/** クオーツの電気の部品とモーターを、接続に書かれた順に取り出す。 */
+function solveMotor(parts: readonly Part[], { parts: ids, angle }: MotorLink): Motor {
+  const [battery, crystal, circuit, coil, stator, rotor] = ids.map((id) => parts.find((part) => part.id === id));
+  if (battery?.type !== 'battery' || crystal?.type !== 'crystal' || circuit?.type !== 'circuit' || coil?.type !== 'coil' || stator?.type !== 'stator' || rotor?.type !== 'rotor') {
+    throw new Error('モーターの部品が違います（parseMovement が確かめる）');
+  }
+  return { battery, crystal, circuit, coil, stator, rotor, angle };
+}
+
 /** 機構の定義から、軸ごとの回転・トルク・位置を求める（docs/architecture.md 3.3）。定義は parseMovement を通したもの。 */
 export function compileMovement(definition: MovementDefinition): CompileResult {
   const diagnostics: Diagnostic[] = [];
@@ -183,7 +226,6 @@ export function compileMovement(definition: MovementDefinition): CompileResult {
   const all = [...definition.parts].sort((a, b) => byText(a.id, b.id));
   const windingLink = definition.connections.find((c): c is WindingLink => c.type === 'winding');
   const ratchet = all.find((part): part is Gear => part.type === 'gear' && part.id === windingLink?.parts[1]);
-  const click = all.find((part): part is Click => part.type === 'click');
   // アンクル・テンプ・コハゼとボタンのしくみは回り続ける軸ではなく、角穴車は輪列とは別に回るので、グラフに入れない
   const parts = all.filter((part) => part !== ratchet && !OUTSIDE.has(part.type));
   const partById = new Map(parts.map((part) => [part.id, part]));
@@ -263,16 +305,10 @@ export function compileMovement(definition: MovementDefinition): CompileResult {
     return reached;
   };
 
-  const spring = parts.find((part): part is Mainspring => part.type === 'mainspring');
-  const escapeWheel = parts.find((part): part is EscapeWheel => part.type === 'escapement_wheel');
-  const fork = all.find((part): part is PalletFork => part.type === 'pallet_fork');
-  const balance = all.find((part): part is Balance => part.type === 'balance');
-  const link = definition.connections.find((c): c is EscapementLink => c.type === 'escapement');
-  if (!spring || !escapeWheel || !fork || !balance || !link || !ratchet || !click || !windingLink) {
-    throw new Error('ゼンマイ・巻き上げ・脱進機が要ります（parseMovement が確かめる）');
-  }
-  const springBody = bodyOf.get(spring.id) ?? -1;
-  const escapeBody = bodyOf.get(escapeWheel.id) ?? -1;
+  const ofType = <T extends Part['type']>(type: T) => all.find((part): part is Extract<Part, { type: T }> => part.type === type);
+  const linkOf = <T extends Connection['type']>(type: T) => definition.connections.find((c): c is Extract<Connection, { type: T }> => c.type === type);
+  const [spring, escapeWheel, rotor] = [ofType('mainspring'), ofType('escapement_wheel'), ofType('rotor')];
+  const [springBody, escapeBody, rotorBody] = [spring, escapeWheel, rotor].map((part) => (part === undefined ? -1 : (bodyOf.get(part.id) ?? -1))) as [number, number, number];
   // 摩擦ではまっている軸は、噛み合いを持たない。回転の比と位置は、元の軸と同じにする（5.16）
   const slipsOn = new Map<number, number>();
   for (const { parts: ids } of definition.connections.filter((c): c is Slip => c.type === 'slip')) {
@@ -304,16 +340,25 @@ export function compileMovement(definition: MovementDefinition): CompileResult {
       },
     );
   };
-  const main = solveRates(escapeBody, ratio(1, 2 * escapeWheel.teeth));
+  /**
+   * 計算の始まりと、力の道の端（5.21）。機械式では、ガンギ車から比を決め、力は香箱からガンギ車へ伝わる。
+   * クオーツでは、ローターから比を決め（1 歩に半回転）、力はローターから分針へ伝わる。
+   */
+  const ends =
+    escapeWheel === undefined
+      ? { start: rotorBody, rate: ratio(1, 2), from: rotorBody, to: handBody('minute') ?? rotorBody, names: ['ローター', '分針'] }
+      : { start: escapeBody, rate: ratio(1, 2 * escapeWheel.teeth), from: springBody, to: escapeBody, names: ['ゼンマイ', 'ガンギ車'] };
+  const main = solveRates(ends.start, ends.rate);
   const seen = new Set(main);
   const idsOf = (bodies: Iterable<number>): string[] =>
     [...bodies].flatMap((index) => (bodyParts[index] ?? []).map((part) => part.id)).sort(byText);
 
-  // 5. ゼンマイとガンギ車がつながっているか。力の届かないまとまりは、回らない
-  if (!main.has(springBody)) {
-    report('error', 'not-driven', [spring.id, escapeWheel.id], 'ゼンマイとガンギ車が、つながっていません。');
+  // 5. 力の道の両端がつながっているか。力の届かないまとまりは、回らない
+  if (!main.has(ends.from) || !main.has(ends.to)) {
+    const wanted = [spring ?? rotor, escapeWheel ?? parts.find((part) => part.type === 'hand' && part.kind === 'minute')];
+    report('error', 'not-driven', wanted.flatMap((part) => part?.id ?? []), `${ends.names.join('と')}が、つながっていません。`);
   }
-  const apart: number[] = []; // ガンギ車とつながらないまとまりの、始まりの軸
+  const apart: number[] = []; // 計算の始まりの軸とつながらないまとまりの、始まりの軸
   for (const index of bodyParts.keys()) {
     if (seen.has(index) || slipsOn.has(index)) continue;
     apart.push(index);
@@ -322,7 +367,7 @@ export function compileMovement(definition: MovementDefinition): CompileResult {
       seen.add(body);
       rates.set(body, ZERO);
     }
-    if (!group.has(springBody)) report('warning', 'unreached', idsOf(group), '力が届かない部品です。');
+    if (!group.has(ends.from) && !group.has(ends.to)) report('warning', 'unreached', idsOf(group), '力が届かない部品です。');
   }
 
   for (const [heart, axis] of slipsOn) {
@@ -330,8 +375,8 @@ export function compileMovement(definition: MovementDefinition): CompileResult {
     rates.set(heart, rates.get(axis) ?? ZERO);
   }
 
-  // 全体の向きは、分針（無ければ秒針、どちらも無ければガンギ車）が時計回りになるように決める
-  const guide = [handBody('minute'), handBody('second')].find((body) => body !== undefined && main.has(body)) ?? escapeBody;
+  // 全体の向きは、分針（無ければ秒針、どちらも無ければ計算の始まりの軸）が時計回りになるように決める
+  const guide = [handBody('minute'), handBody('second')].find((body) => body !== undefined && main.has(body)) ?? ends.start;
   if ((rates.get(guide)?.num ?? 0n) < 0n) for (const [body, rate] of rates) rates.set(body, negate(rate));
 
   // 8. 位置（MOV-11）
@@ -359,9 +404,9 @@ export function compileMovement(definition: MovementDefinition): CompileResult {
       },
     );
   };
-  const stopwatch = definition.connections.find((c): c is StopwatchLink => c.type === 'stopwatch');
+  const stopwatch = linkOf('stopwatch');
   const originBody = handBody(stopwatch === undefined ? 'minute' : 'second');
-  solvePositions(originBody !== undefined && main.has(originBody) ? originBody : escapeBody);
+  solvePositions(originBody !== undefined && main.has(originBody) ? originBody : ends.start);
   // 力の届かないまとまりは、矛盾だけを調べる。ほかのまとまりとの位置の関係は決まらない
   for (const start of apart) for (const body of solvePositions(start)) positions.delete(body);
   for (const [heart, axis] of slipsOn) {
@@ -372,24 +417,24 @@ export function compileMovement(definition: MovementDefinition): CompileResult {
   const finish = (): CompileResult => ({ ok: false, diagnostics });
   if (diagnostics.some((d) => d.severity === 'error')) return finish();
 
-  // 6. ゼンマイからガンギ車までの道。どれか 1 つの噛み合いを外してもつながるなら、道が 2 本以上ある（MOV-09）
+  // 6. 力の道。どれか 1 つの噛み合いを外してもつながるなら、道が 2 本以上ある（MOV-09）
   const cameBy = new Map<number, readonly [link: MeshLink, side: 0 | 1, from: number]>();
-  walk(springBody, (link, side, from, to) => cameBy.set(to, [link, side, from]));
+  walk(ends.from, (link, side, from, to) => cameBy.set(to, [link, side, from]));
   const steps: { link: MeshLink; side: 0 | 1; to: number }[] = [];
-  for (let at = escapeBody; at !== springBody; ) {
+  for (let at = ends.to; at !== ends.from; ) {
     const came = cameBy.get(at);
     if (came === undefined) throw new Error('道が見つかりません');
     steps.unshift({ link: came[0], side: came[1], to: at });
     at = came[2];
   }
-  const shared = steps.find(({ link }) => walk(springBody, undefined, undefined, links.indexOf(link)).has(escapeBody));
+  const shared = steps.find(({ link }) => walk(ends.from, undefined, undefined, links.indexOf(link)).has(ends.to));
   if (shared !== undefined) {
-    report('unsupported', 'multiple-paths', shared.link.gears.map((g) => g.id), '未対応の機構です。ゼンマイからガンギ車へ力の伝わる道が 2 本以上あり、負荷の分かれ方が決まりません。');
+    report('unsupported', 'multiple-paths', shared.link.gears.map((g) => g.id), `未対応の機構です。${ends.names.join('から')}へ力の伝わる道が 2 本以上あり、負荷の分かれ方が決まりません。`);
     return finish();
   }
 
   // 7. 道に沿ったトルク（MOV-05）
-  const torqueRatios = new Map([[springBody, 1]]);
+  const torqueRatios = new Map([[ends.from, 1]]);
   let torque = 1;
   for (const { link, side, to } of steps) {
     torque *= (link.gears[other(side)].teeth / link.gears[side].teeth) * link.efficiency;
@@ -407,13 +452,27 @@ export function compileMovement(definition: MovementDefinition): CompileResult {
       slipsOn: slipsOn.get(index) ?? null,
     }),
   );
+  const common = {
+    name: definition.name,
+    beatsPerHour: definition.beatsPerHour,
+    startSeconds: definition.startSeconds,
+    bodies,
+    meshes: links,
+    path: [ends.from, ...steps.map((step) => step.to)],
+  };
+  const motor = linkOf('motor');
+  if (motor !== undefined) return { ok: true, warnings: diagnostics, movement: deepFreeze({ kind: 'quartz', ...common, motor: solveMotor(all, motor), rotorBody }) };
+
+  const [fork, balance, click, link, windingLinked] = [ofType('pallet_fork'), ofType('balance'), ofType('click'), linkOf('escapement'), linkOf('winding')];
+  if (!spring || !escapeWheel || !fork || !balance || !link || !ratchet || !click || !windingLinked) {
+    throw new Error('ゼンマイ・巻き上げ・脱進機が要ります（parseMovement が確かめる）');
+  }
   const heartOf = (kind: 'second' | 'minute'): HeartAxis => {
     const body = bodies.find((each) => each.parts.some((part) => part.type === 'hand' && part.kind === kind));
     const heart = body?.parts.find((part): part is HeartCam => part.type === 'heart_cam');
     if (body === undefined || heart === undefined) throw new Error('針にハートカムがありません（parseMovement と、上の検査が確かめる）');
     return { kind, heart, body: body.index };
   };
-  const ofType = <T extends Part['type']>(type: T) => all.find((part): part is Extract<Part, { type: T }> => part.type === type);
   const [columnWheel, hammer, lever] = [ofType('column_wheel'), ofType('hammer'), ofType('stop_lever')];
   const control: Control | null =
     stopwatch === undefined || !columnWheel || !hammer || !lever ? null : { columnWheel, hammer, lever, hearts: [heartOf('second'), heartOf('minute')] };
@@ -423,18 +482,14 @@ export function compileMovement(definition: MovementDefinition): CompileResult {
     ok: true,
     warnings: diagnostics,
     movement: deepFreeze({
-      name: definition.name,
-      beatsPerHour: definition.beatsPerHour,
-      startSeconds: definition.startSeconds,
-      bodies,
-      meshes: links,
-      path: [springBody, ...steps.map((step) => step.to)],
+      kind: 'mechanical',
+      ...common,
       spring,
       springBody,
       winding: {
         ratchet,
         click,
-        direction: windingLink.angle,
+        direction: windingLinked.angle,
         sense: springRate.num < 0n ? -1 : 1,
         fullTeeth: spring.turns * ratchet.teeth,
         teethPerBeat: multiply(unwindPerBeat, ratio(ratchet.teeth)),

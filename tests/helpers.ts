@@ -1,19 +1,26 @@
 import { readFileSync } from 'node:fs';
-import { type Body, compileMovement, type Diagnostic, initialState, type Movement, parseMovement, pressButton, type State } from '../src/engine';
-import { SAMPLE_IDS, sampleMovement } from '../src/samples';
+import { type Body, compileMovement, type Diagnostic, initialState, type MechanicalMovement, parseMovement, pressButton, type State } from '../src/engine';
+import { MECHANICAL_IDS, type SampleId, sampleMovement } from '../src/samples';
 
-/** 見本のうち、時計（ストップウォッチでないもの）。針を合わせられ、満巻きから、すぐに動く */
-export const CLOCK_IDS = SAMPLE_IDS.filter((id) => sampleMovement(id).control === null);
+/** 機械式の見本のうち、時計（ストップウォッチでないもの）。針を合わせられ、満巻きから、すぐに動く */
+export const CLOCK_IDS = MECHANICAL_IDS.filter((id) => sampleMovement(id).control === null);
+
+/** 機械式の見本の機構。型では ID を絞れないところ（共有 URL を読んだ後など）で使う */
+export function mechanicalSample(id: SampleId): MechanicalMovement {
+  const movement = sampleMovement(id);
+  if (movement.kind !== 'mechanical') throw new Error(`${id} は機械式ではありません`);
+  return movement;
+}
 
 /** 動き始めの状態。ストップウォッチなら、「スタート」を押したところ */
-export function startedState(movement: Movement): State {
+export function startedState(movement: MechanicalMovement): State {
   const state = initialState(movement);
   return movement.control === null ? state : pressButton(movement, state, 0).state;
 }
 
 /** 見本の機構 JSON を読む。呼ぶたびに新しい値なので、書き換えてよい。 */
 // oxlint-disable-next-line typescript/no-explicit-any -- テストで、JSON をわざと壊すため
-export const sample = (name: 'small-second' | 'sweep-second' | 'low-beat' | 'eight-day' | 'stopwatch'): any =>
+export const sample = (name: 'small-second' | 'sweep-second' | 'low-beat' | 'eight-day' | 'stopwatch' | 'quartz'): any =>
   JSON.parse(readFileSync(new URL(`../src/samples/${name}-1.json`, import.meta.url), 'utf8'));
 
 // oxlint-disable-next-line typescript/no-explicit-any -- 同上
@@ -54,12 +61,14 @@ export const machine = (parts: Json[], connections: Json[], balance: Json = {}):
   ],
 });
 
-export function compiled(json: Json): { movement: Movement; warnings: readonly Diagnostic[] } {
+export function compiled(json: Json): { movement: MechanicalMovement; warnings: readonly Diagnostic[] } {
   const parsed = parseMovement(json);
   if (!parsed.ok) throw new Error(JSON.stringify(parsed.diagnostics));
   const result = compileMovement(parsed.definition);
   if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
-  return result;
+  const { movement, warnings } = result;
+  if (movement.kind !== 'mechanical') throw new Error('機械式ではありません');
+  return { movement, warnings };
 }
 
 /** 動かせない機構の診断。形の検査は通ること。 */
@@ -71,7 +80,7 @@ export function rejected(json: Json): readonly Diagnostic[] {
   return result.diagnostics;
 }
 
-export function bodyWith(movement: Movement, partId: string): Body {
+export function bodyWith(movement: MechanicalMovement, partId: string): Body {
   const body = movement.bodies.find(({ parts }) => parts.some(({ id }) => id === partId));
   if (body === undefined) throw new Error(`${partId} がありません`);
   return body;

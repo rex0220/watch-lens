@@ -1,10 +1,11 @@
-import type { Faults, Movement } from '../../engine';
+import type { Faults, Movement, Phase, QuartzMovement } from '../../engine';
 import type { Box, Disc, Tag } from './callouts';
 import type { Dimensions } from './dimensions';
 import { controlShape } from './control';
 import { BALANCE_RADIUS, balanceCenter, bodyCenter, COLUMN_TEETH, escapementScale, extentOf, forkCenter, LABEL_SIZE, type Point, SCALE, topMargin, widthOf } from './geometry';
+import { motorShape, powerCenter } from './motor';
 import { type Frame, type Lens, project, sweptFrame, THICKNESS } from './orbit';
-import { bodyKey, CONTROL_KEYS, gearsOf, type PartKey } from './parts';
+import { bodyKey, CONTROL_KEYS, gearsOf, type PartKey, POWER_KEYS } from './parts';
 import { type Floor, reachOf, type Stack } from './stack';
 
 // 斜めから見た図に重ねる、力の道・寸法・名前の指すもの（docs/architecture.md 5.15）。DOM を使わない。
@@ -42,15 +43,34 @@ export interface Spot {
   readonly level: number;
 }
 
-/** 力の道。噛み合う層の上を隣の軸へ、軸に沿って次の層へ、を繰り返し、ガンギ車からアンクルの層を通ってテンプまで。アンクルを外していれば、ガンギ車で終わる。 */
+/** 力の道の線の種類。force は、力が伝わるところ、current は、クオーツの電気の通るところ */
+export const FLOWS = {
+  force: { color: 'var(--color-here)', dash: [2.2, 1.4], phases: ['impulse', 'drop', 'drive', 'settle', 'redrive'] },
+  current: { color: 'var(--color-coil)', dash: [0.4, 1.7], phases: ['drive', 'redrive'] },
+} as const satisfies Readonly<Record<string, { readonly color: string; readonly dash: readonly [number, number]; readonly phases: readonly Phase[] }>>;
+export type Flow = keyof typeof FLOWS;
+/** その段階で、はっきり見せる濃さ */
+export const flowOpacity = (flow: Flow, phase: Phase): string => (FLOWS[flow].phases.some((each) => each === phase) ? '1' : '0.5');
+
+/** クオーツの、電気の道（5.21）。電池から、回路とコイルを通って、ローターの磁石まで */
+export function currentRoute(movement: QuartzMovement, { power }: { readonly power: number }): readonly Spot[] {
+  const shape = motorShape(movement);
+  return [...(['battery', 'circuit', 'coil'] as const).map((key) => powerCenter(shape, key)), shape.rotor.center].map((at) => ({ at, level: power }));
+}
+
+/**
+ * 力の道。噛み合う層の上を隣の軸へ、軸に沿って次の層へ、を繰り返し、ガンギ車からアンクルの層を通ってテンプまで。アンクルを外していれば、ガンギ車で終わる。
+ * クオーツでは、ローターの磁石から分針の車まで。
+ */
 export function forceRoute(movement: Movement, stack: Stack, faults?: Faults): readonly Spot[] {
-  const { path, meshes, escapement } = movement;
+  const { path, meshes } = movement;
   const spots: Spot[] = [];
   const go = (at: Point | null, level: number | undefined): void => {
     const last = spots.at(-1);
     if (at === null || level === undefined || (last?.level === level && last.at[0] === at[0] && last.at[1] === at[1])) return;
     spots.push({ at, level });
   };
+  if (stack.kind === 'quartz') go(bodyCenter(movement, path[0] ?? -1), stack.power);
   for (const [i, to] of path.slice(1).entries()) {
     const from = path[i] ?? -1;
     const mesh = meshes.find(({ bodies }) => bodies.includes(from) && bodies.includes(to));
@@ -58,7 +78,8 @@ export function forceRoute(movement: Movement, stack: Stack, faults?: Faults): r
     go(bodyCenter(movement, from), level);
     go(bodyCenter(movement, to), level);
   }
-  go(bodyCenter(movement, movement.escapeBody), stack.wheels.get(escapement.wheel.id));
+  if (movement.kind === 'quartz' || stack.kind === 'quartz') return spots;
+  go(bodyCenter(movement, movement.escapeBody), stack.wheels.get(movement.escapement.wheel.id));
   if (faults?.fork === true) return spots;
   go(balanceCenter(movement), stack.fork);
   go(balanceCenter(movement), stack.balance);
@@ -147,7 +168,7 @@ export function namedDiscs(
   gap: number,
   nameOf: (part: PartKey) => string,
 ): { readonly tags: readonly (Tag & { readonly part: PartKey })[]; readonly discs: readonly Disc[] } {
-  const { bodies, escapeBody, escapement, springBody, winding } = movement;
+  const { bodies } = movement;
   const discs: Disc[] = [];
   const largest = new Map<PartKey, Disc>();
   const add = (part: PartKey, key: string, center: Point | null, radius: number, level: number, spread = radius): void => {
@@ -156,10 +177,33 @@ export function namedDiscs(
     discs.push(disc);
     if (radius > (largest.get(part)?.radius ?? 0)) largest.set(part, disc);
   };
+  const slabs = floors.flatMap((floor) => floor.slabs);
+  const tagged = (named: readonly PartKey[]) =>
+    named.flatMap((part) => {
+      const disc = largest.get(part);
+      return disc === undefined ? [] : [{ key: disc.key, text: nameOf(part), part }];
+    });
+  for (const { key, level, shape } of slabs) {
+    if (shape.kind === 'gear') add(bodyKey(shape.body), key, bodyCenter(movement, shape.body), ((shape.gear.teeth + 2) * shape.gear.module * SCALE) / 2, level);
+  }
+  if (movement.kind === 'quartz') {
+    const { battery, coil, crystal, circuit, rotor, stator } = motorShape(movement);
+    for (const { key, level, shape } of slabs) {
+      if (shape.kind === 'battery') add('battery', key, battery.center, battery.radius, level);
+      if (shape.kind === 'magnet') add(bodyKey(movement.rotorBody), key, rotor.center, rotor.radius, level);
+      // 細長い部品は、短いほうの辺までを縁とする
+      if (shape.kind === 'coil') add('coil', key, coil.center, coil.height / 2, level, coil.width / 2);
+      if (shape.kind === 'crystal') add('crystal', key, crystal.center, crystal.height / 2, level, crystal.width / 2);
+      if (shape.kind === 'circuit') add('circuit', key, circuit.center, circuit.width / 2, level);
+      // ステーターは、腕の付け根を指す
+      if (shape.kind === 'stator') add('stator', key, stator.corners[3] ?? rotor.center, 2, level);
+    }
+    return { tags: tagged([...POWER_KEYS, ...bodies.filter((body) => gearsOf(body).length > 0).map(({ index }) => bodyKey(index))]), discs };
+  }
+  const { escapeBody, escapement, springBody, winding } = movement;
   const scale = escapementScale(escapement);
   const control = controlShape(movement);
-  for (const { key, level, shape } of floors.flatMap(({ slabs }) => slabs)) {
-    if (shape.kind === 'gear') add(bodyKey(shape.body), key, bodyCenter(movement, shape.body), ((shape.gear.teeth + 2) * shape.gear.module * SCALE) / 2, level);
+  for (const { key, level, shape } of slabs) {
     if (shape.kind === 'escape-wheel') add(bodyKey(escapeBody), key, bodyCenter(movement, escapeBody), 100 * scale, level);
     if (shape.kind === 'fork') add('fork', key, forkCenter(movement), 12 * scale, level, 74 * scale);
     if (shape.kind === 'balance') add('balance', key, balanceCenter(movement), (BALANCE_RADIUS + 4) * scale, level);
@@ -169,10 +213,6 @@ export function namedDiscs(
     // ハンマーとレバーは、支点を指す
     if (shape.kind === 'hammer' || shape.kind === 'lever') add(shape.kind, key, control[shape.kind].pivot, 3.7, level);
   }
-  const named = [...bodies.filter((body) => gearsOf(body).length > 0 || body.index === escapeBody).map(({ index }) => bodyKey(index)), 'fork', 'balance', 'ratchet', ...CONTROL_KEYS] as const;
-  const tags = named.flatMap((part) => {
-    const disc = largest.get(part);
-    return disc === undefined ? [] : [{ key: disc.key, text: nameOf(part), part }];
-  });
-  return { tags, discs };
+  const named: readonly PartKey[] = [...bodies.filter((body) => gearsOf(body).length > 0 || body.index === escapeBody).map(({ index }) => bodyKey(index)), 'fork', 'balance', 'ratchet', ...CONTROL_KEYS];
+  return { tags: tagged(named), discs };
 }

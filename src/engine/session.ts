@@ -2,6 +2,7 @@ import { beatFrom, carryPlace, type Place, type StopReason } from './beat';
 import { changeFault, type FaultChange, frozenChange, KNOBS, type RemovablePart } from './faults';
 import { type ButtonCause, pressButton } from './stopwatch';
 import type { Movement } from './movement/compile';
+import { restartCount } from './quartz';
 import { clockTime, frozenState, initialState, setHands, type State, windMainspring } from './state';
 
 /** 失うもの。外した部品か、欠けた歯 */
@@ -76,6 +77,11 @@ export interface Session {
    * clock は、合わせた時刻（0 時からの秒数）。ビートの途中で合わせたときに渡す。省くと、いまのビートの初めの時刻
    */
   setHands(milliseconds: number, clock?: number): void;
+  /**
+   * クオーツの針を、いまの時刻に合わせ、回路に数え直させる（QTZ-08）。seconds は、いまの記録から始まるビートの中の時刻、now は、0 時からのミリ秒。
+   * 過去位置なら、後の記録を捨てる
+   */
+  restart(seconds: number, now: number): void;
   /** ストップウォッチのボタンを押す。seconds は、いまの記録から始まるビートの中の時刻。過去位置なら、後の記録を捨てる（SWT-05） */
   press(seconds: number): void;
   /**
@@ -208,6 +214,10 @@ export function createSession(movement: Movement, options: SessionOptions = {}):
     setHands(milliseconds, clock) {
       const state = setHands(record(position).state, milliseconds);
       append(Object.freeze({ type: 'hands', clock: clock ?? clockTime(movement, state) }), state);
+    },
+    restart(seconds, now) {
+      if (movement.kind !== 'quartz') throw new Error('数え直す回路がありません');
+      append(Object.freeze({ type: 'hands', clock: now / 1000 }), restartCount(movement, record(position).state, seconds, now));
     },
     press(seconds) {
       const { state, cause } = pressButton(movement, record(position).state, seconds);

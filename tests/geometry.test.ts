@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { beatFrom, initialState, inspect, type Movement, poseAt, type State } from '../src/engine';
+import { beatFrom, initialState, inspect, type MechanicalMovement, poseAt, type State } from '../src/engine';
 import { BALANCE_RADIUS, escapementShape, escapeWheelPath, extentOf, gearPath, hairspringPath, mainspringPath, polar, SCALE, toothPhases } from '../src/ui/model/geometry';
 import { bodyWith, compiled, gear, mesh, sample } from './helpers';
 
@@ -22,7 +22,7 @@ const pointsOf = (path: string): [number, number][] =>
   [...path.replace(/A[\d. ]+? 0 0 [01] /g, 'L').matchAll(/[ML](-?[\d.]+) (-?[\d.]+)/g)].map(([, x, y]) => [Number(x), Number(y)]);
 const radii = (path: string) => pointsOf(path).map(([x, y]) => Math.hypot(x, y));
 
-const next = (movement: Movement, state: State): State => {
+const next = (movement: MechanicalMovement, state: State): State => {
   const beat = beatFrom(movement, state);
   if (typeof beat === 'string') throw new Error(beat);
   return beat.next;

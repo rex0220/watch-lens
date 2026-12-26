@@ -113,7 +113,82 @@ export interface Hand {
   readonly kind: HandKind;
 }
 
-export type Part = Mainspring | Gear | EscapeWheel | PalletFork | Balance | Click | Hand | HeartCam | ColumnWheel | Hammer | StopLever;
+/** 電池（クオーツ。5.21）。 */
+export interface Battery {
+  readonly id: string;
+  readonly type: 'battery';
+  /** 電圧（V） */
+  readonly voltage: number;
+  /** 容量（mAh） */
+  readonly capacity: number;
+  readonly diameter: number;
+  readonly position: Spot;
+}
+
+/** 水晶。温度が turnover のとき、いちばん速く振れる。ずれは `coefficient × (温度 − turnover)²`（ppm）。 */
+export interface Crystal {
+  readonly id: string;
+  readonly type: 'crystal';
+  /** 1 秒に振れる回数。回路の 15 段で割って、ちょうど 1 秒に 1 回になる数だけ */
+  readonly frequency: number;
+  readonly turnover: number;
+  readonly coefficient: number;
+  readonly position: Spot;
+  readonly length: number;
+  readonly diameter: number;
+  /** 長いほうの辺の向き（度。右が 0°、時計回り） */
+  readonly angle: number;
+}
+
+/** 水晶の振動を数えて、1 秒に 1 回、コイルに電圧をかける回路。 */
+export interface Circuit {
+  readonly id: string;
+  readonly type: 'circuit';
+  /** 電圧をかける長さを、水晶の振動の数で表したもの */
+  readonly pulse: number;
+  /** 回路がいつも使う電流（A） */
+  readonly current: number;
+  readonly position: Spot;
+  /** 1 辺の長さ */
+  readonly size: number;
+}
+
+export interface Coil {
+  readonly id: string;
+  readonly type: 'coil';
+  /** 巻き数。計算には使わない */
+  readonly turns: number;
+  readonly resistance: number;
+  readonly inductance: number;
+  /** 磁石との結び付き（N·m/A）。磁石がコイルの磁力と直角のとき、電流 1 A で生じる力 */
+  readonly coupling: number;
+  readonly position: Spot;
+  readonly length: number;
+  readonly diameter: number;
+}
+
+export interface Stator {
+  readonly id: string;
+  readonly type: 'stator';
+  /** ローターの磁石を、止まる向きへ引く力の、いちばん強いところ（N·m） */
+  readonly detent: number;
+  /** 止まる向き（度）。コイルの磁力の向きから、ローターの回る向きに測る */
+  readonly rest: number;
+}
+
+/** 2 極の磁石の付いたローター。 */
+export interface Rotor {
+  readonly id: string;
+  readonly type: 'rotor';
+  readonly inertia: number;
+  readonly diameter: number;
+  /** 空気と軸の抵抗（N·m·s/rad） */
+  readonly drag: number;
+  /** 輪列の重さ（N·m）。ローターの軸で測る */
+  readonly load: number;
+}
+
+export type Part = Mainspring | Gear | EscapeWheel | PalletFork | Balance | Click | Hand | HeartCam | ColumnWheel | Hammer | StopLever | Battery | Crystal | Circuit | Coil | Stator | Rotor;
 
 /** 同軸の固定。つながった部品は一緒に回る。 */
 export interface Fixed {
@@ -157,7 +232,14 @@ export interface StopwatchLink {
   readonly parts: readonly [string, string, string];
 }
 
-export type Connection = Fixed | Mesh | EscapementLink | WindingLink | Slip | StopwatchLink;
+/** 電池・水晶・回路・コイル・ステーター・ローターの組（この順）。angle は、ローターから見て、コイルを置く向き。 */
+export interface MotorLink {
+  readonly type: 'motor';
+  readonly parts: readonly [string, string, string, string, string, string];
+  readonly angle: number;
+}
+
+export type Connection = Fixed | Mesh | EscapementLink | WindingLink | Slip | StopwatchLink | MotorLink;
 
 /** 形の検査を通った機構。 */
 export interface MovementDefinition {
@@ -185,6 +267,7 @@ export type DiagnosticCode =
   | 'module-mismatch'
   | 'wrong-count'
   | 'not-a-stopwatch'
+  | 'mixed-kinds'
   // グラフの計算（compile）
   | 'two-names'
   | 'locked'

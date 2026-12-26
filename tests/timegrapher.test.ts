@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { beatFrom, type FaultChange, inspect, type Knob, type Movement } from '../src/engine';
+import { beatFrom, type FaultChange, inspect, type Knob, type MechanicalMovement } from '../src/engine';
 import { sampleMovement } from '../src/samples';
-import { createPlayer, type Player } from '../src/ui/model/player';
+import { createPlayer, type MechanicalPlayer } from '../src/ui/model/player';
 import { STRIKES } from '../src/ui/model/sounds';
 import { dotsOf, listen, measureSounds, measureTicks, REACH, SPAN, type Standard, standardOf, type Tick, wholeTick } from '../src/ui/model/timegrapher';
 import { CLOCK_IDS } from './helpers';
@@ -11,19 +11,19 @@ import { CLOCK_IDS } from './helpers';
 const small = sampleMovement('small-second-1');
 const always = () => true;
 const knob = (name: Knob, level: number): FaultChange => ({ type: 'knob', knob: name, level });
-const make = (movement: Movement = small): Player => {
+const make = (movement: MechanicalMovement = small): MechanicalPlayer => {
   const player = createPlayer(movement);
   player.setAnimated(false);
   player.setSpeed(1);
   return player;
 };
-const ran = (player: Player, seconds: number): Player => {
+const ran = (player: MechanicalPlayer, seconds: number): MechanicalPlayer => {
   player.run();
   player.advance(seconds, always);
   player.pause();
   return player;
 };
-const measured = (player: Player) => measureSounds(player, listen(player), standardOf(player.movement));
+const measured = (player: MechanicalPlayer) => measureSounds(player, listen(player), standardOf(player.movement));
 
 describe('音の時刻から求める値', () => {
   const standard: Standard = { nominal: 0.125, lift: 58.9, first: 0.05 };
@@ -135,7 +135,7 @@ describe('時計の音を拾う', () => {
   });
 
   it('故障を変えた直後と、巻いた直後は、日差と片振りを出さず、3 ビートで戻る。針を合わせても、出したまま（C.15 の誤り）', () => {
-    for (const operate of [(player: Player) => player.setFault(knob('beatError', 10)), (player: Player) => player.wind()]) {
+    for (const operate of [(player: MechanicalPlayer) => player.setFault(knob('beatError', 10)), (player: MechanicalPlayer) => player.wind()]) {
       // 巻ける余りを作ってから、30 秒ぶんの音を拾う
       const player = make();
       player.skip(3600);
@@ -165,7 +165,7 @@ describe('時計の音を拾う', () => {
 
   it('故障を変えるか巻いたら、前の時計の音から求めた値は、すぐに出さなくなる。新しい音がそろったものから戻る', () => {
     // 動かす前に、解放の始まるところ（1 つ目の音の前）で変える
-    for (const operate of [(player: Player) => player.setFault(knob('magnet', 10)), (player: Player) => player.wind()]) {
+    for (const operate of [(player: MechanicalPlayer) => player.setFault(knob('magnet', 10)), (player: MechanicalPlayer) => player.wind()]) {
       const player = make();
       player.skip(3600);
       while (player.motion !== 'idle') player.advance(0, always);

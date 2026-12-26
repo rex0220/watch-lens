@@ -6,7 +6,7 @@ import {
   inspect,
   isUnwound,
   MAX_SHARED_BEATS,
-  type Movement,
+  type MechanicalMovement,
   ratchetAngle,
   ratio,
   remainingTurns,
@@ -26,7 +26,7 @@ const at = (beat: number, turns = 7): State => {
   const start = initialState(movement);
   return { beat, wound: turns * TEETH, hands: 0, swing: beat % 2 === 0 ? start.swing : -start.swing, elapsed: beat / 8 };
 };
-const next = (target: Movement, state: State): State | null => {
+const next = (target: MechanicalMovement, state: State): State | null => {
   const beat = beatFrom(target, state);
   return typeof beat === 'string' ? null : beat.next;
 };

@@ -7,7 +7,7 @@ import { faultNames } from '../model/lab';
 import { ENJOY_LAYERS, ENJOY_SPREAD_LAYERS, ENJOY_VIEWS, type EnjoyView } from '../model/look';
 import { type Voice, VOICES } from '../sound/voices';
 import { Button, Choices } from './Button';
-import { EscapementFigure } from './EscapementFigure';
+import { CloseupFigure } from './CloseupFigure';
 import { FigurePair } from './FigurePair';
 import { FigureNote, OrbitControls, StanceChoice } from './OrbitControls';
 import { SpeedSelect } from './SpeedSelect';
@@ -92,9 +92,11 @@ export function EnjoyScreen({ player, act, sync, watch, view, onView, turn, text
             {t.sync}
           </Button>
         )}
-        <Button disabled={behind} onClick={wind}>
-          {t.wind}
-        </Button>
+        {player.kind === 'quartz' ? null : (
+          <Button disabled={behind} onClick={wind}>
+            {t.wind}
+          </Button>
+        )}
         <SpeedSelect player={player} act={act} text={text} />
         <Choices label={text.watch.view} current={view} choices={ENJOY_VIEWS.map((key) => ({ key, label: text.watch.views[key] }))} onChoose={onView} />
         <StanceChoice turn={turn} flat={flat} text={text} />
@@ -148,9 +150,9 @@ export function EnjoyScreen({ player, act, sync, watch, view, onView, turn, text
       {/* つまみを開いて高さが足りなくなったら、図をつぶさずに、ページを送る */}
       <main aria-label={enjoy.label} className={`relative flex-1 py-2 ${solid && turning ? 'min-h-52' : 'min-h-0'}`}>
         {view === 'both' ? (
-          <FigurePair watch={<WatchFigure {...shared} view="dial" layers={ENJOY_LAYERS} powered={false} />} escapement={<EscapementFigure {...shared} />} />
+          <FigurePair watch={<WatchFigure {...shared} view="dial" layers={ENJOY_LAYERS} powered={false} />} closeup={<CloseupFigure {...shared} plain />} />
         ) : view === 'escapement' ? (
-          <EscapementFigure {...shared} />
+          <CloseupFigure {...shared} plain />
         ) : (
           <WatchView {...shared} view={view} layers={LAYER_SETS} turn={turn} powered={false} upright={false} />
         )}

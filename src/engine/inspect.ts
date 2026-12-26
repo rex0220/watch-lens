@@ -1,7 +1,8 @@
 import { degrees } from './angle';
-import { type Beat, beatFrom, heldProgress, type StopReason } from './beat';
-import type { Movement } from './movement/compile';
+import { beatFrom, heldProgress, type MechanicalBeat, type StopReason } from './beat';
+import type { MechanicalMovement, Movement, QuartzMovement } from './movement/compile';
 import type { HandKind } from './movement/types';
+import { type Consumption, consumptionOf, quartzBeat, quartzRate, roomTemperature } from './quartz';
 import { add, fractionOfTurn, multiply, type Ratio, ratio, toNumber, ZERO } from './ratio';
 import { remainingTurns, springTorque as torqueOfSpring, type State } from './state';
 import { bodyTurns, PARTS, partsTurned, turnedAt } from './train';
@@ -26,12 +27,33 @@ export interface HandReading {
   readonly angle: number;
 }
 
-export interface Reading {
+interface CommonReading {
   readonly beat: number;
   /** 輪列の進んだ時間（秒）。輪列の位置から誤差なく求める。歯が飛んだぶんは入れない */
   readonly shown: Ratio;
   /** 実際に経過した時間（秒） */
   readonly elapsed: number;
+  readonly bodies: readonly BodyReading[];
+  readonly hands: readonly HandReading[];
+}
+
+/** クオーツの値（QTZ-04・05）。止まることは無い */
+export interface QuartzReading extends CommonReading {
+  readonly kind: 'quartz';
+  /** 日差（秒/日）。進みが正。水晶の振動数だけで決まる */
+  readonly dailyRate: number;
+  readonly stopped: null;
+  /** 温度（°C）と、電池の電圧（V） */
+  readonly temperature: number;
+  readonly voltage: number;
+  /** いまの記録から始まる 1 ビートの、電気の使い道 */
+  readonly consumption: Consumption;
+}
+
+export type Reading = MechanicalReading | QuartzReading;
+
+export interface MechanicalReading extends CommonReading {
+  readonly kind: 'mechanical';
   /** テンプの振り角（度） */
   readonly amplitude: number;
   /**
@@ -43,8 +65,6 @@ export interface Reading {
   /** ゼンマイの残りの巻き数 */
   readonly remaining: Ratio;
   readonly springTorque: number;
-  readonly bodies: readonly BodyReading[];
-  readonly hands: readonly HandReading[];
   /** 故障を当てた、脱進機の値。故障が無ければ、機構に書かれた値と同じ */
   readonly escapement: {
     /** テンプの Q 値 */
@@ -60,21 +80,59 @@ export interface Reading {
 export const DIAL_SECONDS: Readonly<Record<HandKind, number>> = { hour: 43_200, minute: 3_600, second: 60 };
 
 /** この機構の針が 1 周する秒数。ストップウォッチの分針は、歯車の比で決まる（5.16）。 */
-export function dialSeconds({ control, bodies, beatsPerHour }: Movement, kind: HandKind): number {
-  const body = control?.hearts.find((heart) => heart.kind === kind)?.body;
+export function dialSeconds(movement: Movement, kind: HandKind): number {
+  const { bodies, beatsPerHour } = movement;
+  const body = (movement.kind === 'quartz' ? null : movement.control)?.hearts.find((heart) => heart.kind === kind)?.body;
   const rate = body === undefined ? undefined : bodies[body]?.rate;
   return rate === undefined ? DIAL_SECONDS[kind] : Math.abs(toNumber(multiply(ratio(rate.den, rate.num), ratio(3600, beatsPerHour)))); // 逆に回る針でも、時間は正
 }
 
 /** 次の 1 ビートの長さ（秒）。片振りがあれば、その次との平均。その次が動かなければ null。 */
-function beatLength(movement: Movement, state: State, next: Beat): number | null {
+function beatLength(movement: MechanicalMovement, state: State, next: MechanicalBeat): number | null {
   if ((state.faults?.beatError ?? 0) === 0) return next.seconds;
   const second = beatFrom(movement, next.next);
   return typeof second === 'string' ? null : (next.seconds + second.seconds) / 2;
 }
 
+/** 針の、文字盤の上の角度。turns は、軸ごとの、動き始めからの回転。 */
+const handsOf = (movement: Movement, state: State, turns: readonly Ratio[]): readonly HandReading[] =>
+  movement.bodies.flatMap((body) =>
+    body.parts.flatMap((part): HandReading[] => {
+      if (part.type !== 'hand') return [];
+      const start = state.stopwatch === undefined ? ratio(movement.startSeconds * 1000 + state.hands, DIAL_SECONDS[part.kind] * 1000) : ZERO;
+      const angle = fractionOfTurn(add(start, turns[body.index] ?? ZERO)) * 360;
+      return [{ kind: part.kind, body: body.index, angle }];
+    }),
+  );
+
+function inspectQuartz(movement: QuartzMovement, state: State): QuartzReading {
+  const turned = turnedAt(state);
+  const turnsOf = bodyTurns(movement, state, turned).map(({ num, den }) => ratio(num, den));
+  const beat = quartzBeat(movement, state);
+  return {
+    kind: 'quartz',
+    beat: state.beat,
+    shown: ratio(turned * 3600n, PARTS * BigInt(movement.beatsPerHour)),
+    elapsed: state.elapsed,
+    bodies: movement.bodies.map(({ index, rate, torqueRatio }): BodyReading => {
+      const turns = turnsOf[index] ?? ZERO;
+      return { turns, angle: fractionOfTurn(turns) * 360, turnsPerSecond: (toNumber(rate) * beat.pulse.step * movement.beatsPerHour) / 3600, torque: torqueRatio === null ? null : beat.push.load * torqueRatio };
+    }),
+    hands: handsOf(movement, state, turnsOf),
+    dailyRate: quartzRate(movement),
+    stopped: null,
+    temperature: roomTemperature,
+    voltage: beat.push.voltage,
+    consumption: consumptionOf(movement, beat),
+  };
+}
+
 /** 状態から、画面と解説に出す値を求める。 */
+export function inspect(movement: MechanicalMovement, state: State): MechanicalReading;
+export function inspect(movement: QuartzMovement, state: State): QuartzReading;
+export function inspect(movement: Movement, state: State): Reading;
 export function inspect(movement: Movement, state: State): Reading {
+  if (movement.kind === 'quartz') return inspectQuartz(movement, state);
   const { stopwatch } = state;
   // 途中で押さえていれば、ガンギ車も途中にいる
   const held = stopwatch?.from ?? null;
@@ -102,15 +160,8 @@ export function inspect(movement: Movement, state: State): Reading {
       torque: torqueRatio === null ? null : springTorque * torqueRatio,
     };
   });
-  const hands = movement.bodies.flatMap((body) =>
-    body.parts.flatMap((part): HandReading[] => {
-      if (part.type !== 'hand') return [];
-      const start = stopwatch === undefined ? ratio(movement.startSeconds * 1000 + state.hands, DIAL_SECONDS[part.kind] * 1000) : ZERO;
-      const angle = fractionOfTurn(add(start, turnsOf[body.index] ?? ZERO)) * 360;
-      return [{ kind: part.kind, body: body.index, angle }];
-    }),
-  );
   return {
+    kind: 'mechanical',
     beat: state.beat,
     shown: ratio(turned * 3600n, PARTS * BigInt(movement.beatsPerHour)),
     elapsed: state.elapsed,
@@ -120,7 +171,7 @@ export function inspect(movement: Movement, state: State): Reading {
     remaining: remainingTurns(movement, state),
     springTorque,
     bodies,
-    hands,
+    hands: handsOf(movement, state, turnsOf),
     escapement: {
       quality: now.damping === damping && now.stiffness === movement.escapement.stiffness ? balance.quality : (balance.inertia * now.omega0) / now.damping,
       stiffness: now.stiffness,

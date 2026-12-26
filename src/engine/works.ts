@@ -1,9 +1,9 @@
 import { radians } from './angle';
 import type { Faults } from './faults';
-import type { Escapement, Movement } from './movement/compile';
+import type { Escapement, MechanicalMovement } from './movement/compile';
 
 // 故障を当てた、機構の値（docs/architecture.md 5.17、AD-28）。エンジンの中だけで使い、外へ出さない。
-// 型を Movement と分けてあるので、公開の関数にもう一度渡して、二重に当ててしまうことは無い。
+// 型を MechanicalMovement と分けてあるので、公開の関数にもう一度渡して、二重に当ててしまうことは無い。
 
 /** 歯の欠けた歯車。その歯車が 1 歯ぶん回る間のビート数は den ÷ num。 */
 export interface Gap {
@@ -28,7 +28,7 @@ export interface Works {
 }
 
 /** 力の道の、香箱から数えて mesh 番目の噛み合いで、力を出す側の歯車。無ければ null。 */
-export function driverAt({ path, meshes, bodies }: Movement, mesh: number): { readonly body: number; readonly gear: string; readonly teeth: number; readonly link: number } | null {
+export function driverAt({ path, meshes, bodies }: MechanicalMovement, mesh: number): { readonly body: number; readonly gear: string; readonly teeth: number; readonly link: number } | null {
   const [from, to] = [path[mesh], path[mesh + 1]];
   if (from === undefined || to === undefined || bodies[from] === undefined) return null;
   const link = meshes.findIndex((each) => each.bodies.includes(from) && each.bodies.includes(to));
@@ -37,7 +37,7 @@ export function driverAt({ path, meshes, bodies }: Movement, mesh: number): { re
 }
 
 /** 噛み合いを 1 つ外したときに、香箱とつながったままの軸。 */
-function springSideOf({ bodies, meshes, springBody }: Movement, without: number): readonly boolean[] {
+function springSideOf({ bodies, meshes, springBody }: MechanicalMovement, without: number): readonly boolean[] {
   const reached = new Set([springBody]);
   // 足した軸も、続けてたどる
   for (const at of reached) {
@@ -48,7 +48,7 @@ function springSideOf({ bodies, meshes, springBody }: Movement, without: number)
   return bodies.map(({ index }) => reached.has(index));
 }
 
-function gapOf(movement: Movement, { tooth }: Faults): Gap | null {
+function gapOf(movement: MechanicalMovement, { tooth }: Faults): Gap | null {
   if (tooth === null) return null;
   const driver = driverAt(movement, tooth.mesh);
   const rate = driver === null ? undefined : movement.bodies[driver.body]?.rate;
@@ -84,7 +84,7 @@ function escapementWith(base: Escapement, { palletOil, balanceOil, magnet }: Fau
   return { ...changed, stiffness, omega0, damping, gamma, omegaD: Math.sqrt(omega0 ** 2 - gamma ** 2) };
 }
 
-function solve(movement: Movement, faults: Faults): Works {
+function solve(movement: MechanicalMovement, faults: Faults): Works {
   const { bodies, path, escapement } = movement;
   const share = 1 - TRAIN_LOSS * faults.trainOil;
   return Object.freeze({
@@ -95,8 +95,8 @@ function solve(movement: Movement, faults: Faults): Works {
   });
 }
 
-const sound = new WeakMap<Movement, Works>();
-const faulty = new WeakMap<Movement, WeakMap<Faults, Works>>();
+const sound = new WeakMap<MechanicalMovement, Works>();
+const faulty = new WeakMap<MechanicalMovement, WeakMap<Faults, Works>>();
 
 /** エンジンが自分で写して凍結した故障。後から変わらないことが確かなので、当てた値を覚えておける */
 const kept = new WeakSet<Faults>();
@@ -120,7 +120,7 @@ export function keptFaults(faults: Faults): Faults {
 }
 
 /** 状態の故障を当てた値。同じ故障（状態の中で使い回す値）なら、作ったものを使い回す。 */
-export function worksOf(movement: Movement, faults: Faults | undefined): Works {
+export function worksOf(movement: MechanicalMovement, faults: Faults | undefined): Works {
   if (faults === undefined) {
     let works = sound.get(movement);
     if (works === undefined) {

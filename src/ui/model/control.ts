@@ -1,4 +1,4 @@
-import type { Control, HeartCam, Movement } from '../../engine';
+import type { Control, HeartCam, MechanicalMovement } from '../../engine';
 import { BALANCE_RADIUS, balanceCenter, COLUMN_TEETH, escapementScale, extentOf, LABEL_SIZE, type Point, polar, RIM, SCALE, widthOf } from './geometry';
 import { CONTROL_KEYS, type ControlKey } from './parts';
 
@@ -114,7 +114,7 @@ export function faceGap({ pivot, outward }: Pick<ControlShape['hammer'], 'pivot'
 const shapes = new WeakMap<Control, ControlShape>();
 
 /** ボタンのしくみの形。機構ごとに 1 回だけ求める。ストップウォッチでなければ null */
-export function controlShape(movement: Movement): ControlShape | null {
+export function controlShape(movement: MechanicalMovement): ControlShape | null {
   const { control } = movement;
   if (control === null) return null;
   const known = shapes.get(control);
@@ -124,7 +124,7 @@ export function controlShape(movement: Movement): ControlShape | null {
   return made;
 }
 
-function shapeOf(movement: Movement, { columnWheel, hammer, lever, hearts }: Control): ControlShape {
+function shapeOf(movement: MechanicalMovement, { columnWheel, hammer, lever, hearts }: Control): ControlShape {
   const center = placed(columnWheel.position);
   const radius = (columnWheel.diameter * SCALE) / 2;
   const step = 360 / (columnWheel.columns * 3);
@@ -289,7 +289,7 @@ export function pusherPaths({ pusher: { rim, tip }, column }: ControlShape): { r
 }
 
 /** 正面の図での、名前の置き場所（文字の中心）。コラムホイールは図の中心の側、ハンマーとレバーは支点の外側に書く */
-export function controlLabels(movement: Movement, nameOf: (key: ControlKey) => string): readonly { readonly key: ControlKey; readonly name: string; readonly at: Point }[] {
+export function controlLabels(movement: MechanicalMovement, nameOf: (key: ControlKey) => string): readonly { readonly key: ControlKey; readonly name: string; readonly at: Point }[] {
   const shape = controlShape(movement);
   if (shape === null) return [];
   const { column, hammer, lever } = shape;

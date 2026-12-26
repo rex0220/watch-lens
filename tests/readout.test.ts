@@ -5,13 +5,13 @@ import { TEXTS } from '../src/text';
 import { aligned, clock, digits, duration, fixed, orLess, power, signed, signedWithUnit, withUnit } from '../src/text/format';
 import { partRows } from '../src/ui/model/part-rows';
 import { outsideBodies } from '../src/ui/model/parts';
-import { createPlayer, type Player, shareAt } from '../src/ui/model/player';
+import { createPlayer, type MechanicalPlayer, shareAt } from '../src/ui/model/player';
 import { compiled, gear, mesh, sample } from './helpers';
 
 const SMALL_SECOND = sampleMovement('small-second-1');
 
 const { ja } = TEXTS;
-const rows = (player: Player, text = ja) => partRows(player, inspect(player.movement, player.record.state), text);
+const rows = (player: MechanicalPlayer, text = ja) => partRows(player, inspect(player.movement, player.record.state), text);
 
 describe('数値の書き方', () => {
   it('桁と符号', () => {

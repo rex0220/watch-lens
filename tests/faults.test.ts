@@ -1,24 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import {
-  type Beat, beatFrom, breakable, changeFault, clockJumped, clockTime, createSession, energyOf, type FaultChange, type Faults, initialState, inspect, isUnwound, jumpsAt, type Knob, KNOBS,
-  type Movement, NO_FAULTS, placeOf, poseAt, remainingTurns, restingPose, restoreState, roomTeeth, setHands, type State, type StopReason, toNumber, windMainspring,
+  type MechanicalBeat, beatFrom, breakable, changeFault, clockJumped, clockTime, createSession, energyOf, type FaultChange, type Faults, initialState, inspect, isUnwound, jumpsAt, type Knob, KNOBS,
+  type MechanicalMovement, NO_FAULTS, placeOf, poseAt, remainingTurns, restingPose, restoreState, roomTeeth, setHands, type State, type StopReason, toNumber, windMainspring,
 } from '../src/engine';
 import { worksOf } from '../src/engine/works';
-import { isSampleId, type SampleId, sampleMovement } from '../src/samples';
+import { isSampleId, type MechanicalId, sampleMovement } from '../src/samples';
 import { decodeShare, encodeShare } from '../src/share';
 import { CLOCK_IDS, randomNumbers } from './helpers';
 
 const small = sampleMovement('small-second-1');
 const degrees = (value: number): number => (value * 180) / Math.PI;
 const knob = (name: Knob, level: number): FaultChange => ({ type: 'knob', knob: name, level });
-const broken = (movement: Movement, state: State, ...changes: readonly FaultChange[]): State => changes.reduce((now, change) => changeFault(movement, now, change), state);
-const mustBeat = (movement: Movement, state: State): Beat => {
+const broken = (movement: MechanicalMovement, state: State, ...changes: readonly FaultChange[]): State => changes.reduce((now, change) => changeFault(movement, now, change), state);
+const mustBeat = (movement: MechanicalMovement, state: State): MechanicalBeat => {
   const beat = beatFrom(movement, state);
   if (typeof beat === 'string') throw new Error(beat);
   return beat;
 };
 /** 止まるか、count ビート動くまで進める。 */
-function run(movement: Movement, start: State, count: number): { readonly state: State; readonly stopped: StopReason | null } {
+function run(movement: MechanicalMovement, start: State, count: number): { readonly state: State; readonly stopped: StopReason | null } {
   let state = start;
   for (let i = 0; i < count; i += 1) {
     const beat = beatFrom(movement, state);
@@ -28,11 +28,11 @@ function run(movement: Movement, start: State, count: number): { readonly state:
   return { state, stopped: null };
 }
 /** 動き始めから beat ビート動いたことにした状態（輪列とゼンマイだけを調べるときに使う）。 */
-const placed = (movement: Movement, beat: number): State => {
+const placed = (movement: MechanicalMovement, beat: number): State => {
   const state = initialState(movement);
   return { ...state, beat, swing: beat % 2 === 0 ? state.swing : -state.swing, elapsed: (beat * 3600) / movement.beatsPerHour };
 };
-const minuteBody = (movement: Movement): number => movement.bodies.findIndex(({ parts }) => parts.some((part) => part.type === 'hand' && part.kind === 'minute'));
+const minuteBody = (movement: MechanicalMovement): number => movement.bodies.findIndex(({ parts }) => parts.some((part) => part.type === 'hand' && part.kind === 'minute'));
 
 describe('強さを変えられる故障（LAB-02・LAB-04）', () => {
   // docs/architecture.md 付録 C.15 の表。振り角（度）、日差（秒/日）、片振り（ミリ秒）。止まるものは、そのビート数
@@ -195,12 +195,12 @@ describe('強さを変えられる故障（LAB-02・LAB-04）', () => {
 
 describe('歯の欠けた歯車（LAB-06・LAB-08）', () => {
   /** 力の道の mesh 番目が欠けたときに、一緒に飛ぶ軸。道から外れた日の裏は、分針の軸に付く。 */
-  const jumping = (movement: Movement, mesh: number): readonly boolean[] =>
+  const jumping = (movement: MechanicalMovement, mesh: number): readonly boolean[] =>
     movement.bodies.map(({ index }) => (movement.path.includes(index) ? movement.path.indexOf(index) : movement.path.indexOf(minuteBody(movement))) <= mesh);
   const size = (value: bigint): bigint => (value < 0n ? -value : value);
 
   it('歯を欠ける歯車は、香箱からガンギ車の手前まで', () => {
-    const names = (id: SampleId) => breakable(sampleMovement(id)).map(({ body, teeth }) => `${sampleMovement(id).bodies[body]!.name} ${teeth}`);
+    const names = (id: MechanicalId) => breakable(sampleMovement(id)).map(({ body, teeth }) => `${sampleMovement(id).bodies[body]!.name} ${teeth}`);
     expect(names('small-second-1')).toEqual(['香箱 72', '二番車 80', '三番車 75', '四番車 84']);
     expect(names('eight-day-1').map((name) => name.split(' ')[0])).toEqual(['香箱', '中間車', '二番車', '三番車', '四番車']);
   });

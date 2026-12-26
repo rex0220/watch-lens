@@ -19,7 +19,16 @@ export default defineConfig({
   build: {
     // 同梱した JavaScript の部品のライセンスの表記（REL-02）
     license: { fileName: 'third-party-licenses.md' },
-    // 使い方の案内の文は、別のファイルに分ける（5.18）。1 つにまとめると、500 kB の警告が出る
-    rolldownOptions: { output: { codeSplitting: { groups: [{ name: 'help', test: /[\\/]src[\\/]text[\\/]help-/ }] } } },
+    // 使い方の案内の文（5.18）と、外部の部品（React）は、別のファイルに分ける。1 つにまとめると、500 kB の警告が出る
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: 'help', test: /[\\/]src[\\/]text[\\/]help-/ },
+            { name: 'react', test: /[\\/]node_modules[\\/]/ },
+          ],
+        },
+      },
+    },
   },
 });

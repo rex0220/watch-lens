@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { beatFrom, type Gear, inspect, type Movement, poseAt, settingTurns, type State } from '../src/engine';
-import { SAMPLE_IDS, sampleMovement } from '../src/samples';
+import { beatFrom, type Gear, inspect, type MechanicalMovement, poseAt, settingTurns, type State } from '../src/engine';
+import { MECHANICAL_IDS, sampleMovement } from '../src/samples';
 import { tellHappening, tellScene, TEXTS } from '../src/text';
 import { handAngle } from '../src/ui/model/dial';
 import { toothPhases } from '../src/ui/model/geometry';
@@ -8,7 +8,7 @@ import { slippedAngle, slips } from '../src/ui/model/look';
 import { partDetails } from '../src/ui/model/part-details';
 import { partRows } from '../src/ui/model/part-rows';
 import { bodyKey, gearsOf } from '../src/ui/model/parts';
-import { createPlayer, type Player } from '../src/ui/model/player';
+import { createPlayer, type MechanicalPlayer } from '../src/ui/model/player';
 import { storyOf } from '../src/ui/model/story';
 import { handBlurred, teethBlurred } from '../src/ui/model/whirl';
 import { CLOCK_IDS, randomNumbers } from './helpers';
@@ -25,19 +25,19 @@ const off = (value: number, period: number): number => Math.min(((value % period
 const apart = (to: number, from: number): number => ((((to - from + 540) % 360) + 360) % 360) - 180;
 const wrapped = (milliseconds: number): number => ((milliseconds % DAY) + DAY) % DAY;
 
-const handBody = (movement: Movement, kind: 'hour' | 'minute' | 'second'): number => movement.bodies.find(({ parts }) => parts.some((part) => part.type === 'hand' && part.kind === kind))!.index;
+const handBody = (movement: MechanicalMovement, kind: 'hour' | 'minute' | 'second'): number => movement.bodies.find(({ parts }) => parts.some((part) => part.type === 'hand' && part.kind === kind))!.index;
 /** 日の裏の歯車と、その軸 */
-const slipping = (movement: Movement): readonly { readonly gear: Gear; readonly body: number }[] =>
+const slipping = (movement: MechanicalMovement): readonly { readonly gear: Gear; readonly body: number }[] =>
   movement.bodies.flatMap((body) => gearsOf(body).flatMap((gear) => (slips(movement, gear) ? [{ gear, body: body.index }] : [])));
-const gearNamed = (movement: Movement, id: string) => slipping(movement).find(({ gear }) => gear.id === id)!;
+const gearNamed = (movement: MechanicalMovement, id: string) => slipping(movement).find(({ gear }) => gear.id === id)!;
 /** 図に描く、歯車の角度 */
-const drawn = (player: Player, { gear, body }: { readonly gear: Gear; readonly body: number }): number => player.pose.bodies[body]! + slippedAngle(player.movement, gear, body, player.handsShown);
+const drawn = (player: MechanicalPlayer, { gear, body }: { readonly gear: Gear; readonly body: number }): number => player.pose.bodies[body]! + slippedAngle(player.movement, gear, body, player.handsShown);
 /** いまの時計の時刻より ahead ミリ秒だけ先に合わせる */
-const setAhead = (player: Player, ahead: number): void => player.sync(wrapped(Math.round(player.clock * 1000) + ahead));
-type Id = (typeof SAMPLE_IDS)[number];
+const setAhead = (player: MechanicalPlayer, ahead: number): void => player.sync(wrapped(Math.round(player.clock * 1000) + ahead));
+type Id = (typeof MECHANICAL_IDS)[number];
 /** まとめて進めて、止まった時計の状態。求めるのは 1 度だけ */
 const kept = new Map<string, State>();
-function skipped(id: Id, seconds: number): Player {
+function skipped(id: Id, seconds: number): MechanicalPlayer {
   const key = `${id} ${seconds}`;
   const movement = sampleMovement(id);
   if (!kept.has(key)) {
@@ -49,10 +49,10 @@ function skipped(id: Id, seconds: number): Player {
   return createPlayer(movement, { opening: { state: kept.get(key)!, place: { stage: 0, part: 0 } } });
 }
 /** 15 分ぶん動かした時計。少し巻ける */
-const used = (id: Id = 'small-second-1'): Player => skipped(id, 900);
+const used = (id: Id = 'small-second-1'): MechanicalPlayer => skipped(id, 900);
 /** ゼンマイの切れた時計 */
-const empty = (): Player => skipped('small-second-1', 3 * 86_400);
-const finish = (player: Player): void => {
+const empty = (): MechanicalPlayer => skipped('small-second-1', 3 * 86_400);
+const finish = (player: MechanicalPlayer): void => {
   for (let count = 0; player.setting; count += 1) {
     if (count > 400) throw new Error('針を合わせる動きが終わりません');
     player.advance(1 / 60, always);
@@ -152,7 +152,7 @@ describe('針を合わせる動き（UI-10・P39）', () => {
   });
 
   it('近いほうへ回り、分針 6 周を超えない。差が無ければ動かない。長さは 1 周 0.6 秒で、短くても 0.8 秒', () => {
-    const at = (ahead: number): Player => {
+    const at = (ahead: number): MechanicalPlayer => {
       const player = used();
       player.moveTo(0);
       // 履歴の位置を動かしたので、いまの時刻を整数のミリ秒にそろえてから、差を付ける
@@ -252,7 +252,7 @@ describe('針を合わせる動き（UI-10・P39）', () => {
 });
 
 describe('動きの途中でほかの操作をしたとき（UI-10・5.20 の表）', () => {
-  const middle = (): Player => {
+  const middle = (): MechanicalPlayer => {
     const player = used();
     setAhead(player, 5 * HOUR);
     player.advance(0.5, always);
@@ -260,7 +260,7 @@ describe('動きの途中でほかの操作をしたとき（UI-10・5.20 の表
   };
   const near = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThan(1e-6);
 
-  it.each<[string, (player: Player) => void]>([
+  it.each<[string, (player: MechanicalPlayer) => void]>([
     ['Pause', (player) => player.pause()],
     ['Pause の後の Run', (player) => (player.pause(), player.run())],
     ['速度', (player) => player.setSpeed(0.1)],
@@ -281,7 +281,7 @@ describe('動きの途中でほかの操作をしたとき（UI-10・5.20 の表
     expect(player.handsShown).toBe(hands);
   });
 
-  it.each<[string, (player: Player) => void]>([
+  it.each<[string, (player: MechanicalPlayer) => void]>([
     ['Step', (player) => (player.pause(), player.step())],
     ['Step Back', (player) => (player.pause(), player.stepBack())],
     ['次の段階', (player) => (player.pause(), player.nextStage())],
@@ -304,8 +304,8 @@ describe('動きの途中でほかの操作をしたとき（UI-10・5.20 の表
   it('でたらめな順に操作しても、針は、合わせ直したときのほかは飛ばず、いまの記録の時刻で終わる', () => {
     const random = randomNumbers(30);
     const player = used();
-    const keeps: readonly ((player: Player) => void)[] = [(each) => each.pause(), (each) => each.run(), (each) => each.setSpeed(random() < 0.5 ? 1 : 0.1), (each) => each.wind(), (each) => each.setFault({ type: 'knob', knob: 'magnet', level: Math.floor(random() * 6) })];
-    const ends: readonly ((player: Player) => void)[] = [(each) => each.step(), (each) => each.stepBack(), (each) => each.seek(Math.floor(random() * (each.latest + 1))), (each) => each.nextStage(), (each) => each.moveTo(random()), (each) => each.skip(60), (each) => each.reset()];
+    const keeps: readonly ((player: MechanicalPlayer) => void)[] = [(each) => each.pause(), (each) => each.run(), (each) => each.setSpeed(random() < 0.5 ? 1 : 0.1), (each) => each.wind(), (each) => each.setFault({ type: 'knob', knob: 'magnet', level: Math.floor(random() * 6) })];
+    const ends: readonly ((player: MechanicalPlayer) => void)[] = [(each) => each.step(), (each) => each.stepBack(), (each) => each.seek(Math.floor(random() * (each.latest + 1))), (each) => each.nextStage(), (each) => each.moveTo(random()), (each) => each.skip(60), (each) => each.reset()];
     const count = { kept: 0, ended: 0, again: 0 };
     for (let i = 0; i < 3000; i += 1) {
       const [was, shown, hands] = [player.setting, player.handsShown, player.record.state.hands];
@@ -396,7 +396,7 @@ describe('動きの途中でほかの操作をしたとき（UI-10・5.20 の表
 
 describe('速すぎて歯を描けないとき（UI-10・5.17）', () => {
   /** 動きの間の、歯を描いたコマの最大の動き（歯）と、隠したコマの数 */
-  const watched = (player: Player, fps: number): { most: number; hidden: number } => {
+  const watched = (player: MechanicalPlayer, fps: number): { most: number; hidden: number } => {
     const { movement } = player;
     const list = slipping(movement).map((each) => ({ ...each, last: drawn(player, each) }));
     const result = { most: 0, hidden: 0 };
@@ -412,13 +412,13 @@ describe('速すぎて歯を描けないとき（UI-10・5.17）', () => {
     }
     return result;
   };
-  const setBy = (ahead: number, loose = false, id: Id = 'small-second-1'): Player => {
+  const setBy = (ahead: number, loose = false, id: Id = 'small-second-1'): MechanicalPlayer => {
     const player = used(id);
     if (loose) player.setFault({ type: 'remove', part: 'fork' });
     setAhead(player, ahead);
     return player;
   };
-  const longest = (id: Id, sign: 1 | -1, loose: boolean): Player => setBy(sign * (6 * HOUR - 1000), loose, id);
+  const longest = (id: Id, sign: 1 | -1, loose: boolean): MechanicalPlayer => setBy(sign * (6 * HOUR - 1000), loose, id);
 
   it.each(CLOCK_IDS)('%s: 毎秒 60 回なら、いちばん長い動きでも歯が消えず、1 コマに 0.42 歯まで', (id) => {
     for (const sign of [1, -1] as const) {
@@ -493,7 +493,7 @@ describe('速すぎて歯を描けないとき（UI-10・5.17）', () => {
 });
 
 describe('部品の値（UI-05・UI-08）', () => {
-  const rowsOf = (player: Player, text = ja) => partRows(player, inspect(player.movement, player.record.state), text);
+  const rowsOf = (player: MechanicalPlayer, text = ja) => partRows(player, inspect(player.movement, player.record.state), text);
   const shown = (angle: number): string => `${(((Number(angle.toFixed(1)) % 360) + 360) % 360).toFixed(1)}°`;
 
   it('日の裏車と筒車の「角度」は、動きの途中でも図と同じ。回っている間だけ「動いている」になる', () => {
@@ -550,7 +550,7 @@ describe('部品の値（UI-05・UI-08）', () => {
 
 describe('解説（UI-04・UI-10）', () => {
   /** 解説の欄に出る、いまの場面と、いまの状態になったわけ */
-  const told = (player: Player, text: typeof ja): readonly string[] => {
+  const told = (player: MechanicalPlayer, text: typeof ja): readonly string[] => {
     const { scene, happening } = storyOf(player);
     return [tellScene(scene, text), ...(happening === null ? [] : tellHappening(happening, text))];
   };

@@ -2,14 +2,14 @@ import { useCallback, useRef, useState } from 'react';
 import { energyOf, inspect } from '../engine';
 import { type SampleId, sampleMovement } from '../samples';
 import type { ShareProblem } from '../share';
-import { type HelpTab, TEXTS } from '../text';
+import { type HelpTab, textsFor } from '../text';
 import { useLanguage } from './hooks/use-language';
 import { useTurn } from './hooks/use-orbit';
 import { PoseContext, usePlayer } from './hooks/use-player';
 import { addressOf, clearAddress, firstOpened, useAddressChange } from './hooks/use-shared';
 import { useLayout } from './hooks/use-layout';
-import { CLOSED_HELP, helpPlace, helpTop, type HelpView } from './model/help';
-import { type EnjoyView, type Figure, type LabValues, type Layers, type LayerSets, layerSide, LAYOUTS, type Mode, modeAfter, revealing, switchMode, type Values, type View } from './model/look';
+import { CLOSED_HELP, helpModel, helpPlace, helpTop, type HelpView } from './model/help';
+import { barsLab, type EnjoyView, type Figure, isStopwatch, type LabValues, type Layers, type LayerSets, layerSide, LAYOUTS, type Mode, modeAfter, revealing, switchMode, type Values, type View } from './model/look';
 import type { PartKey } from './model/parts';
 import type { Opened } from './model/shared-look';
 import { AllScreen } from './panels/AllScreen';
@@ -25,13 +25,12 @@ import { ShareButton } from './panels/ShareButton';
 /** 画面の全体（docs/architecture.md 5.10・5.14・5.17）。「学ぶ」と「試す」には、「1 画面」と「全部並べる」の 2 つの配置がある。 */
 export function App() {
   const [language, setLanguage] = useLanguage();
-  const text = TEXTS[language];
   const [first] = useState(firstOpened);
   const [sample, setSample] = useState<SampleId>(first.sample);
   const [problem, setProblem] = useState<ShareProblem | null>(first.problem);
   const handle = usePlayer(() => ({ movement: sampleMovement(first.sample), opening: first.opening }));
   const [mode, setMode] = useState<Mode>(first.look.mode);
-  /** ストップウォッチで「試す」を選べないわけを、出しているか（LAB-12） */
+  /** 「試す」を選べないわけを、出しているか（LAB-12・QTZ-09） */
   const [barred, setBarred] = useState(false);
   const [view, setView] = useState<View>(first.look.view);
   const [enjoyView, setEnjoyView] = useState<EnjoyView>('skeleton');
@@ -46,6 +45,7 @@ export function App() {
   const helpButton = useRef<HTMLButtonElement>(null);
   const { player, act, watch, open, sync } = handle;
   const { movement } = player;
+  const text = textsFor(language, movement.kind);
 
   // もう一度押したら、選ぶのをやめる
   const select = useCallback(
@@ -70,7 +70,7 @@ export function App() {
     setProblem(null);
     setSelected(null);
     // 実時間で動いている時計と、「眺める」のストップウォッチから時計に替えたら、針を合わせて動かす。ストップウォッチには、時刻が無い（5.5・5.16）
-    open(next, { live: movement.control === null ? player.motion === 'live' : mode === 'enjoy' });
+    open(next, { live: isStopwatch(movement) ? mode === 'enjoy' : player.motion === 'live' });
   };
   // 開いた後に `#` の後ろが変わったときも、ページを開いたときと同じ時計と見え方にする。前の見え方も、動かし方も残さない（5.19）
   const change = useCallback(
@@ -111,7 +111,7 @@ export function App() {
 
   const header = (
     <>
-      <Header onHelp={() => setHelp((before) => ({ ...before, open: true }))} helpButton={helpButton} text={text} language={language} onLanguage={setLanguage} mode={mode} onMode={changeMode} barred={movement.control !== null} sample={sample} onSample={choose} locked={player.behind}>
+      <Header onHelp={() => setHelp((before) => ({ ...before, open: true }))} helpButton={helpButton} text={text} language={language} onLanguage={setLanguage} mode={mode} onMode={changeMode} barred={barsLab(movement)} sample={sample} onSample={choose} locked={player.behind}>
         {mode === 'enjoy' ? null : (
           <>
             <ShareButton player={player} addressNow={() => addressOf(sample, player, { mode, figure, view, facing: turn.table.facing, layers, selected, values, labValues }, layout)} text={text} />
@@ -136,7 +136,7 @@ export function App() {
   );
   const place = helpPlace(sample, mode, layout, language, help.tab);
   const guide = help.open ? (
-    <HelpDialog mode={mode} timing={movement.control !== null} layout={layout} language={language} tab={help.tab} place={place} startTop={helpTop(help, place)} onTab={changeTab} onClose={closeHelp} />
+    <HelpDialog mode={mode} model={helpModel(movement)} layout={layout} language={language} tab={help.tab} place={place} startTop={helpTop(help, place)} onTab={changeTab} onClose={closeHelp} />
   ) : null;
   if (mode === 'enjoy') {
     return (
@@ -151,12 +151,12 @@ export function App() {
   }
 
   const reading = inspect(movement, player.record.state);
-  const energy = player.beat === null ? null : energyOf(movement, player.beat);
+  const energy = reading.kind === 'quartz' ? reading.consumption : player.kind === 'quartz' || player.beat === null ? null : energyOf(player.movement, player.beat);
   const changeLayers = (next: Layers): void => setLayers((before) => ({ ...before, [layerSide(turn.table.shown.stance)]: next }));
   const learn = { handle, reading, energy, look: { view, onView: setView, layers, onLayers: changeLayers, turn }, text, selected, onSelect: select };
   const fit = layout === 'fit';
   const both = { figure, onFigure: setFigure };
-  const lab = mode === 'lab';
+  const lab = mode === 'lab' && player.kind === 'mechanical' ? { ...learn, handle: { ...handle, player } } : null;
   /** 「故障の無い時計を開く」 */
   const renew = (): void => choose(sample);
   return (
@@ -165,8 +165,8 @@ export function App() {
       <div className={fit ? 'flex flex-col px-3 pt-3 md:min-h-dvh' : 'mx-auto max-w-[87.5rem] p-3'}>
         {header}
         <ControlPanel {...handle} text={text} compact={fit} />
-        {lab ? (
-          fit ? <LabScreen {...learn} {...both} values={labValues} onValues={setLabValues} onRenew={renew} /> : <LabAllScreen {...learn} onRenew={renew} />
+        {lab !== null ? (
+          fit ? <LabScreen {...lab} {...both} values={labValues} onValues={setLabValues} onRenew={renew} /> : <LabAllScreen {...lab} onRenew={renew} />
         ) : fit ? (
           <FitScreen {...learn} {...both} values={values} onValues={setValues} />
         ) : (

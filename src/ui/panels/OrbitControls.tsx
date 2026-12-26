@@ -1,13 +1,13 @@
 import type { Movement } from '../../engine';
 import type { Text } from '../../text';
 import { animated, type Turn, useShown } from '../hooks/use-orbit';
-import { STANCES } from '../model/look';
+import { isStopwatch, STANCES } from '../model/look';
 import { GAPS, LIMIT } from '../model/orbit';
 import { Choices } from './Button';
 
 interface StanceChoiceProps {
   readonly turn: Turn;
-  /** 正面だけの図か（文字盤、脱進機の拡大図） */
+  /** 正面だけの図か（文字盤、脱進機かモーターの拡大図） */
   readonly flat: boolean;
   readonly text: Text;
 }
@@ -73,7 +73,7 @@ export function FigureNote({ movement, turn, flat, text: { watch: t }, className
   const stance = useShown(turn, (shown) => shown.stance);
   const back = useShown(turn, (shown) => shown.back);
   const { sides, model, control, hint } = t.orbit;
-  const schematic = movement.control === null ? [model] : [model, control];
+  const schematic = isStopwatch(movement) ? [model, control] : [model];
   const lines = flat || stance === 'front' ? [t.side] : [sides[back ? 'back' : 'front'], ...schematic, hint];
   return (
     <p className={`text-xs text-muted ${className}`}>

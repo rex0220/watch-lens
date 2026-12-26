@@ -1,4 +1,4 @@
-import type { Movement } from './movement/compile';
+import type { MechanicalMovement, Movement } from './movement/compile';
 import { frozenState, type State } from './state';
 import { teethPassed } from './train';
 import { driverAt } from './works';
@@ -53,7 +53,7 @@ export interface Breakable {
 }
 
 /** 歯を欠くことのできる歯車。力の道の噛み合いの順（香箱から）。 */
-export const breakable = (movement: Movement): readonly Breakable[] =>
+export const breakable = (movement: MechanicalMovement): readonly Breakable[] =>
   movement.path.slice(1).flatMap((_, mesh) => {
     const driver = driverAt(movement, mesh);
     return driver === null ? [] : [{ mesh, ...driver }];
@@ -73,6 +73,7 @@ export function frozenChange(change: FaultChange): FaultChange {
 
 /** 状態の故障を変える。変わらなければ、同じ状態を返す。 */
 export function changeFault(movement: Movement, state: State, change: FaultChange): State {
+  if (movement.kind === 'quartz') throw new Error('クオーツには、機械式の故障を入れられません');
   if (movement.control !== null) throw new Error('ストップウォッチには、故障を入れられません');
   const now = state.faults ?? NO_FAULTS;
   switch (change.type) {

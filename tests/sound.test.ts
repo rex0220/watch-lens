@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { beatFrom, initialState, type Movement } from '../src/engine';
-import { SAMPLE_IDS, sampleMovement } from '../src/samples';
-import { createPlayer, type Player } from '../src/ui/model/player';
+import { beatFrom, initialState, type MechanicalMovement } from '../src/engine';
+import { MECHANICAL_IDS, sampleMovement } from '../src/samples';
+import { createPlayer, type MechanicalPlayer } from '../src/ui/model/player';
 import { STRIKES } from '../src/ui/model/sounds';
 import { createSchedule, type Moment, type Strike } from '../src/ui/sound/schedule';
 import { randomNumbers, startedState } from './helpers';
@@ -10,7 +10,7 @@ import { randomNumbers, startedState } from './helpers';
 const OFFSET = 7.25;
 
 /** 続けて動かしたときの、音の鳴るはずの時刻（動き始めから、時計の中の秒数） */
-function expected(movement: Movement, beats: number): Strike[] {
+function expected(movement: MechanicalMovement, beats: number): Strike[] {
   const found: Strike[] = [];
   let state = startedState(movement);
   let start = 0;
@@ -28,11 +28,11 @@ function expected(movement: Movement, beats: number): Strike[] {
 }
 
 /** いまの位置から予約するときに渡すもの */
-const moment = (player: Player, now: number, delay = 0): Moment =>
+const moment = (player: MechanicalPlayer, now: number, delay = 0): Moment =>
   ({ coming: player.coming(), seconds: player.seconds, speed: player.speed, now, delay });
 
 /** 画面と同じように、描画のたびに進めて予約する。times は描画の時刻、heard は描画が呼ばれるまでの遅れ。 */
-function listen(player: Player, times: readonly number[], late: () => number = () => 0, delay = 0) {
+function listen(player: MechanicalPlayer, times: readonly number[], late: () => number = () => 0, delay = 0) {
   const schedule = createSchedule();
   const strikes: Strike[] = [];
   let before = 0;
@@ -48,7 +48,7 @@ function listen(player: Player, times: readonly number[], late: () => number = (
   return strikes;
 }
 const frames = (seconds: number, step = 1 / 60): number[] => Array.from({ length: Math.ceil(seconds / step) }, (_, i) => i * step);
-const running = (movement: Movement, speed: 1 | 0.1 | 0.02 = 1): Player => {
+const running = (movement: MechanicalMovement, speed: 1 | 0.1 | 0.02 = 1): MechanicalPlayer => {
   const player = createPlayer(movement);
   player.setSpeed(speed);
   if (movement.control === null) player.run();
@@ -57,7 +57,7 @@ const running = (movement: Movement, speed: 1 | 0.1 | 0.02 = 1): Player => {
 };
 
 describe('チクタクの音の時刻（UI-11・AD-20）', () => {
-  it.each(SAMPLE_IDS)('%s: 描画がそろっていれば、区切りの時刻と同じ。抜けも重なりも無い', (id) => {
+  it.each(MECHANICAL_IDS)('%s: 描画がそろっていれば、区切りの時刻と同じ。抜けも重なりも無い', (id) => {
     const movement = sampleMovement(id);
     const strikes = listen(running(movement), frames(5));
     const right = expected(movement, 60).slice(0, strikes.length);

@@ -4,7 +4,7 @@ import type { HelpTexts } from './help-ja';
 
 export const helpEn: HelpTexts = {
   open: 'Help',
-  titles: { learn: 'Help (Learn)', lab: 'Help (Lab)', enjoy: 'Help (Watch)', stopwatch: 'Help (Stopwatch)' },
+  titles: { learn: 'Help (Learn)', lab: 'Help (Lab)', enjoy: 'Help (Watch)', stopwatch: 'Help (Stopwatch)', quartz: 'Help (Quartz)' },
   close: 'Close',
   tabList: 'Help topics',
   tabs: { start: 'Getting started', screen: 'Reading the screen', time: 'Moving time', models: 'Models and sharing', parts: 'What the parts do', words: 'Watch terms' },
@@ -15,11 +15,13 @@ export const helpEn: HelpTexts = {
       lab: 'Put faults into a watch and see how its swing, its timekeeping and its ticking change. Try these steps in order.',
       enjoy: 'When you choose [Watch], the hands are set to the current time and the watch runs at real speed. You can also change the speed or pause it.',
       stopwatch: 'This is a mechanical stopwatch. The button at the left end of the controls changes with each press: [Start] → [Stop] → [Back to 0]. A measurement keeps running while this help is open.',
+      quartz: 'This is a battery-powered quartz watch with hands. It counts the vibrations of a crystal and turns its motor just once a second. Here that one second is one beat. Try these steps in order.',
     },
     before: {
       learn: 'The steps assume a model you have just chosen. If the watch is running, press [Pause]. [Reset] takes you back to the initial state (the history is lost). If you opened a shared URL, [Reset] takes you back to the state in that URL. Instead, choose another watch under [Model] and then this one again.',
       lab: 'If the watch is running, press [Pause]. Then press [Reset] to start with no faults and no history. If you opened a shared URL, [Reset] takes you back to the state in that URL. Instead, choose another watch under [Model] and then this one again.',
       stopwatch: 'If the button at the left end does not say [Start], press it until it does (the measured time is lost).',
+      quartz: 'The steps assume that you are in [Learn] and have just chosen this model. If the watch is running, press [Pause]. [Reset] takes you back to the initial state (the history is lost). If you opened a shared URL, [Reset] takes you back to the state in that URL. Instead, choose another watch under [Model] and then [Quartz] again.',
     },
     steps: {
       learn: [
@@ -55,11 +57,22 @@ export const helpEn: HelpTexts = {
         ['Press [Back to 0]', 'The hammer pushes on the heart-shaped cams, which turn both hands back to 0. The gears and the balance do not move.'],
         ['Choose [Watch] and press [Start]', 'It runs at real speed, so you can really time something. It keeps going while you look at other browser tabs. Read the time from the hands, or go back to [Learn] to see it in figures.'],
       ],
+      quartz: [
+        ['Press [Step]', 'The watch moves on by one second. When the circuit has counted enough vibrations, a very short current flows through the coil, the rotor makes half a turn, and the seconds hand moves by one mark. The parts that are too fast to see are stretched. If your device is set to reduce motion, you only see the result.'],
+        ['Press [Next stage] a few times', 'You stop at each stage of the beat in turn: [Count], [Push], [Settle] and [Wait]. [Current stage] tells you what is happening.'],
+        ['Under [Current stage] choose [Push], then move the [Within the beat] slider slowly to the right', 'The rotor turns. In the drawing of the motor, the line under [Coil current (µA)] dips and then rises again. The dashed line is the current when the pulse has the wrong direction and the rotor does not turn.'],
+        ['Look at the middle of [Push] in the next beat too', 'The arrows now point the other way. The N and S poles of the rotor change places with each half turn, so the current has to change direction every time.'],
+        ['Click the [Coil] in the drawing', '[Part details] or [Part] shows its number of turns, its resistance and more. “Data sheet”, “estimate” and “placeholder” tell you where each value comes from. Click it again to clear the choice.'],
+        ['Look at [Power use]', 'It shows what happens to the energy the battery gives in one beat. Most of it heats the coil, and only a little turns the gear train. With [One screen], choose it above the values.'],
+        ['Press [1 day] next to [Advance]', 'A whole day is calculated at once. Unlike in a mechanical watch, the force does not weaken and the [Rate] stays the same (here the battery voltage does not drop).'],
+        ['Press [Real time]', 'The hands are set to the current time and the watch runs at real speed. The seconds hand moves just once a second.'],
+        ['Choose [Watch] and press [♪ Sound]', 'You hear one tick a second, each time the rotor turns (or the sound stops, if it was already on). Choose [Dial and motor] to see the seconds hand and the rotor together.'],
+      ],
     },
     notes: [
       'Close this help to try a step, then open it again to go on from where you were.',
       'With [One screen] in a narrow window, [Speed] and [Advance] are under [More controls].',
-      '[Learn], [Lab], [Watch] and the stopwatch each have their own steps. Switch first, then open this help to see them.',
+      '[Learn], [Lab], [Watch], the stopwatch and the quartz watch each have their own steps. Switch first, then open this help to see them.',
     ],
   },
   screen: {
@@ -85,6 +98,14 @@ export const helpEn: HelpTexts = {
       fullscreen: ['[Full screen]', 'Fills the whole screen. Press {Esc} or [Leave full screen] to return. It does not appear if your browser cannot do this.'],
       notice: ['“Faults: …”', 'Appears while there are still faults in the watch. Press it to go to [Lab].'],
       layout: ['[One screen], [All panels]', '[One screen] fits into the window and shows only the values you choose. [All panels] lists every value down the page.'],
+      stretch: ['“Shown about 170× longer than real” and the like', 'How much longer the current stage is shown than it really takes. Within each second the rotor moves for only about 0.02 s, so each stage has its own factor. You can also choose [Real speed] under [Speed].'],
+      motorFigures: ['[Both], [Watch], [Motor]', 'Choose which drawing to enlarge. The motor drawing is a close-up from the crystal to the rotor.'],
+      motorViews: ['[Overlay], [Gear train], [Dial], [Motor], [Dial and motor]', 'Choose what to look at.'],
+      motor: ['The motor drawing', 'From top to bottom: the crystal, the circuit with its 15 divide-by-two stages, the coil and the rotor. The lamps show the count in binary: filled is 1, and outline only is 0. Hatched stages change too fast to tell. The arrows show the direction of the magnetic force from the coil. [Watch] leaves out the values and the line of the current.'],
+      motorLayers: [{ fit: '[What to show]', all: '[Motor], [Battery and circuit], [Path of force] and others' }, 'Show or hide the path of force, the names of the parts, their sizes and more in the drawing. The path has two parts: orange dotted arrows where electricity flows, and yellow dashed arrows where the gears pass on the force.'],
+      power: ['[Rate], [Battery voltage], [Average current], [Life of a fresh battery], [Beats]', 'Figures that tell you how the watch is doing. Only the frequency of the crystal decides how many seconds it gains or loses in a day.'],
+      motorForce: [{ fit: '[Path of force]', all: '[Path of force and motion of the parts]' }, 'A table of the parts in the order the force passes through them, from the rotor to the wheel of the minute hand. Each one turns more slowly and more strongly than the one before.'],
+      uses: [{ fit: '[Power use]', all: '[Where the power goes (this beat)]' }, 'The energy the battery gives during one beat, and where it goes.'],
     },
   },
   time: [
@@ -93,7 +114,7 @@ export const helpEn: HelpTexts = {
       rows: [
         ['[Step]', 'Moves on by one beat, shown slowly so that you can follow it. If your device is set to reduce motion, you only see the result.'],
         ['[Run], [Pause]', 'One keeps the watch running, and the other stops it.'],
-        ['[Speed]', 'How fast [Run] goes: real speed, 1/10 or 1/50.'],
+        ['[Speed]', 'How fast [Run] goes: real speed, 1/10 or 1/50. The quartz watch has [Real speed] and [Stretched], which slows down only the fast parts.'],
         ['[Advance]', 'Calculates from 1 minute to 1 day at once, without showing the motion in between. On the stopwatch, it goes from 10 seconds to 1 hour.'],
       ],
       note: 'While the watch is running, [Step] and [Advance] are not available. Press [Pause] first. [Watch] has neither of these, nor the controls under “Going back” and “Looking inside a beat” below.',
@@ -105,7 +126,7 @@ export const helpEn: HelpTexts = {
         ['[History]', 'Move the slider to go to an earlier record. [Latest] returns to the newest one.'],
         ['After going back', '[Step] and [Run] follow the records again. They stop where you restored a part or a tooth, or pressed [Back to before the faults]. Press again to move on to that earlier watch. If you do something new after going back, or choose [Watch] with a watch, the records after that point are lost.'],
       ],
-      note: 'The newest 100,000 records are kept. For a watch with 8 beats per second, that is about three and a half hours, so after advancing by [1 day] you cannot return to where you started.',
+      note: 'The newest 100,000 records are kept. For a watch with 8 beats per second, that is about three and a half hours, so after advancing by [1 day] you cannot return to where you started. The quartz watch has one beat per second, so a whole day fits: 86,400 records.',
     },
     {
       heading: 'Looking inside a beat',
@@ -117,9 +138,9 @@ export const helpEn: HelpTexts = {
     {
       heading: 'Winding, setting and starting over',
       rows: [
-        ['[Wind 1 turn]', 'Winds the mainspring. The time on the watch does not move.'],
-        ['[Real time]', 'Sets the hands to the current time and runs at real speed. The motion work turns with the hands. To see it, choose [Exploded] in [Overlay], or show [Motion work], before you press the button. Choosing [Watch] with a watch also sets the hands. The stopwatch does not have this.'],
-        ['[Reset]', 'Returns the watch to the state it started in: fully wound, or as in the shared URL if you opened one. The history is lost.'],
+        ['[Wind 1 turn]', 'Winds the mainspring. The time on the watch does not move. The quartz watch does not have this.'],
+        ['[Real time]', 'Sets the hands to the current time and runs at real speed. The motion work turns with the hands. To see it, choose [Exploded] in [Overlay], or show [Motion work], before you press the button. Choosing [Watch] with a watch also sets the hands. In the quartz watch, the circuit starts counting again too, so the seconds hand moves as each second of the current time begins. The stopwatch does not have this.'],
+        ['[Reset]', 'Returns the watch to the state it started in: fully wound if it is mechanical, or as in the shared URL if you opened one. The history is lost.'],
       ],
     },
   ],
@@ -152,8 +173,13 @@ export const helpEn: HelpTexts = {
           'A model for timing things, with a 60-second dial and a 30-minute dial. With 5 beats per second, it moves in steps of 1/5 second. A single button starts it, stops it and returns it to 0. It does not tell the time, and faults cannot be put into it.',
           'Look for: the [Column wheel], which turns with each press and changes what the [Stop lever] and the [Hammer] do.',
         ],
+        [
+          '[Quartz]',
+          'A battery-powered watch with three hands at the center. It differs from a mechanical watch in four ways. The beat comes from a crystal that vibrates 32,768 times a second, not from a balance. The force does not push all the time like a mainspring: a motor pushes just once a second, and each gear along the way turns more slowly and more strongly (in a mechanical watch, faster and more weakly). Between beats, the magnet of the rotor holds everything still, not an escapement. The rate depends on the temperature of the crystal, and the error is usually far smaller than in a mechanical watch.',
+          'Look for: the magnetic force in the [Motor] drawing, which changes direction with every half turn of the rotor.',
+        ],
       ],
-      note: 'Choose a model in the bar at the top. The dimensions and forces are placeholders of a realistic order of magnitude. The models do not reproduce real watches.',
+      note: 'Choose a model in the bar at the top. The dimensions and forces are placeholders of a realistic order of magnitude. The models do not reproduce real watches. [Quartz] also uses values from data sheets, and [Part details] or [Part] tells you where each value comes from.',
     },
     {
       heading: 'Showing someone else',
@@ -185,6 +211,7 @@ export const helpEn: HelpTexts = {
         ['[Third wheel]', 'Steps up the speed between the center wheel and the fourth wheel. It turns once in 7.5 minutes and carries no hand.'],
         ['[Fourth wheel]', 'Turns once a minute, so it can carry the seconds hand. It passes the force to the escape wheel.'],
       ],
+      note: 'In the [Quartz] model the force goes the other way: from the [Rotor] to the [Fifth wheel], the [Fourth wheel], the [Third wheel] and the [Center wheel], turning more slowly at each step.',
     },
     {
       heading: 'Keeping time (escapement and balance)',
@@ -204,6 +231,18 @@ export const helpEn: HelpTexts = {
       ],
     },
     {
+      heading: 'Parts found only in the quartz watch',
+      rows: [
+        ['[Battery]', 'A button cell that supplies the circuit and the motor. It gives 1.55 V.'],
+        ['[Crystal]', 'A tiny part that vibrates at a fixed pace when electricity is applied. It vibrates 32,768 times a second, and that sets the pace of the watch.'],
+        ['[Circuit]', 'Divides the vibrations by two, 15 times in a row, down to once a second. Each time, it sends a short burst of electricity to the coil.'],
+        ['[Coil]', '10,000 turns of thin wire. It is a magnet only while a current flows through it.'],
+        ['[Stator]', 'A plate that leads the magnetic force of the coil to both sides of the rotor. Small notches in its hole decide where the magnet of the rotor comes to rest.'],
+        ['[Rotor]', 'The smallest gear, with a magnet on it. The coil pulls it round by half a turn once a second.'],
+        ['[Fifth wheel]', 'Steps down the speed between the rotor and the fourth wheel. It turns once in 12 seconds.'],
+      ],
+    },
+    {
       heading: 'Parts found only in the stopwatch',
       rows: [
         ['[Column wheel]', 'A wheel with columns that turns a little with each press of the button. The position of its columns decides what the stop lever and the hammer do.'],
@@ -218,7 +257,7 @@ export const helpEn: HelpTexts = {
     {
       heading: 'How the watch is doing',
       rows: [
-        ['Beat', 'One swing of the balance, from one turning point to the next. Each beat makes one “tick” or “tock”.'],
+        ['Beat', 'One swing of the balance, from one turning point to the next. Each beat makes one “tick” or “tock”. In the quartz watch, one beat is one second: 32,768 vibrations of the crystal.'],
         ['Amplitude', 'How far the balance swings, from its middle position to where it turns back. It drops when the mainspring weakens or friction increases.'],
         ['Rate', 'How many seconds the watch would gain (+) or lose (−) in a day if it went on as it is now.'],
         ['Beat error', '“Tick” and “tock” are not evenly spaced.'],
@@ -241,6 +280,22 @@ export const helpEn: HelpTexts = {
         ['[Impulse]', 'The freed tooth pushes along the slope of the pallet and gives the balance a boost.'],
         ['[Drop]', 'The tooth leaves the pallet, and the escape wheel turns until another tooth lands on the other pallet.'],
         ['The second [Rest]', 'The other pallet has caught a tooth, and the balance swings on until it turns back.'],
+      ],
+    },
+    {
+      heading: 'The stages of a beat (quartz)',
+      rows: [
+        ['[Count]', 'The circuit is counting the vibrations of the crystal. No current flows through the coil, and the rotor stands still.'],
+        ['[Push]', 'A short voltage across the coil turns the rotor. This short voltage is called a pulse.'],
+        ['[Settle]', 'The rotor goes a little too far and swings until it settles in its next resting position.'],
+        ['[Wait]', 'The rotor has stopped, and the watch waits for the count of the next second to begin.'],
+      ],
+    },
+    {
+      heading: 'Words about the motor',
+      rows: [
+        ['The 90° peak', 'The hardest point for the rotor to pass on its way from one resting position to the next. Before it, the magnet pulls the rotor back; beyond it, the magnet pulls the rotor forward.'],
+        ['Missed step', 'The rotor returns without passing the peak, because the pulse had the wrong direction or was too weak. The seconds hand does not move.'],
       ],
     },
     {

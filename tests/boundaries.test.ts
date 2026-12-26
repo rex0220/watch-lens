@@ -79,9 +79,9 @@ describe('見本と共有 URL の境界（5.10）', () => {
 
 describe('解説と辞書の境界（5.7・AD-19）', () => {
   it('解説は文を持たず、エンジンだけを使う', () => {
-    const file = join(EXPLAIN, 'index.ts');
-    expect(filesIn(EXPLAIN)).toEqual([file]);
-    expect(violations(file, readFileSync(file, 'utf8'))).toEqual([]);
+    const files = ['index.ts', 'quartz.ts'].map((name) => join(EXPLAIN, name));
+    expect(filesIn(EXPLAIN).sort()).toEqual(files);
+    for (const file of files) expect(violations(file, readFileSync(file, 'utf8'), [ENGINE, EXPLAIN])).toEqual([]);
   });
 
   it.each(filesIn(TEXT))('%s は、解説とエンジンの型のほかを使わない', (file) => {
@@ -103,7 +103,7 @@ describe('解説と辞書の境界（5.7・AD-19）', () => {
   });
 
   it('辞書のファイルを見つけている', () => {
-    expect(filesIn(TEXT).map((file) => relative(TEXT, file)).sort()).toEqual(['en.ts', 'format.ts', 'help-en.ts', 'help-ja.ts', 'index.ts', 'ja.ts']);
+    expect(filesIn(TEXT).map((file) => relative(TEXT, file)).sort()).toEqual(['en.ts', 'format.ts', 'help-en.ts', 'help-ja.ts', 'index.ts', 'ja.ts', 'quartz.ts']);
   });
 });
 

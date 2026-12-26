@@ -36,8 +36,8 @@ const SECONDS: Scale = { marks: 60, long: 5, middle: 5, numbers: [60, 15, 30, 45
 
 /** ストップウォッチの文字盤（5.16）。中心に秒の目盛り、小さな文字盤に分の目盛りを置く。目盛りは、針の 1 回転の時間から決める */
 function stopwatchDial(movement: Movement): Dial | null {
+  if (movement.kind === 'quartz' || movement.control === null) return null;
   const { control, bodies, beatsPerHour } = movement;
-  if (control === null) return null;
   const radius = extentOf(movement);
   const [second, minute] = control.hearts.map(({ body }) => bodies[body]?.position ?? { x: 0, y: 0 });
   if (second === undefined || minute === undefined) return null;
@@ -88,7 +88,7 @@ export function dialOf(movement: Movement): Dial {
 }
 
 /** 針の角度（度、12 時が 0°）。turned は、いまの軸の角度。軸の回転に、初めの時刻と、針だけを進めた時間 hands（ミリ秒）を足す（5.3）。 */
-export function handAngle({ startSeconds }: Movement, kind: HandKind, hands: number, turned: number): number {
+export function handAngle({ startSeconds }: Pick<Movement, 'startSeconds'>, kind: HandKind, hands: number, turned: number): number {
   const around = DIAL_SECONDS[kind] * 1000;
   return (((startSeconds * 1000 + hands) % around) / around) * 360 + turned;
 }

@@ -1,6 +1,6 @@
 import { type KeyboardEvent, memo, type PointerEvent, useEffect, useId, useRef } from 'react';
 import { HELP_TEXTS, type HelpRow, type HelpSection, type HelpTab, type HelpTexts, type Language } from '../../text';
-import { HELP_TABS, helpParts, README_URLS, screenRows, tabAfterKey, topicOf } from '../model/help';
+import { HELP_TABS, type HelpModel, helpParts, README_URLS, screenRows, tabAfterKey, topicOf } from '../model/help';
 import type { Layout, Mode } from '../model/look';
 
 // 使い方の案内のダイアログ（HLP-01〜05、docs/architecture.md 5.18）。
@@ -113,8 +113,8 @@ function Start({ start, topic }: { readonly start: HelpTexts['start']; readonly 
 
 interface HelpDialogProps {
   readonly mode: Mode;
-  /** ストップウォッチか */
-  readonly timing: boolean;
+  /** モデルの種類 */
+  readonly model: HelpModel;
   readonly layout: Layout;
   readonly language: Language;
   readonly tab: HelpTab;
@@ -127,11 +127,11 @@ interface HelpDialogProps {
   readonly onClose: (place: string, top: number) => void;
 }
 
-function Content({ mode, timing, layout, language, tab }: Pick<HelpDialogProps, 'mode' | 'timing' | 'layout' | 'language' | 'tab'>) {
+function Content({ mode, model, layout, language, tab }: Pick<HelpDialogProps, 'mode' | 'model' | 'layout' | 'language' | 'tab'>) {
   const { start, screen, ...sections } = HELP_TEXTS[language];
-  if (tab === 'start') return <Start start={start} topic={topicOf(mode, timing)} />;
+  if (tab === 'start') return <Start start={start} topic={topicOf(mode, model)} />;
   if (tab !== 'screen') return <Sections sections={sections[tab]} />;
-  const rows = screenRows(mode, timing, layout).map((id): HelpRow => {
+  const rows = screenRows(mode, model, layout).map((id): HelpRow => {
     const [name, text] = screen.rows[id];
     return [typeof name === 'string' ? name : name[layout], text];
   });
@@ -155,7 +155,7 @@ function isOutside({ currentTarget, clientX, clientY }: PointerEvent<HTMLDialogE
  * 使い方の案内。描かれたら開き、閉じたら onClose を呼ぶので、親が外す。
  * 数値の表は毎秒 10 回まで描き直すので、`memo` で包む。渡すのは、文字・真偽値・数と、描くたびに変わらない関数だけにする。
  */
-export const HelpDialog = memo(function HelpDialog({ mode, timing, layout, language, tab, place, startTop, onTab, onClose }: HelpDialogProps) {
+export const HelpDialog = memo(function HelpDialog({ mode, model, layout, language, tab, place, startTop, onTab, onClose }: HelpDialogProps) {
   const texts = HELP_TEXTS[language];
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -226,7 +226,7 @@ export const HelpDialog = memo(function HelpDialog({ mode, timing, layout, langu
       <div className="flex h-full flex-col overflow-x-hidden overflow-y-auto overscroll-contain rounded-lg border border-line bg-panel text-sm leading-relaxed">
         <div className="flex shrink-0 items-center justify-between gap-3 py-2 pr-3 pl-4">
           <h2 id={`${id}title`} className="m-0 text-base font-bold">
-            {texts.titles[topicOf(mode, timing)]}
+            {texts.titles[topicOf(mode, model)]}
           </h2>
           <button type="button" aria-label={texts.close} title={texts.close} onClick={finish} className="size-7.5 shrink-0 rounded text-lg leading-none text-muted hover:bg-raised hover:text-ink">
             ×
@@ -271,7 +271,7 @@ export const HelpDialog = memo(function HelpDialog({ mode, timing, layout, langu
           }}
           className="relative min-h-32 flex-1 overflow-auto overscroll-contain px-4 py-3 focus-visible:-outline-offset-2"
         >
-          <Content mode={mode} timing={timing} layout={layout} language={language} tab={tab} />
+          <Content mode={mode} model={model} layout={layout} language={language} tab={tab} />
         </div>
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-line px-4 py-2">
           <a href={README_URLS[language]} target="_blank" rel="noopener noreferrer" className="text-accent underline">

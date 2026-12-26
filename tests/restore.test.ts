@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { type Before, changeFault, type FaultChange, type Faults, initialState, jumpsAt, type Knob, KNOBS, type Lost, type Movement, NO_FAULTS, restoreState, type State, turnedAt } from '../src/engine';
+import { type Before, changeFault, type FaultChange, type Faults, initialState, jumpsAt, type Knob, KNOBS, type Lost, type MechanicalMovement, NO_FAULTS, restoreState, type State, turnedAt } from '../src/engine';
 import { sampleMovement } from '../src/samples';
-import { createPlayer, type Player } from '../src/ui/model/player';
+import { createPlayer, type MechanicalPlayer } from '../src/ui/model/player';
 import { type Opened, openShared, shareText } from '../src/ui/model/shared-look';
 import { storyOf } from '../src/ui/model/story';
 import { listen, measureSounds, standardOf } from '../src/ui/model/timegrapher';
@@ -16,29 +16,29 @@ const PARTS = ['tooth', 'fork', 'click'] as const;
 const LOSE: Readonly<Record<Lost, FaultChange>> = { fork: { type: 'remove', part: 'fork' }, click: { type: 'remove', part: 'click' }, tooth: { type: 'tooth', mesh: 2 } };
 const lost = ({ faults }: State, part: Lost): boolean => (part === 'tooth' ? faults?.tooth != null : faults?.[part] === true);
 
-const make = (movement: Movement = small, options: Parameters<typeof createPlayer>[1] = {}): Player => {
+const make = (movement: MechanicalMovement = small, options: Parameters<typeof createPlayer>[1] = {}): MechanicalPlayer => {
   const player = createPlayer(movement, options);
   player.setAnimated(false);
   player.setSpeed(1);
   return player;
 };
 /** 動かす。1 回の描画は 1/50 秒 */
-const played = (player: Player, seconds: number): Player => {
+const played = (player: MechanicalPlayer, seconds: number): MechanicalPlayer => {
   for (let i = Math.round(seconds * 50); i > 0; i -= 1) player.advance(0.02, always);
   return player;
 };
-const ran = (player: Player, seconds: number): Player => {
+const ran = (player: MechanicalPlayer, seconds: number): MechanicalPlayer => {
   player.run();
   played(player, seconds).pause();
   return player;
 };
-const skipped = (player: Player, seconds: number): Player => {
+const skipped = (player: MechanicalPlayer, seconds: number): MechanicalPlayer => {
   player.skip(seconds);
   while (player.motion !== 'idle') player.advance(0, always);
   return player;
 };
 /** 共有 URL に書いて、開く。必ず開ける */
-const shared = (player: Player): Opened => {
+const shared = (player: MechanicalPlayer): Opened => {
   const { look } = openShared('', 'both');
   const text = shareText('small-second-1', player, { ...look, mode: 'lab' }, 'both', 'fit')!;
   const opened = openShared(text, 'both');
@@ -46,9 +46,9 @@ const shared = (player: Player): Opened => {
   return opened;
 };
 /** いまの時計と、ビートの中の時刻 */
-const watch = (player: Player): readonly [State, number] => [player.record.state, player.seconds];
+const watch = (player: MechanicalPlayer): readonly [State, number] => [player.record.state, player.seconds];
 /** ビートの時間の、どれだけが過ぎたか */
-const passed = (player: Player): number => (player.beat === null ? 0 : player.seconds / player.beat.seconds);
+const passed = (player: MechanicalPlayer): number => (player.beat === null ? 0 : player.seconds / player.beat.seconds);
 const orders = <T>(list: readonly T[]): T[][] => (list.length === 0 ? [[]] : list.flatMap((first, i) => orders([...list.slice(0, i), ...list.slice(i + 1)]).map((rest) => [first, ...rest])));
 const deepFrozen = (value: unknown): boolean => typeof value !== 'object' || value === null || (Object.isFrozen(value) && Object.values(value).every(deepFrozen));
 
@@ -341,7 +341,7 @@ describe('戻る先が分かる部品だけを戻せる（LAB-03・LAB-10）', (
 
 describe('「戻す」の記録の手前で止まる（LAB-09）', () => {
   /** 故障を入れて動かし、戻してから、また動かした時計。out は、戻す直前の記録の位置 */
-  const history = (): { player: Player; out: number; restored: readonly [State, number] } => {
+  const history = (): { player: MechanicalPlayer; out: number; restored: readonly [State, number] } => {
     const player = ran(make(), 2.05);
     player.setFault(knob('magnet', 3));
     ran(player, 2.03);
@@ -414,9 +414,9 @@ describe('「戻す」の記録の手前で止まる（LAB-09）', () => {
   });
 
   it.each([
-    ['Run', (player: Player) => player.run()],
-    ['まとめて進める', (player: Player) => player.skip(60)],
-    ['次の段階', (player: Player) => player.nextStage()],
+    ['Run', (player: MechanicalPlayer) => player.run()],
+    ['まとめて進める', (player: MechanicalPlayer) => player.skip(60)],
+    ['次の段階', (player: MechanicalPlayer) => player.nextStage()],
   ] as const)('%s: 時間を進めない操作のすぐ先にあっても、手前で止まる。押すたびに、1 つずつ越える', (name, push) => {
     const player = ran(make(), 1);
     const from = player.record.position;
@@ -484,7 +484,7 @@ describe('「戻す」の記録の手前で止まる（LAB-09）', () => {
 
 describe('戻した後のタイムグラファー（LAB-07）', () => {
   const standard = standardOf(small);
-  const measured = (player: Player) => measureSounds(player, listen(player), standard);
+  const measured = (player: MechanicalPlayer) => measureSounds(player, listen(player), standard);
 
   it('戻した直後は日差と片振りが出ず、3 ビートの音がそろうと出る。前の時刻の音は混ざらない', () => {
     const player = ran(make(), 5);

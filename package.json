@@ -1,7 +1,7 @@
 {
   "name": "watch-lens",
   "version": "1.6.0",
-  "description": "See inside every tick. A mechanical watch in the browser that you can step forward and backward, one beat at a time, written in TypeScript.",
+  "description": "See inside every tick. Mechanical and quartz watches in the browser that you can step forward and backward, one beat at a time, written in TypeScript.",
   "private": true,
   "license": "MIT",
   "type": "module",

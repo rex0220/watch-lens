@@ -52,6 +52,10 @@ const AMPLITUDE = positive(360);
 const COLUMNS = integer(20);
 const LEVER_SWING = positive(45);
 const KICK = between(0, 180);
+/** 回路の 15 段で割って、ちょうど 1 秒に 1 回になる振動数（5.21） */
+const FREQUENCY: Range = { accepts: (value): value is number => value === 32_768, expected: '32768 ' };
+/** 1 秒のうち、パルスの始まりから 31.25 ミリ秒までに終わる長さ（水晶の振動の数） */
+const PULSE = integer(1023);
 const MAX_PARTS = 200;
 const MAX_CONNECTIONS = 400;
 
@@ -59,31 +63,41 @@ const isAngle = (value: unknown): value is number => typeof value === 'number' &
 const EFFICIENCY = between(0.001, 1);
 const isSpot = (value: unknown): value is Spot =>
   Array.isArray(value) && value.length === 2 && value.every((each) => typeof each === 'number' && Math.abs(each) <= 1000);
-/** 部品の型。値は、機構に 1 つだけ要るものの呼び名（ほかは null）。 */
-const PART_TYPES: Readonly<Record<Part['type'], string | null>> = {
-  mainspring: 'ゼンマイ',
-  gear: null,
-  escapement_wheel: 'ガンギ車',
-  pallet_fork: 'アンクル',
-  balance: 'テンプ',
-  click: 'コハゼ',
-  hand: null,
-  heart_cam: null,
-  column_wheel: null,
-  hammer: null,
-  stop_lever: null,
+/** 機構の種類（AD-37）。JSON には書かず、中身から決める */
+type Kind = 'mechanical' | 'quartz';
+/** 部品の型。kind は、その種類の機構でだけ使うもの。only は、その機構に 1 つだけ要るものの呼び名 */
+const PART_TYPES: Readonly<Record<Part['type'], { readonly kind: Kind | null; readonly only: string | null }>> = {
+  mainspring: { kind: 'mechanical', only: 'ゼンマイ' },
+  gear: { kind: null, only: null },
+  escapement_wheel: { kind: 'mechanical', only: 'ガンギ車' },
+  pallet_fork: { kind: 'mechanical', only: 'アンクル' },
+  balance: { kind: 'mechanical', only: 'テンプ' },
+  click: { kind: 'mechanical', only: 'コハゼ' },
+  hand: { kind: null, only: null },
+  heart_cam: { kind: 'mechanical', only: null },
+  column_wheel: { kind: 'mechanical', only: null },
+  hammer: { kind: 'mechanical', only: null },
+  stop_lever: { kind: 'mechanical', only: null },
+  battery: { kind: 'quartz', only: '電池' },
+  crystal: { kind: 'quartz', only: '水晶' },
+  circuit: { kind: 'quartz', only: '回路' },
+  coil: { kind: 'quartz', only: 'コイル' },
+  stator: { kind: 'quartz', only: 'ステーター' },
+  rotor: { kind: 'quartz', only: 'ローター' },
 };
 const isPartType = (value: unknown): value is Part['type'] => typeof value === 'string' && Object.hasOwn(PART_TYPES, value);
-/** 3 つの部品を決まった順でつなぐ接続。どれも、機構に 1 つまで。needed は、必ず要るもの。 */
-const TRIPLES = {
-  escapement: { label: 'ガンギ車・アンクル・テンプの組', needed: true, parts: [['escapement_wheel', 'ガンギ車'], ['pallet_fork', 'アンクル'], ['balance', 'テンプ']] },
-  winding: { label: 'ゼンマイ・角穴車・コハゼの組', needed: true, parts: [['mainspring', 'ゼンマイ'], ['gear', '角穴車'], ['click', 'コハゼ']] },
-  stopwatch: { label: 'コラムホイール・ハンマー・レバーの組', needed: false, parts: [['column_wheel', 'コラムホイール'], ['hammer', 'ハンマー'], ['stop_lever', 'テンプを止めるレバー']] },
+/** 部品を決まった順でつなぐ接続。どれも、機構に 1 つまで。needed は、その種類の機構に必ず要るもの。 */
+const SETS = {
+  escapement: { label: 'ガンギ車・アンクル・テンプの組', kind: 'mechanical', needed: true, turned: true, parts: [['escapement_wheel', 'ガンギ車'], ['pallet_fork', 'アンクル'], ['balance', 'テンプ']] },
+  winding: { label: 'ゼンマイ・角穴車・コハゼの組', kind: 'mechanical', needed: true, turned: true, parts: [['mainspring', 'ゼンマイ'], ['gear', '角穴車'], ['click', 'コハゼ']] },
+  // ストップウォッチの部品は、それぞれが場所を持つので、向きは要らない
+  stopwatch: { label: 'コラムホイール・ハンマー・レバーの組', kind: 'mechanical', needed: false, turned: false, parts: [['column_wheel', 'コラムホイール'], ['hammer', 'ハンマー'], ['stop_lever', 'テンプを止めるレバー']] },
+  motor: { label: '電池・水晶・回路・コイル・ステーター・ローターの組', kind: 'quartz', needed: true, turned: true, parts: [['battery', '電池'], ['crystal', '水晶'], ['circuit', '回路'], ['coil', 'コイル'], ['stator', 'ステーター'], ['rotor', 'ローター']] },
 } as const;
-type Triple = keyof typeof TRIPLES;
-const isTriple = (value: unknown): value is Triple => typeof value === 'string' && Object.hasOwn(TRIPLES, value);
+type PartSet = keyof typeof SETS;
+const isSet = (value: unknown): value is PartSet => typeof value === 'string' && Object.hasOwn(SETS, value);
 /** 軸に留めて一緒に回せない部品 */
-const LOOSE: ReadonlySet<unknown> = new Set<Part['type']>(['pallet_fork', 'balance', 'click', 'column_wheel', 'hammer', 'stop_lever']);
+const LOOSE: ReadonlySet<unknown> = new Set<Part['type']>(['pallet_fork', 'balance', 'click', 'column_wheel', 'hammer', 'stop_lever', 'battery', 'crystal', 'circuit', 'coil', 'stator']);
 /** ストップウォッチにだけある部品と、要る数（5.16） */
 const STOPWATCH_PARTS = [
   ['heart_cam', 'ハートカム', 2],
@@ -257,6 +271,65 @@ export function parseMovement(input: unknown): ParseResult {
         if (position === undefined || nose === undefined || swing === undefined || kick === undefined) return undefined;
         return { id, type: 'stop_lever', position, nose, swing, kick };
       }
+      case 'battery': {
+        checkFields(fields, where, ['id', 'type', 'voltage', 'capacity', 'diameter', 'position']);
+        const voltage = readNumber(fields, where, 'voltage', between(0.1, 10));
+        const capacity = readNumber(fields, where, 'capacity', positive(10_000));
+        const diameter = readNumber(fields, where, 'diameter', LENGTH);
+        const position = readSpot(fields, where);
+        if (voltage === undefined || capacity === undefined || diameter === undefined || position === undefined) return undefined;
+        return { id, type: 'battery', voltage, capacity, diameter, position };
+      }
+      case 'crystal': {
+        checkFields(fields, where, ['id', 'type', 'frequency', 'turnover', 'coefficient', 'position', 'length', 'diameter', 'angle']);
+        const frequency = readNumber(fields, where, 'frequency', FREQUENCY);
+        const turnover = readNumber(fields, where, 'turnover', between(-50, 100));
+        const coefficient = readNumber(fields, where, 'coefficient', between(-1, 0));
+        const position = readSpot(fields, where);
+        const length = readNumber(fields, where, 'length', LENGTH);
+        const diameter = readNumber(fields, where, 'diameter', LENGTH);
+        const angle = readAngle(fields, where, 'angle');
+        if (frequency === undefined || turnover === undefined || coefficient === undefined || position === undefined) return undefined;
+        if (length === undefined || diameter === undefined || angle === undefined) return undefined;
+        return { id, type: 'crystal', frequency, turnover, coefficient, position, length, diameter, angle };
+      }
+      case 'circuit': {
+        checkFields(fields, where, ['id', 'type', 'pulse', 'current', 'position', 'size']);
+        const pulse = readNumber(fields, where, 'pulse', PULSE);
+        const current = readNumber(fields, where, 'current', between(0, 1));
+        const position = readSpot(fields, where);
+        const size = readNumber(fields, where, 'size', LENGTH);
+        if (pulse === undefined || current === undefined || position === undefined || size === undefined) return undefined;
+        return { id, type: 'circuit', pulse, current, position, size };
+      }
+      case 'coil': {
+        checkFields(fields, where, ['id', 'type', 'turns', 'resistance', 'inductance', 'coupling', 'position', 'length', 'diameter']);
+        const turns = readNumber(fields, where, 'turns', integer(1_000_000));
+        const resistance = readNumber(fields, where, 'resistance', between(1, 1_000_000));
+        const inductance = readNumber(fields, where, 'inductance', between(0.01, 1000));
+        const coupling = readNumber(fields, where, 'coupling', between(1e-6, 1));
+        const position = readSpot(fields, where);
+        const length = readNumber(fields, where, 'length', LENGTH);
+        const diameter = readNumber(fields, where, 'diameter', LENGTH);
+        if (turns === undefined || resistance === undefined || inductance === undefined || coupling === undefined) return undefined;
+        if (position === undefined || length === undefined || diameter === undefined) return undefined;
+        return { id, type: 'coil', turns, resistance, inductance, coupling, position, length, diameter };
+      }
+      case 'stator': {
+        checkFields(fields, where, ['id', 'type', 'detent', 'rest']);
+        const detent = readNumber(fields, where, 'detent', TORQUE);
+        const rest = readNumber(fields, where, 'rest', between(1, 89));
+        return detent === undefined || rest === undefined ? undefined : { id, type: 'stator', detent, rest };
+      }
+      case 'rotor': {
+        checkFields(fields, where, ['id', 'type', 'inertia', 'diameter', 'drag', 'load']);
+        const inertia = readNumber(fields, where, 'inertia', INERTIA);
+        const diameter = readNumber(fields, where, 'diameter', LENGTH);
+        const drag = readNumber(fields, where, 'drag', between(0, 1));
+        const load = readNumber(fields, where, 'load', between(0, 1000));
+        if (inertia === undefined || diameter === undefined || drag === undefined || load === undefined) return undefined;
+        return { id, type: 'rotor', inertia, diameter, drag, load };
+      }
       default:
         if (Object.hasOwn(fields, 'type')) report('unknown-type', `${where}.type`, '知らない部品の型です。');
         else report('missing-field', `${where}.type`, '項目がありません。');
@@ -319,11 +392,22 @@ export function parseMovement(input: unknown): ParseResult {
   if (liftAngle !== undefined && amplitude !== undefined && amplitude > 360 - liftAngle / 2) {
     report('out-of-range', `${whereOf('balance')}.amplitude`, `360 − liftAngle / 2（${360 - liftAngle / 2} 度）以下にしてください。`);
   }
-  for (const [type, label] of Object.entries(PART_TYPES)) {
+  // 種類は、その種類でだけ使う部品と接続から決める（AD-37）。どちらも無ければ、機械式の部品が足りないものとして扱う
+  const linked = (connectionList ?? []).flatMap((value) => (isFields(value) && isSet(value.type) ? [SETS[value.type].kind] : isFields(value) && value.type === 'slip' ? ['mechanical'] : []));
+  const has = (kind: Kind): boolean => linked.includes(kind) || [...listed.keys()].some((type) => PART_TYPES[type].kind === kind);
+  const kind: Kind = has('quartz') ? 'quartz' : 'mechanical';
+  /** 混ざっていれば、どちらの部品が足りないかは決まらないので、数の不足は知らせない */
+  const mixed = kind === 'quartz' && has('mechanical');
+  if (mixed) report('mixed-kinds', 'parts', '機械式の部品とクオーツの部品が、混ざっています。どちらかだけにしてください。');
+  for (const [type, { kind: owner, only }] of Object.entries(PART_TYPES)) {
     const count = listed.get(type as Part['type'])?.length ?? 0;
-    if (label !== null && (count > 1 || (count === 0 && !untyped))) {
-      report('wrong-count', 'parts', `${label}（${type}）は 1 つにしてください。`);
+    if (only !== null && (count > 1 || (count === 0 && owner === kind && !untyped && !mixed))) {
+      report('wrong-count', 'parts', `${only}（${type}）は 1 つにしてください。`);
     }
+  }
+  if (kind === 'quartz' && !mixed) {
+    if (beatsPerHour !== undefined && beatsPerHour !== 3600) report('out-of-range', 'beatsPerHour', 'クオーツでは、3600（1 秒に 1 回）にしてください。');
+    if (!untyped && !hands.has('minute')) report('wrong-count', 'parts', 'クオーツには、"minute" の針が要ります。');
   }
 
   // 接続
@@ -349,7 +433,7 @@ export function parseMovement(input: unknown): ParseResult {
 
   const connections: Connection[] = [];
   const meshed = new Set<string>();
-  const counts: Record<Triple, number> = { escapement: 0, winding: 0, stopwatch: 0 };
+  const counts: Record<PartSet, number> = { escapement: 0, winding: 0, stopwatch: 0, motor: 0 };
   /** 摩擦ではまっているハートカム */
   const slipped = new Set<string>();
   /** 角穴車として書かれた歯車と、`fixed`・`mesh` でつながれた部品の場所 */
@@ -406,23 +490,24 @@ export function parseMovement(input: unknown): ParseResult {
       if (angle !== undefined && efficiency !== undefined) {
         connections.push({ type: 'mesh', parts: [a, b], angle, efficiency });
       }
-    } else if (isTriple(value.type)) {
+    } else if (isSet(value.type)) {
       const { type } = value;
+      const { turned, parts: members } = SETS[type];
       counts[type] += 1;
-      const turned = type !== 'stopwatch'; // ストップウォッチの部品は、それぞれが場所を持つ
       checkFields(value, where, turned ? ['type', 'parts', 'angle'] : ['type', 'parts']);
       const angle = turned ? readAngle(value, where, 'angle') : 0;
-      const ends = parseEnds(value, where, (count) => count === 3, '3 つ');
-      for (const [end, [expected, label]] of TRIPLES[type].parts.entries()) {
+      const ends = parseEnds(value, where, (count) => count === members.length, `${members.length} つ`);
+      for (const [end, [expected, label]] of members.entries()) {
         const id = ends[end];
         const found = id === undefined ? undefined : written.get(id);
         if (found === undefined || found === null || found === expected) continue;
         report('wrong-part', `${where}.parts[${end}]`, `${end + 1} つ目は、${label}（${expected}）にしてください。`);
       }
-      const [first, second, third] = ends;
+      const [first, second, third, fourth, fifth, sixth] = ends;
       if (type === 'winding' && second !== undefined && written.get(second) === 'gear') ratchets.add(second);
       if (first === undefined || second === undefined || third === undefined || angle === undefined) continue;
-      connections.push(type === 'stopwatch' ? { type, parts: [first, second, third] } : { type, parts: [first, second, third], angle });
+      if (type !== 'motor') connections.push(type === 'stopwatch' ? { type, parts: [first, second, third] } : { type, parts: [first, second, third], angle });
+      else if (fourth !== undefined && fifth !== undefined && sixth !== undefined) connections.push({ type, parts: [first, second, third, fourth, fifth, sixth], angle });
     } else if (value.type === 'slip') {
       checkFields(value, where, ['type', 'parts']);
       const ends = parseEnds(value, where, (count) => count === 2, '2 つ');
@@ -445,9 +530,9 @@ export function parseMovement(input: unknown): ParseResult {
   for (const [id, where] of geared) {
     if (ratchets.has(id)) report('wrong-part', where, `"${id}" は角穴車なので、輪列の部品とはつなげません。`);
   }
-  for (const [type, { label, needed }] of Object.entries(TRIPLES)) {
-    const count = counts[type as Triple];
-    if (count > 1 || (needed && count === 0 && !unlinked)) report('wrong-count', 'connections', `${label}（${type}）は 1 つにしてください。`);
+  for (const [type, { label, kind: owner, needed }] of Object.entries(SETS)) {
+    const count = counts[type as PartSet];
+    if (count > 1 || (needed && owner === kind && count === 0 && !unlinked && !mixed)) report('wrong-count', 'connections', `${label}（${type}）は 1 つにしてください。`);
   }
 
   // ストップウォッチの部品は、`stopwatch` の接続のある機構に、決まった数だけ要る。無い機構では使えない（5.16）

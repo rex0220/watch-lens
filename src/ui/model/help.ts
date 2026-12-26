@@ -1,22 +1,32 @@
+import type { Movement } from '../../engine';
 import type { SampleId } from '../../samples';
 import type { HelpTab, HelpTopic, Language, ScreenRow } from '../../text';
-import type { Layout, Mode } from './look';
+import { isStopwatch, type Layout, type Mode } from './look';
 
 // 使い方の案内の、文によらない決まり（docs/architecture.md 5.18）。文は src/text/help-ja.ts・help-en.ts。
 
 /** タブの順 */
 export const HELP_TABS = ['start', 'screen', 'time', 'models', 'parts', 'words'] as const satisfies readonly HelpTab[];
 
-/** 「はじめに」と題に、どの文を出すか。timing は、ストップウォッチか */
-export const topicOf = (mode: Mode, timing: boolean): HelpTopic => (timing ? 'stopwatch' : mode);
+/** 案内の中身を選ぶ、モデルの種類 */
+export type HelpModel = 'clock' | 'stopwatch' | 'quartz';
+export const helpModel = (movement: Movement): HelpModel => (movement.kind === 'quartz' ? 'quartz' : isStopwatch(movement) ? 'stopwatch' : 'clock');
+
+/** 「はじめに」と題に、どの文を出すか。ストップウォッチとクオーツは、表示によらない */
+export const topicOf = (mode: Mode, model: HelpModel): HelpTopic => (model === 'clock' ? mode : model);
 
 const DRAWING = ['views', 'stances', 'layers'] as const satisfies readonly ScreenRow[];
 
 /** 「画面の見かた」に出す行。いまの表示と配置の画面にあるものだけを、並べる順で返す（5.18 の表） */
-export function screenRows(mode: Mode, timing: boolean, layout: Layout): readonly ScreenRow[] {
+export function screenRows(mode: Mode, model: HelpModel, layout: Layout): readonly ScreenRow[] {
+  const fit = layout === 'fit';
+  if (model === 'quartz') {
+    if (mode === 'enjoy') return ['motorViews', 'stances', 'sound', 'fullscreen'];
+    return ['stage', 'stretch', ...(fit ? (['motorFigures'] as const) : []), 'motor', 'views', 'stances', 'motorLayers', 'clock', 'power', 'part', 'motorForce', 'uses', 'layout'];
+  }
+  const timing = model === 'stopwatch';
   const button: readonly ScreenRow[] = timing ? ['button'] : [];
   if (mode === 'enjoy') return [...button, 'enjoyViews', 'stances', 'sound', 'fullscreen', ...(timing ? [] : (['notice'] as const))];
-  const fit = layout === 'fit';
   const drawings: readonly ScreenRow[] = ['stage', ...(fit ? (['figures'] as const) : []), ...DRAWING];
   if (mode === 'lab') return ['faults', 'timegrapher', 'jumps', ...drawings, 'clock', 'meters', 'energy', 'part', ...(fit ? [] : (['force'] as const)), 'layout'];
   return [...button, ...drawings, timing ? 'timing' : 'clock', 'meters', 'part', 'force', 'energy', 'layout'];

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  type Beat,
+  type MechanicalBeat,
   beatFrom,
   createSession,
   dialSeconds,
@@ -10,7 +10,7 @@ import {
   inspect,
   kickOf,
   measure,
-  type Movement,
+  type MechanicalMovement,
   nextAction,
   parseMovement,
   placeOf,
@@ -40,20 +40,20 @@ const changed = (change: (json: any, part: (id: string) => any) => void): any =>
   change(json, (id) => json.parts.find((part: any) => part.id === id));
   return json;
 };
-const running = (state: State, on: Movement = movement): Beat => {
+const running = (state: State, on: MechanicalMovement = movement): MechanicalBeat => {
   const beat = beatFrom(on, state);
   if (typeof beat === 'string') throw new Error(beat);
   return beat;
 };
-const press = (state: State, seconds = 0, on: Movement = movement): State => pressButton(on, state, seconds).state;
+const press = (state: State, seconds = 0, on: MechanicalMovement = movement): State => pressButton(on, state, seconds).state;
 /** スタートして、beats 回折り返した状態 */
-const played = (beats: number, state: State = press(initialState(movement)), on: Movement = movement): State => {
+const played = (beats: number, state: State = press(initialState(movement)), on: MechanicalMovement = movement): State => {
   let at = state;
   for (let i = 0; i < beats; i += 1) at = running(at, on).next;
   return at;
 };
 /** 止めて、0 に戻して、またスタートする */
-const again = (state: State, seconds: number, on: Movement = movement): State => press(press(press(state, seconds, on), 0, on), 0, on);
+const again = (state: State, seconds: number, on: MechanicalMovement = movement): State => press(press(press(state, seconds, on), 0, on), 0, on);
 const amplitude = (state: State): number => Math.abs(state.swing) * D;
 
 describe('ストップウォッチの機構（SWT-01・5.16）', () => {
@@ -643,7 +643,7 @@ describe('ストップウォッチの履歴（SWT-05・5.16）', () => {
   it('時計では、ボタンも計測も使えない。ストップウォッチでは、針を合わせられない', () => {
     const clock = createSession(sampleMovement('low-beat-1'));
     expect(() => clock.press(0)).toThrow('ストップウォッチではありません');
-    expect(() => measure(clock.movement, clock.current.state, null, 0)).toThrow('ストップウォッチではありません');
+    expect(() => measure(sampleMovement('low-beat-1'), clock.current.state, null, 0)).toThrow('ストップウォッチではありません');
     expect(() => createSession(movement).setHands(0)).toThrow('時刻に合わせられません');
     expect('stopwatch' in initialState(clock.movement)).toBe(false);
     clock.step();

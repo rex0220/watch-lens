@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { beatFrom, breakable, changeFault, createSession, type FaultChange, initialState, inspect, KNOBS, MAX_SHARED_BEATS, placeOf, poseAt, secondsOf, type State, windMainspring } from '../src/engine';
-import { isSampleId, type SampleId, sampleMovement } from '../src/samples';
+import { isSampleId, type MechanicalId, sampleMovement } from '../src/samples';
 import { decodeShare, encodeShare, type Shared } from '../src/share';
 import { createPlayer } from '../src/ui/model/player';
-import { CLOCK_IDS, randomNumbers } from './helpers';
+import { CLOCK_IDS, mechanicalSample, randomNumbers } from './helpers';
 
 const decode = (text: string) => decodeShare(text, isSampleId, sampleMovement);
 const problem = (text: string): string => {
@@ -11,7 +11,7 @@ const problem = (text: string): string => {
   return result.ok ? 'ok' : result.problem;
 };
 /** 見本を beats ビート動かし、途中で巻き、針を合わせた状態。 */
-const played = (sample: SampleId, beats: number, teeth = 0, hands = 0): State => {
+const played = (sample: MechanicalId, beats: number, teeth = 0, hands = 0): State => {
   const session = createSession(sampleMovement(sample), { limit: 10 });
   for (let i = 0; i < beats; i += 1) session.step();
   if (teeth > 0) session.wind(teeth);
@@ -19,7 +19,7 @@ const played = (sample: SampleId, beats: number, teeth = 0, hands = 0): State =>
   return session.current.state;
 };
 /** 故障のある状態を、いろいろな順で操作して作る。止まったもの、巻いたもの、針を合わせたものも入れる。 */
-function faulty(sample: SampleId, seed: number): State[] {
+function faulty(sample: MechanicalId, seed: number): State[] {
   const movement = sampleMovement(sample);
   const random = randomNumbers(seed);
   const states: State[] = [];
@@ -99,7 +99,7 @@ describe('共有 URL の書き方と読み方（SHR-01・5.9）', () => {
     const result = decode(text);
     if (!result.ok) throw new Error(result.problem);
     const { sample, state, place } = result.shared;
-    const { pose, beat, movement } = createPlayer(sampleMovement(sample), { opening: { state, place } });
+    const { pose, beat, movement } = createPlayer(mechanicalSample(sample), { opening: { state, place } });
     expect(pose.phase).toBe(phase);
     expect([pose.balance, pose.fork, pose.bodies[movement.escapeBody]]).toEqual([balance, fork, escape].map((value) => expect.closeTo(value, 9)));
     expect([beat!.seconds, beat!.next.swing]).toEqual([expect.closeTo(length, 13), expect.closeTo(swing, 11)]);
@@ -119,7 +119,7 @@ describe('共有 URL の書き方と読み方（SHR-01・5.9）', () => {
     const result = decode(text);
     if (!result.ok) throw new Error(result.problem);
     const { sample, state, place } = result.shared;
-    const { pose, beat, movement, measured } = createPlayer(sampleMovement(sample), { opening: { state, place } });
+    const { pose, beat, movement, measured } = createPlayer(mechanicalSample(sample), { opening: { state, place } });
     expect(pose.phase).toBe(phase);
     expect([pose.balance, pose.bodies[movement.escapeBody], measured!.shown, measured!.ran]).toEqual([balance, escape, shown, ran].map((value) => expect.closeTo(value, 9)));
     expect(beat === null ? [null, null] : [beat.seconds, beat.next.swing]).toEqual(length === null ? [null, null] : [expect.closeTo(length, 13), expect.closeTo(swing, 11)]);
@@ -234,11 +234,11 @@ describe('他人の作った URL の検査（SHR-02・5.9）', () => {
       unreadable: [
         '', 'v', 'v=1', '&', '=', '=1', 'a=b&c=d', `${URL_TEXT}&`, `&${URL_TEXT}`, `${URL_TEXT}&x=1`, `${URL_TEXT}&beat=8000`, `${URL_TEXT}&__proto__=1`,
         URL_TEXT.replace('&hands=48123456', ''), URL_TEXT.replace('&m=small-second-1', ''), URL_TEXT.replace('v=1&', ''), URL_TEXT.replaceAll('&', ';'), `${URL_TEXT}${' '.repeat(1000)}`,
-        change('v', ''), change('v', '0'), change('v', '01'), change('v', '-1'), change('v', '1.0'), change('v', 'x'), change('v', '2'), 'v=2', change('v', '3'), 'v=3', change('v', '5'), 'v=5', change('v', '6'), 'v=6', 'v=4', 'v=4&anything=1',
+        change('v', ''), change('v', '0'), change('v', '01'), change('v', '-1'), change('v', '1.0'), change('v', 'x'), change('v', '2'), 'v=2', change('v', '3'), 'v=3', change('v', '5'), 'v=5', change('v', '6'), 'v=6', 'v=4', 'v=4&anything=1', change('v', '7'), 'v=7', 'v=7&anything=1',
         ...['', ' 8000', '+8000', '8e3', '08000', '8000.0', '0x1f40', '8000n', 'NaN', 'Infinity', '1e999', '-0', '%38000', '８０００'].map((value) => change('beat', value)),
         change('swing', '4.8301175988792140'), change('elapsed', '.5'), change('part', '1e-1'), change('stage', 'rest'),
       ],
-      newer: [change('v', '7'), change('v', '10'), 'v=7', 'v=7&anything=1'],
+      newer: [change('v', '8'), change('v', '10'), 'v=8', 'v=8&anything=1'],
       'unknown-sample': ['', 'small-second', 'small-second-2', 'toString', '__proto__', '<script>', 'small-second-1%20'].map((value) => change('m', value)),
       impossible: [
         change('beat', '-2'), change('beat', '0.5'), change('beat', '8001'), change('beat', '1000000002'), change('wound', '335'), change('wound', '339'), change('hands', '86400000'),
@@ -296,7 +296,7 @@ describe('他人の作った URL の検査（SHR-02・5.9）', () => {
       seen.set(name, (seen.get(name) ?? 0) + 1);
       if (!result.ok) continue;
       const { sample, state, place } = result.shared;
-      const movement = sampleMovement(sample);
+      const movement = mechanicalSample(sample);
       const player = createPlayer(movement, { opening: { state, place } });
       const { dailyRate, amplitude, hands } = inspect(movement, state);
       expect([player.seconds, player.clock, player.pose.balance, amplitude, dailyRate ?? 0, ...hands.map(({ angle }) => angle)].every(Number.isFinite)).toBe(true);

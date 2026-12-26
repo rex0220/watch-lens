@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { centerDistance, compileMovement, initialState, inspect, type Movement, parseMovement, type Ratio, ratio, toNumber } from '../src/engine';
+import { centerDistance, compileMovement, initialState, inspect, type MechanicalMovement, parseMovement, type Ratio, ratio, toNumber } from '../src/engine';
 import { bodyWith, compiled, fixed, gear, machine, mesh, randomNumbers, rejected, sample, shuffled } from './helpers';
 
 /** 噛み合いのすべてで、歯の送られる量がつり合い、向きが逆になっているか: Za·ra + Zb·rb = 0。 */
-function expectMeshed(movement: Movement): void {
+function expectMeshed(movement: MechanicalMovement): void {
   for (const { gears, bodies } of movement.meshes) {
     const [a, b] = bodies.map((index) => movement.bodies[index]!.rate) as [Ratio, Ratio];
     expect(a.num).not.toBe(0n);

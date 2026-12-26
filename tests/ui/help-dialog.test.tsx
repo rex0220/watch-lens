@@ -1,11 +1,11 @@
 import { cleanup, fireEvent, render } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { initialState } from '../../src/engine';
-import { SAMPLE_IDS, sampleMovement } from '../../src/samples';
+import { MECHANICAL_IDS, sampleMovement } from '../../src/samples';
 import { encodeShare } from '../../src/share';
 import { HELP_TEXTS, type HelpSection, type HelpTab, type Language, LANGUAGES, TEXTS } from '../../src/text';
-import * as helpModel from '../../src/ui/model/help';
-import { HELP_TABS, helpParts, README_URLS, screenRows, topicOf } from '../../src/ui/model/help';
+import type * as help from '../../src/ui/model/help';
+import { HELP_TABS, type HelpModel, helpParts, README_URLS, screenRows, topicOf } from '../../src/ui/model/help';
 import type { Layout, Mode } from '../../src/ui/model/look';
 import { createPlayer } from '../../src/ui/model/player';
 import { HelpDialog } from '../../src/ui/panels/HelpDialog';
@@ -16,32 +16,36 @@ import { deliverClose, frame, fullscreen, resetClock } from './setup';
 
 // 描き直した回数を数えるために、印を読む関数に見張りを付ける
 vi.mock('../../src/ui/model/help', async (original) => {
-  const actual = await original<typeof helpModel>();
+  const actual = await original<typeof help>();
   return { ...actual, helpParts: vi.fn(actual.helpParts) };
 });
 
 const languages = Object.keys(LANGUAGES) as Language[];
 interface Screen {
   readonly mode: Mode;
-  readonly timing: boolean;
+  readonly model: HelpModel;
   readonly layout: Layout;
 }
 /** 案内の中身が違う画面。「眺める」に、配置は無い */
 const SCREENS: readonly Screen[] = [
-  { mode: 'learn', timing: false, layout: 'fit' },
-  { mode: 'learn', timing: false, layout: 'all' },
-  { mode: 'lab', timing: false, layout: 'fit' },
-  { mode: 'lab', timing: false, layout: 'all' },
-  { mode: 'enjoy', timing: false, layout: 'fit' },
-  { mode: 'learn', timing: true, layout: 'fit' },
-  { mode: 'learn', timing: true, layout: 'all' },
-  { mode: 'enjoy', timing: true, layout: 'fit' },
+  { mode: 'learn', model: 'clock', layout: 'fit' },
+  { mode: 'learn', model: 'clock', layout: 'all' },
+  { mode: 'lab', model: 'clock', layout: 'fit' },
+  { mode: 'lab', model: 'clock', layout: 'all' },
+  { mode: 'enjoy', model: 'clock', layout: 'fit' },
+  { mode: 'learn', model: 'stopwatch', layout: 'fit' },
+  { mode: 'learn', model: 'stopwatch', layout: 'all' },
+  { mode: 'enjoy', model: 'stopwatch', layout: 'fit' },
+  { mode: 'learn', model: 'quartz', layout: 'fit' },
+  { mode: 'learn', model: 'quartz', layout: 'all' },
+  { mode: 'enjoy', model: 'quartz', layout: 'fit' },
 ];
-const CASES = SCREENS.flatMap((screen) => languages.map((language) => [`${screen.mode}${screen.timing ? '（ストップウォッチ）' : ''}・${screen.layout}・${language}`, { ...screen, language }] as const));
+const MODEL_NAMES = { clock: '', stopwatch: '（ストップウォッチ）', quartz: '（クオーツ）' } as const satisfies Readonly<Record<HelpModel, string>>;
+const CASES = SCREENS.flatMap((screen) => languages.map((language) => [`${screen.mode}${MODEL_NAMES[screen.model]}・${screen.layout}・${language}`, { ...screen, language }] as const));
 
-function showScreen({ mode, timing, layout, language }: Screen & { readonly language: Language }): void {
+function showScreen({ mode, model, layout, language }: Screen & { readonly language: Language }): void {
   show({ language, layout });
-  if (timing) choose('stopwatch-1');
+  if (model !== 'clock') choose(model === 'quartz' ? 'quartz-1' : 'stopwatch-1');
   if (mode !== 'learn') press(TEXTS[language].modes[mode]);
 }
 const plain = (text: string): string => helpParts(text).map((part) => part.text).join('');
@@ -66,7 +70,7 @@ beforeEach(() => {
 
 describe('`?` のボタン（HLP-01）', () => {
   it.each(CASES)('%s: 題名の帯の最後にあり、初めは閉じている。押すと開く', (_name, screen) => {
-    const { mode, timing, layout, language } = screen;
+    const { mode, model, layout, language } = screen;
     const texts = HELP_TEXTS[language];
     showScreen(screen);
     const mark = button(texts.open);
@@ -79,19 +83,19 @@ describe('`?` のボタン（HLP-01）', () => {
     openHelp(language);
     // 後ろを操作できない開き方で、1 回だけ（StrictMode が、処理を 2 回行っても）
     expect(vi.mocked(HTMLDialogElement.prototype.showModal).mock.contexts).toEqual([dialog()]);
-    expect(title()).toBe(texts.titles[topicOf(mode, timing)]);
+    expect(title()).toBe(texts.titles[topicOf(mode, model)]);
     expect(buttonNames(dialog().querySelector('[role="tablist"]')!)).toEqual(HELP_TABS.map((id) => texts.tabs[id]));
     expect(document.activeElement).toBe(tab('start', language));
     // 「はじめに」は、この表示の手順（HLP-03）
-    const steps = texts.start.steps[topicOf(mode, timing)];
+    const steps = texts.start.steps[topicOf(mode, model)];
     expect([...content().querySelectorAll('ol > li')].map((each) => each.textContent)).toEqual(steps.map(([action, result], i) => `${i + 1}${plain(action)}${plain(result)}`));
     // 「画面の見かた」は、この表示と配置の行
     fireEvent.click(tab('screen', language));
-    const rows = screenRows(mode, timing, layout).map((id) => texts.screen.rows[id]);
+    const rows = screenRows(mode, model, layout).map((id) => texts.screen.rows[id]);
     expect([...content().querySelectorAll('dt')].map((each) => each.textContent)).toEqual(rows.map(([name]) => plain(typeof name === 'string' ? name : name[layout])));
     // どのタブにも、辞書の文が、漏れなく、この順で出る。印は、文字として残らない
     const { start, time, models, parts, words } = texts;
-    const topic = topicOf(mode, timing);
+    const topic = topicOf(mode, model);
     const written: Readonly<Record<HelpTab, readonly string[]>> = {
       start: [start.intro[topic], ...(topic === 'enjoy' ? [] : [start.before[topic]]), ...steps.flatMap(([action, result], i) => [`${i + 1}`, action, result]), ...start.notes],
       screen: [texts.screen.intro, ...rows.flatMap(([name, text]) => [typeof name === 'string' ? name : name[layout], text])],
@@ -110,16 +114,16 @@ describe('`?` のボタン（HLP-01）', () => {
   });
 
   it.each(CASES)('%s: 「画面の見かた」の名前が、どれも、その画面にある', (_name, screen) => {
-    const { mode, timing, layout, language } = screen;
+    const { mode, model, layout, language } = screen;
     const t = TEXTS[language];
     showScreen(screen);
     // 「実時間との差」は、実時間で動いている間だけ出る
-    if (mode !== 'enjoy' && !timing) press(t.controls.sync);
+    if (mode !== 'enjoy' && model !== 'stopwatch') press(t.controls.sync);
     if (mode === 'lab' && layout === 'fit') press(t.lab.valueNames.sound);
     const seen = new Set(
       [...document.querySelectorAll('button, dt, h2, h3, th, span, label, p, legend')].flatMap((element) => [element.textContent.trim(), element.getAttribute('aria-label') ?? '']).map((name) => name.replace(/^[▶⏸] /, '')),
     );
-    const names = screenRows(mode, timing, layout).flatMap((id) => {
+    const names = screenRows(mode, model, layout).flatMap((id) => {
       const [name] = HELP_TEXTS[language].screen.rows[id];
       const marks = helpParts(typeof name === 'string' ? name : name[layout]).filter(({ kind }) => kind === 'name');
       // ストップウォッチのボタンは 1 つなので、出ているのは、いま押せる名前だけ
@@ -231,7 +235,7 @@ describe('閉じる（HLP-05）', () => {
 
   it('閉じた知らせは 1 回だけ。送った直後で、scroll がまだ届いていなくても、いまの位置を渡す', () => {
     const onClose = vi.fn();
-    render(<HelpDialog mode="learn" timing={false} layout="fit" language="ja" tab="start" place="a" startTop={30} onTab={vi.fn()} onClose={onClose} />);
+    render(<HelpDialog mode="learn" model="clock" layout="fit" language="ja" tab="start" place="a" startTop={30} onTab={vi.fn()} onClose={onClose} />);
     expect(content().scrollTop).toBe(30);
     scrollTo(140);
     content().scrollTop = 194;
@@ -242,7 +246,7 @@ describe('閉じる（HLP-05）', () => {
 
   it('cancel の無い閉じ方で、close が届く前に中身が替わっても、また開かない', () => {
     const onClose = vi.fn();
-    const at = (place: string) => <HelpDialog mode="learn" timing={false} layout="fit" language="ja" tab="start" place={place} startTop={0} onTab={vi.fn()} onClose={onClose} />;
+    const at = (place: string) => <HelpDialog mode="learn" model="clock" layout="fit" language="ja" tab="start" place={place} startTop={0} onTab={vi.fn()} onClose={onClose} />;
     const { rerender } = render(at('a'));
     dialog().close();
     rerender(at('b'));
@@ -337,7 +341,7 @@ describe('タブと、読んでいた位置（HLP-05）', () => {
   });
 
   it('開いたまま、共有 URL で画面が替わると、新しい表示の文を、頭から出す', () => {
-    const hashOf = (id: (typeof SAMPLE_IDS)[number], broken = false): string => {
+    const hashOf = (id: (typeof MECHANICAL_IDS)[number], broken = false): string => {
       const player = createPlayer(sampleMovement(id));
       if (broken) player.setFault({ type: 'knob', knob: 'magnet', level: 3 });
       return `#${encodeShare({ sample: id, state: player.record.state, place: player.place })}`;

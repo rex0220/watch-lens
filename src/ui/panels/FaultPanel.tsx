@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { breakable, type FaultChange, KNOBS, type Lost, MAX_LEVEL } from '../../engine';
 import type { Text } from '../../text';
-import type { PlayerHandle } from '../hooks/use-player';
+import type { MechanicalHandle } from '../hooks/use-player';
 import { brokenGear, comparison, effectOf, gearToBreak } from '../model/lab';
 import type { PartKey } from '../model/parts';
 import { Panel } from './Panel';
 
-interface FaultPanelProps extends Pick<PlayerHandle, 'player' | 'act'> {
+interface FaultPanelProps extends Pick<MechanicalHandle, 'player' | 'act'> {
   readonly selected: PartKey | null;
   readonly text: Text;
   /** 「故障の無い時計を開く」 */

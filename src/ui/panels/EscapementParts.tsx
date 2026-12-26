@@ -1,10 +1,10 @@
 import { memo, useCallback, useMemo, useRef } from 'react';
-import type { Movement, Pose } from '../../engine';
+import type { MechanicalMovement, Pose } from '../../engine';
 import { usePose } from '../hooks/use-player';
 import { BALANCE_RADIUS, escapementShape, FORK_HORNS, escapeWheelPath, hairspringPath, polar, ROLLER_JEWEL, senseOf } from '../model/geometry';
 import { bodyKey, type PartKey } from '../model/parts';
 import { teethBlurred } from '../model/whirl';
-import { Moving } from './Moving';
+import { mechanical, Moving } from './Moving';
 import { Selectable, type Selecting } from './Selectable';
 import { Ring, Whirling } from './Whirling';
 
@@ -14,7 +14,9 @@ const JEWEL = { fill: 'var(--color-jewel)', stroke: '#ffb3b3', strokeWidth: 0.8 
 /** ヒゲゼンマイ。形が変わるので、輪郭ごと書き換える。 */
 export function Hairspring({ balanceY, width }: { readonly balanceY: number; readonly width: number }) {
   const spring = useRef<SVGPathElement>(null);
-  usePose(useCallback((pose: Pose) => spring.current?.setAttribute('d', hairspringPath(pose.balance, balanceY)), [balanceY]));
+  usePose(useCallback((pose: Pose) => {
+        if (pose.kind === 'mechanical') spring.current?.setAttribute('d', hairspringPath(pose.balance, balanceY));
+      }, [balanceY]));
   return <path ref={spring} pointerEvents="none" fill="none" stroke="var(--color-center)" strokeWidth={width} opacity={0.9} />;
 }
 
@@ -28,7 +30,7 @@ export function ForkGhost({ pallets, width }: { readonly pallets: ReturnType<typ
 }
 
 interface EscapementPartsProps extends Selecting {
-  readonly movement: Movement;
+  readonly movement: MechanicalMovement;
   readonly detail: boolean;
   /** アンクルを外したか */
   readonly removed: boolean;
@@ -64,7 +66,7 @@ export const EscapementParts = memo(function EscapementParts({ movement, detail,
           </Selectable>
         </g>
       ) : (
-        <Moving place={({ fork }) => `translate(0 ${forkY}) rotate(${fork})`}>
+        <Moving place={mechanical(({ fork }) => `translate(0 ${forkY}) rotate(${fork})`)}>
           <Selectable part="fork" onSelect={onSelect}>
             {/* 腕は太い線なので、選んだときの輪郭は、下に敷いた少し太い線で出す */}
             {selected === 'fork' ? <path d={`M${entry.hold.join(' ')}L0 0L${exit.hold.join(' ')}M0 0L0 -43`} {...ARM} stroke="var(--color-ink)" strokeWidth={detail ? 13 : 19} opacity={1} /> : null}
@@ -77,7 +79,7 @@ export const EscapementParts = memo(function EscapementParts({ movement, detail,
           </Selectable>
         </Moving>
       )}
-      <Moving place={({ balance }) => `translate(0 ${balanceY}) rotate(${balance})`}>
+      <Moving place={mechanical(({ balance }) => `translate(0 ${balanceY}) rotate(${balance})`)}>
         <Selectable part="balance" onSelect={onSelect}>
           <circle r={BALANCE_RADIUS} fill="none" stroke="var(--color-balance)" strokeWidth={selected === 'balance' ? 11 : 7} opacity={selected === 'balance' ? 1 : 0.55} />
           <path d="M-79 0L79 0" stroke="var(--color-balance)" strokeWidth={6} opacity={0.45} />

@@ -1,43 +1,42 @@
 import { describe, expect, it } from 'vitest';
 import { type FaultChange, KNOBS } from '../src/engine';
-import { SAMPLE_IDS, type SampleId, sampleMovement } from '../src/samples';
+import { isSampleId, MECHANICAL_IDS, type MechanicalId, type SampleId, sampleMovement } from '../src/samples';
 import { decodeShare, encodeShare } from '../src/share';
-import { isSampleId } from '../src/samples';
 import { ENJOY_VIEWS, type Figure, FIGURES, FIRST_LAYERS, LAB_VALUES, LAYERS, type Layers, layersIn, LAYOUTS, STANCES, VALUES, VIEWS } from '../src/ui/model/look';
 import { dialOf, handAngle } from '../src/ui/model/dial';
 import { comparison } from '../src/ui/model/lab';
 import { bounded, FIRST_ORBITS, GAPS, LIMIT } from '../src/ui/model/orbit';
 import { partKeys } from '../src/ui/model/parts';
-import { createPlayer, type Player } from '../src/ui/model/player';
+import { createPlayer, type MechanicalPlayer } from '../src/ui/model/player';
 import { FIRST_SAMPLE, fresh, LAYER_DIGITS, openShared, type SharedLook, shareText } from '../src/ui/model/shared-look';
 import { FRONT } from '../src/ui/model/turntable';
 import { TEXTS } from '../src/text';
-import { CLOCK_IDS, randomNumbers } from './helpers';
+import { CLOCK_IDS, mechanicalSample, randomNumbers } from './helpers';
 
 // 共有 URL の見え方と、故障を入れる前の時計（SHR-01〜03・LAB-10、docs/architecture.md 5.19）
 
 const always = () => true;
 const LOSE = { tooth: { type: 'tooth', mesh: 2 }, fork: { type: 'remove', part: 'fork' }, click: { type: 'remove', part: 'click' } } as const satisfies Readonly<Record<string, FaultChange>>;
 const magnet = (level: number): FaultChange => ({ type: 'knob', knob: 'magnet', level });
-const make = (sample: SampleId = FIRST_SAMPLE): Player => {
+const make = (sample: MechanicalId = 'small-second-1'): MechanicalPlayer => {
   const player = createPlayer(sampleMovement(sample));
   player.setAnimated(false);
   player.setSpeed(1);
   return player;
 };
-const ran = (player: Player, seconds: number): Player => {
+const ran = (player: MechanicalPlayer, seconds: number): MechanicalPlayer => {
   player.run();
   for (let i = Math.round(seconds * 50); i > 0; i -= 1) player.advance(0.02, always);
   player.pause();
   return player;
 };
 const first = (faulty = false, figure: Figure = 'both'): SharedLook => ({ ...fresh(figure).look, mode: faulty ? 'lab' : 'learn' });
-const write = (player: Player, look: SharedLook, sample: SampleId = FIRST_SAMPLE): string => shareText(sample, player, look, 'both', 'fit')!;
+const write = (player: MechanicalPlayer, look: SharedLook, sample: SampleId = FIRST_SAMPLE): string => shareText(sample, player, look, 'both', 'fit')!;
 const problem = (text: string): string => openShared(text, 'both').problem ?? 'ok';
 const swap = (text: string, key: string, value: string): string => text.replace(new RegExp(`(^|&)${key}=[^&]*`), `$1${key}=${value}`);
 
 /** 故障を入れて動かした時計。つまみ、歯、アンクルの順 */
-const broken = (): Player => {
+const broken = (): MechanicalPlayer => {
   const player = ran(make(), 2.05);
   player.setFault(magnet(3));
   ran(player, 1.03);
@@ -54,7 +53,7 @@ const upgraded = (text: string): string => text.replace(/^v=(\d)/, (_, v: string
 
 describe('版（SHR-01）', () => {
   it('見え方が初めのままで、故障が無ければ、前からの版で、見え方を渡さないときと同じ文字になる', () => {
-    for (const sample of SAMPLE_IDS) {
+    for (const sample of MECHANICAL_IDS) {
       const player = make(sample);
       if (sample === 'stopwatch-1') player.press('start');
       else ran(player, 1.03);
@@ -78,7 +77,7 @@ describe('版（SHR-01）', () => {
     const opened = openShared(old, 'both');
     expect([opened.look, opened.opening!.clean]).toEqual([first(true), undefined]);
     // そのままコピーすれば、前からの版のまま。見え方を足すと、`before` の無い v=6 になる
-    const again = createPlayer(sampleMovement(FIRST_SAMPLE), { opening: opened.opening });
+    const again = createPlayer(mechanicalSample(FIRST_SAMPLE), { opening: opened.opening });
     expect(write(again, opened.look)).toBe(old);
     const looked = write(again, { ...opened.look, view: 'train' });
     expect([looked.startsWith('v=6&'), looked.includes('before='), problem(looked)]).toEqual([true, false, 'ok']);
@@ -94,7 +93,7 @@ describe('版（SHR-01）', () => {
     expect([why, Object.values(look.layers.usual).filter((on) => !on).length > 0]).toEqual([null, true]);
     if (facing !== null) expect([look.facing, look.selected, opening!.clean!.state.beat]).toEqual([facing, 'fork', 16]);
     expect(count === 1).toBe(opening!.clean === undefined);
-    const player = createPlayer(sampleMovement(sample), { opening });
+    const player = createPlayer(mechanicalSample(sample), { opening });
     expect(write(player, look, sample)).toBe(text);
   });
 
@@ -106,7 +105,7 @@ describe('版（SHR-01）', () => {
     ['v=4&m=eight-day-1&beat=18&wound=384&hands=49978781&swing=4.956295337038843&elapsed=2.2501179890527703&stage=0&part=0.5071556497456406&pick=body-2', [0.508592, 6.1031, 366.186], 61.06088044383796],
   ] as const)('針を合わせた後の、前からの URL は、同じ時刻と針の向きで開く: %s', (text, angles, time) => {
     const { sample, opening, look, problem: why } = openShared(text, 'both');
-    const movement = sampleMovement(sample);
+    const movement = mechanicalSample(sample);
     const player = createPlayer(movement, { opening });
     expect([why, look.selected, player.setting, player.handsShown]).toEqual([null, 'body-2', false, opening!.state.hands]);
     expect(player.clock).toBeCloseTo(time, 6);
@@ -119,17 +118,20 @@ describe('版（SHR-01）', () => {
 });
 
 describe('見え方（SHR-03）', () => {
-  it('`layers` の桁の順は、公開した後は変えない。層は、すべて入る', () => {
-    expect(LAYER_DIGITS).toEqual(['main', 'escapement', 'motion', 'control', 'winding', 'force', 'names', 'sizes']);
-    expect([...LAYER_DIGITS].sort()).toEqual([...LAYERS].sort());
+  it('`layers` の桁の順は、公開した後は変えない。層は、機械式とクオーツを合わせると、すべて入る', () => {
+    expect(LAYER_DIGITS).toEqual({
+      mechanical: ['main', 'escapement', 'motion', 'control', 'winding', 'force', 'names', 'sizes'],
+      quartz: ['main', 'motor', 'power', 'motion', 'force', 'names', 'sizes'],
+    });
+    expect([...new Set(Object.values(LAYER_DIGITS).flat())].sort()).toEqual([...LAYERS].sort());
     expect(ENJOY_VIEWS).toContain('dial'); // 「眺める」の見え方は、入れない（P35）
   });
 
   it('画面で作れる見え方は、すべて読み戻せる。効いていないものは初めに戻り、向きの違いは 0.1° まで', () => {
     const random = randomNumbers(77);
     const pick = <T>(list: readonly T[]): T => list[Math.floor(random() * list.length)]!;
-    const players = new Map<string, Player>();
-    for (const sample of SAMPLE_IDS) {
+    const players = new Map<string, MechanicalPlayer>();
+    for (const sample of MECHANICAL_IDS) {
       players.set(`${sample} `, make(sample));
       if (sampleMovement(sample).control === null) {
         const player = make(sample);
@@ -140,7 +142,7 @@ describe('見え方（SHR-03）', () => {
     const versions = new Set<string>();
     for (let i = 0; i < 6000; i += 1) {
       const [name, player] = pick([...players]);
-      const [sample, fault] = name.split(' ') as [SampleId, string];
+      const [sample, fault] = name.split(' ') as [MechanicalId, string];
       const { movement } = player;
       const start = first(fault !== '');
       const layers = (): Layers => Object.fromEntries(LAYERS.map((layer) => [layer, random() < 0.7])) as Record<(typeof LAYERS)[number], boolean>;
@@ -258,8 +260,8 @@ describe('他人の作った見え方の検査（SHR-02）', () => {
   });
 
   it('知らない版は「新しい版」。長さは 1,000 文字まで', () => {
-    expect([problem('v=7&anything=1'), problem(swap(text, 'v', '7'))]).toEqual(['newer', 'newer']);
-    const padded = (length: number): string => 'v=7&x='.padEnd(length, 'a');
+    expect([problem('v=8&anything=1'), problem(swap(text, 'v', '8'))]).toEqual(['newer', 'newer']);
+    const padded = (length: number): string => 'v=8&x='.padEnd(length, 'a');
     expect([problem(padded(1000)), problem(padded(1001))]).toEqual(['newer', 'unreadable']);
   });
 });
@@ -268,7 +270,7 @@ describe('故障を入れる前の時計（LAB-10・SHR-02）', () => {
   it('開いた時計でも、前と後の比べが同じで、「戻す」と「故障の前へ戻る」が使える', () => {
     for (const language of ['ja', 'en'] as const) {
       const player = broken();
-      const opened = createPlayer(sampleMovement(FIRST_SAMPLE), { opening: openShared(write(player, first(true)), 'both').opening });
+      const opened = createPlayer(mechanicalSample(FIRST_SAMPLE), { opening: openShared(write(player, first(true)), 'both').opening });
       expect(comparison(opened, TEXTS[language])).toBe(comparison(player, TEXTS[language]));
       expect(opened.record.losses.map(({ part }) => part)).toEqual(['tooth', 'fork']);
       for (const each of [player, opened]) each.restore('all');
@@ -354,7 +356,7 @@ describe('故障を入れる前の時計（LAB-10・SHR-02）', () => {
 it('版ごとに、いちばん長い形でも読み戻せる。上限の半分に収まる（5.19）', () => {
   const random = randomNumbers(8);
   const longest: Record<string, number> = {};
-  for (const sample of SAMPLE_IDS) {
+  for (const sample of MECHANICAL_IDS) {
     const base = make(sample);
     const { movement } = base;
     const clock = movement.control === null;
@@ -437,7 +439,7 @@ it('でたらめに書き換えた 30,000 通りで、例外を出さない。�
     const { sample, opening, look, problem: why } = openShared(text, 'watch');
     seen[why ?? 'ok'] = (seen[why ?? 'ok'] ?? 0) + 1;
     if (why !== null) continue;
-    const movement = sampleMovement(sample);
+    const movement = mechanicalSample(sample);
     const player = createPlayer(movement, { opening });
     const again = shareText(sample, player, look, 'watch', 'fit')!;
     // 位置は、時刻に直してから戻すので、最後の桁だけ変わることがある

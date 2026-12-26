@@ -1,8 +1,8 @@
 import { createElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import { beatFrom, breakable, changeFault, type FaultChange, type Faults, initialState, inspect, type Knob, KNOBS, type Movement, type Pose, poseAt, type State, toNumber } from '../src/engine';
-import { type SampleId, sampleMovement } from '../src/samples';
+import { beatFrom, breakable, changeFault, type FaultChange, type Faults, initialState, inspect, type Knob, KNOBS, type MechanicalMovement, type MechanicalPose, poseAt, type State, toNumber } from '../src/engine';
+import { type MechanicalId, sampleMovement } from '../src/samples';
 import { encodeShare } from '../src/share';
 import { TEXTS, tellHappening, tellScene } from '../src/text';
 import { App } from '../src/ui/App';
@@ -14,7 +14,7 @@ import { forceRoute } from '../src/ui/model/marks';
 import { partDetails } from '../src/ui/model/part-details';
 import { partRows } from '../src/ui/model/part-rows';
 import { bodyKey, isRemoved, type PartKey, shownName } from '../src/ui/model/parts';
-import { createPlayer, type Player } from '../src/ui/model/player';
+import { createPlayer, type MechanicalPlayer } from '../src/ui/model/player';
 import { soundsIn } from '../src/ui/model/sounds';
 import { stackOf } from '../src/ui/model/stack';
 import { storyOf } from '../src/ui/model/story';
@@ -46,28 +46,28 @@ const nothing = (): void => {};
 const knob = (name: Knob, level: number): FaultChange => ({ type: 'knob', knob: name, level });
 const FORK: FaultChange = { type: 'remove', part: 'fork' };
 const CLICK: FaultChange = { type: 'remove', part: 'click' };
-const make = (movement: Movement = small, ...changes: readonly FaultChange[]): Player => {
+const make = (movement: MechanicalMovement = small, ...changes: readonly FaultChange[]): MechanicalPlayer => {
   const player = createPlayer(movement);
   player.setAnimated(false);
   player.setSpeed(1);
   for (const change of changes) player.setFault(change);
   return player;
 };
-const ran = (player: Player, seconds: number): Player => {
+const ran = (player: MechanicalPlayer, seconds: number): MechanicalPlayer => {
   player.run();
   player.advance(seconds, always);
   player.pause();
   return player;
 };
-const skipped = (player: Player, seconds: number): Player => {
+const skipped = (player: MechanicalPlayer, seconds: number): MechanicalPlayer => {
   player.skip(seconds);
   while (player.motion !== 'idle') player.advance(0, always);
   return player;
 };
-const bodyNamed = (movement: Movement, name: string): number => movement.bodies.findIndex((body) => body.name === name);
-const toothOf = (movement: Movement, name: string): FaultChange => ({ type: 'tooth', mesh: breakable(movement).find(({ body }) => movement.bodies[body]!.name === name)!.mesh });
+const bodyNamed = (movement: MechanicalMovement, name: string): number => movement.bodies.findIndex((body) => body.name === name);
+const toothOf = (movement: MechanicalMovement, name: string): FaultChange => ({ type: 'tooth', mesh: breakable(movement).find(({ body }) => movement.bodies[body]!.name === name)!.mesh });
 const html = <Props extends object>(component: (props: Props) => ReactNode, props: Props): string => renderToStaticMarkup(createElement(component, props));
-const handle = (player: Player) => ({ player, act: nothing, sync: nothing, watch: () => nothing, open: nothing, text: ja });
+const handle = (player: MechanicalPlayer) => ({ player, act: nothing, sync: nothing, watch: () => nothing, open: nothing, text: ja });
 
 describe('表示の切り替え（LAB-01・LAB-12）', () => {
   it('モデルを替えても、表示は変えない。ストップウォッチだけは「試す」に出さない', () => {
@@ -99,7 +99,7 @@ describe('表示の切り替え（LAB-01・LAB-12）', () => {
         vi.unstubAllGlobals();
       }
     };
-    const urlOf = (id: SampleId, ...changes: readonly FaultChange[]): string => {
+    const urlOf = (id: MechanicalId, ...changes: readonly FaultChange[]): string => {
       const { record, place } = make(sampleMovement(id), ...changes);
       return `#${encodeShare({ sample: id, state: record.state, place })}`;
     };
@@ -114,7 +114,7 @@ describe('表示の切り替え（LAB-01・LAB-12）', () => {
   });
 
   it('ストップウォッチでは「試す」を押せないことと、わけが分かる', () => {
-    const shared = { text: ja, language: 'ja' as const, onLanguage: nothing, mode: 'learn' as const, onMode: nothing, sample: 'small-second-1' as SampleId, onSample: nothing, locked: false, onHelp: nothing, children: null };
+    const shared = { text: ja, language: 'ja' as const, onLanguage: nothing, mode: 'learn' as const, onMode: nothing, sample: 'small-second-1' as MechanicalId, onSample: nothing, locked: false, onHelp: nothing, children: null };
     const lab = (barred: boolean): string => /<button(?:(?!<button).)*>試す/.exec(html(Header, { ...shared, barred }))![0];
     expect(lab(true)).toContain('aria-disabled="true"');
     expect(lab(true)).toContain(ja.lab.barred);
@@ -129,13 +129,13 @@ describe('故障の名前と、効き目（LAB-02・LAB-11）', () => {
     expect(faultNames(small, faults, ja)).toEqual(['油切れ: 輪列 10', '片振り 3', '三番車の歯欠け', 'アンクルなし', 'コハゼなし']);
     expect(faultNames(small, faults, en)).toEqual(['Dry gear train 10', 'Beat error 3', 'Third wheel: tooth missing', 'No pallet fork', 'No click']);
     expect([faultNames(small, undefined, ja), brokenGear(small, undefined, ja)]).toEqual([[], null]);
-    const meters = (each: Player): string => html(MeterValues, { player: each, reading: inspect(small, each.record.state), text: ja });
+    const meters = (each: MechanicalPlayer): string => html(MeterValues, { player: each, reading: inspect(small, each.record.state), text: ja });
     expect(meters(player)).toContain(ja.meters.faultsText(5));
     expect(meters(make())).not.toContain(ja.meters.faults);
   });
 
   it('「眺める」では、故障の一覧を押せる形で出す。故障が無ければ、出さない', () => {
-    const enjoy = (player: Player): string => {
+    const enjoy = (player: MechanicalPlayer): string => {
       vi.stubGlobal('document', { fullscreenElement: null });
       try {
         return html(EnjoyScreen, { ...handle(player), view: 'skeleton', onView: nothing, turn: createTurn(FRONT), onLab: nothing });
@@ -175,7 +175,7 @@ describe('故障の名前と、効き目（LAB-02・LAB-11）', () => {
 });
 
 describe('故障の欄（LAB-02・LAB-03）', () => {
-  const panel = (player: Player, selected: PartKey | null = null): string => html(FaultPanel, { ...handle(player), selected, onRenew: nothing });
+  const panel = (player: MechanicalPlayer, selected: PartKey | null = null): string => html(FaultPanel, { ...handle(player), selected, onRenew: nothing });
   it('つまみは、名前・値・何が変わったかを読み上げる。仮の値だと書く（GEN-04）', () => {
     const page = panel(make(small, knob('balanceOil', 5)));
     for (const name of KNOBS) expect(page).toContain(`<label for="fault-${name}"`);
@@ -192,9 +192,9 @@ describe('故障の欄（LAB-02・LAB-03）', () => {
 
   it('外すボタンは、外すと、故障の色の「戻す」に替わる。歯車の欄は、欠けた歯車を出したまま、選べなくなる', () => {
     for (const text of [ja, en]) {
-      const shown = (player: Player): string => html(FaultPanel, { ...handle(player), text, selected: null, onRenew: nothing });
+      const shown = (player: MechanicalPlayer): string => html(FaultPanel, { ...handle(player), text, selected: null, onRenew: nothing });
       const { remove, restore, breakTooth, leave } = text.lab;
-      const names = (player: Player) => [...buttons(shown(player))].map(([name, tag]) => [name, off(tag), tag.includes(CHANGED)]);
+      const names = (player: MechanicalPlayer) => [...buttons(shown(player))].map(([name, tag]) => [name, off(tag), tag.includes(CHANGED)]);
       expect(names(make())).toEqual([[leave, true, false], [remove.fork, false, false], [remove.click, false, false], [breakTooth, false, false]]);
       const broken = make(small, FORK, CLICK, toothOf(small, '二番車'));
       expect(names(broken)).toEqual([[leave, false, false], [restore.fork, false, true], [restore.click, false, true], [restore.tooth, false, true]]);
@@ -259,7 +259,7 @@ describe('解説（LAB-11）', () => {
     }
   });
 
-  const said = (player: Player, text = ja): string => {
+  const said = (player: MechanicalPlayer, text = ja): string => {
     const { happening } = storyOf(player);
     return happening === null ? '' : tellHappening(happening, text).join('');
   };
@@ -267,7 +267,7 @@ describe('解説（LAB-11）', () => {
   it('動いている間も、実時間に合わせているときも、何を変えたかを出す。次に操作するか、止まるまで', () => {
     for (const change of [...KNOBS.map((name) => knob(name, 5)), toothOf(small, '四番車'), FORK, CLICK]) {
       const idle = make(small, change);
-      for (const start of [(player: Player) => player.run(), (player: Player) => player.sync(0)]) {
+      for (const start of [(player: MechanicalPlayer) => player.run(), (player: MechanicalPlayer) => player.sync(0)]) {
         const player = make();
         start(player);
         player.setFault(change);
@@ -281,7 +281,7 @@ describe('解説（LAB-11）', () => {
       }
     }
     // 時計が進まないうちに元の値へ戻したら、記録も、書くことも無くなる
-    for (const start of [(player: Player) => player.run(), (player: Player) => player.sync(0)]) {
+    for (const start of [(player: MechanicalPlayer) => player.run(), (player: MechanicalPlayer) => player.sync(0)]) {
       const player = make();
       start(player);
       player.advance(1, always);
@@ -337,7 +337,7 @@ describe('解説（LAB-11）', () => {
     expect([fault.fork['no-click'], fault.fork.spinning, fault.fork.caution].map((each) => said(make(small, FORK)).includes(each))).toEqual([false, true, true]);
     expect([fault.click.unwound, fault.click.empty].map((each) => said(make(small, CLICK)).includes(each))).toEqual([true, false]);
     // 切れた後
-    const emptied = (change: FaultChange): Player => {
+    const emptied = (change: FaultChange): MechanicalPlayer => {
       const player = createPlayer(small, { opening: { state: { ...initialState(small), beat: 42 * 28_800 }, place: { stage: 0, part: 0 } } });
       expect(player.stopped).toBe('mainspring-empty');
       player.setFault(change);
@@ -463,14 +463,14 @@ describe('解説（LAB-11）', () => {
 });
 
 describe('速く回る歯車（LAB-05・5.17）', () => {
-  const turnedNow = (player: Player): bigint => player.pose.turned;
-  const spinning = (player: Player, name: string): number => spinningAt(small, bodyNamed(small, name), player.pose);
+  const turnedNow = (player: MechanicalPlayer): bigint => player.pose.turned;
+  const spinning = (player: MechanicalPlayer, name: string): number => spinningAt(small, bodyNamed(small, name), player.pose);
   it('自由に回る軸の速さは、姿の変わる速さと同じ。いつもの送りでは 0', () => {
     expect(spinning(ran(make(), 1.03), 'ガンギ車')).toBe(0);
     const player = ran(make(small, FORK), 1.03);
     const { beat, seconds } = player;
     const step = 1e-6;
-    const turnsOf = (pose: Pose, index: number): number => pose.bodies[index]! / 360;
+    const turnsOf = (pose: MechanicalPose, index: number): number => pose.bodies[index]! / 360;
     for (const { index, rate } of small.bodies) {
       const change = turnsOf(poseAt(small, beat!, seconds + step), index) - turnsOf(poseAt(small, beat!, seconds), index);
       const speed = Math.abs(((change + 1.5) % 1) - 0.5) / step;
@@ -613,7 +613,7 @@ describe('図の、欠けた歯と外した部品（LAB-05・LAB-06）', () => {
     const fourth = skipped(make(small, toothOf(small, '四番車')), 3600);
     const jumps = jumpsSoFar(small, fourth.record.state, fourth.pose.turned)!;
     expect(jumps).toEqual({ count: 61, seconds: expect.closeTo((61 * 60) / 84, 9), moves: true });
-    const sounds = (player: Player): string => html(SoundValues, { player, text: ja });
+    const sounds = (player: MechanicalPlayer): string => html(SoundValues, { player, text: ja });
     expect(sounds(fourth)).toContain('61 回、43.6 秒');
     const barrel = skipped(make(small, toothOf(small, '香箱')), 86_400);
     expect(sounds(barrel)).toMatch(/\d 回（針は飛ばない）/);
@@ -623,8 +623,8 @@ describe('図の、欠けた歯と外した部品（LAB-05・LAB-06）', () => {
 });
 
 describe('部品の表と値（UI-05・UI-08・LAB-11）', () => {
-  const rows = (player: Player) => partRows(player, inspect(player.movement, player.record.state), ja);
-  const facts = (player: Player, name: string): Readonly<Record<string, string>> => {
+  const rows = (player: MechanicalPlayer) => partRows(player, inspect(player.movement, player.record.state), ja);
+  const facts = (player: MechanicalPlayer, name: string): Readonly<Record<string, string>> => {
     const { movement } = player;
     const key = name === 'fork' || name === 'click' || name === 'balance' ? name : bodyKey(bodyNamed(movement, name));
     const details = partDetails(player, inspect(movement, player.record.state), key, ja);
@@ -668,7 +668,7 @@ describe('部品の表と値（UI-05・UI-08・LAB-11）', () => {
 
   it('部品を外したら、いつもの送りを前提にした値を出さない。速さは、いまの速さと書く', () => {
     const { labels, notes } = ja.part;
-    const shown = (player: Player, name: string, ...keys: readonly (keyof typeof labels)[]) => keys.map((key) => labels[key] in facts(player, name));
+    const shown = (player: MechanicalPlayer, name: string, ...keys: readonly (keyof typeof labels)[]) => keys.map((key) => labels[key] in facts(player, name));
     for (const change of [FORK, CLICK]) {
       const player = ran(make(small, change), 1.03);
       expect(shown(player, 'ガンギ車', 'perBeat', 'drop', 'speed', 'speedNow')).toEqual([false, false, false, true]);
@@ -676,7 +676,7 @@ describe('部品の表と値（UI-05・UI-08・LAB-11）', () => {
       expect([page.includes(ja.parts.speedNowNote), page.includes(ja.parts.speedNote)]).toEqual([true, false]);
     }
     expect(shown(make(), 'ガンギ車', 'perBeat', 'drop', 'speed', 'speedNow')).toEqual([true, true, true, false]);
-    const ratchet = (player: Player) => partDetails(player, inspect(small, player.record.state), 'ratchet', ja);
+    const ratchet = (player: MechanicalPlayer) => partDetails(player, inspect(small, player.record.state), 'ratchet', ja);
     expect([make(), make(small, FORK), make(small, CLICK)].map((player) => [ratchet(player).facts.some(({ label }) => label === labels.tooth), ratchet(player).note])).toEqual([[true, notes.ratchet], [false, notes.ratchet], [false, notes.ratchetFree]]);
     expect([make(), make(small, knob('magnet', 5))].map((player) => facts(player, 'balance').note)).toEqual([notes.balance, notes.magnetized]);
     expect(facts(make(small, knob('magnet', 5)), '香箱').note).toBe(notes.healthyBarrel);
@@ -695,7 +695,7 @@ describe('部品の表と値（UI-05・UI-08・LAB-11）', () => {
   });
 
   it('香箱の残りの時間は、次からの飛びも数える。部品を外したら、時間は出さない', () => {
-    const left = (player: Player): string => facts(player, '香箱')['残り']!;
+    const left = (player: MechanicalPlayer): string => facts(player, '香箱')['残り']!;
     expect(left(make())).toContain('42 時間');
     expect(left(make(small, toothOf(small, '香箱')))).toContain('41.4 時間');
     for (const change of [FORK, CLICK]) expect(left(make(small, change))).not.toContain('時間');

@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { type SampleId, sampleMovement } from '../../src/samples';
+import { type MechanicalId, sampleMovement } from '../../src/samples';
 import { TEXTS } from '../../src/text';
 import { toothPhases } from '../../src/ui/model/geometry';
 import { bodyKey, gearsOf } from '../../src/ui/model/parts';
@@ -206,7 +206,7 @@ describe('「実時間」を押したときの図（UI-10・UI-12）', () => {
     expect(middle).toBeGreaterThan(-30);
     frames(200);
     expect(apart(hand('hour'), start)).toBeCloseTo(-60, 0);
-    choose('sweep-second-1' satisfies SampleId);
+    choose('sweep-second-1' satisfies MechanicalId);
     for (const count of [0, 30, 60]) {
       frames(count);
       expect(apart(hand('hour'), 30 * (13 + 8 / 60))).toBeCloseTo(0, 0);

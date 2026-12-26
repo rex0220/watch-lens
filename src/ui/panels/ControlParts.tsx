@@ -1,5 +1,5 @@
 import { memo, type ReactNode, useMemo } from 'react';
-import type { Movement } from '../../engine';
+import type { MechanicalMovement } from '../../engine';
 import { type ArmPaths, columnPaths, type ControlPose, controlPose, type ControlShape, controlShape, hammerPaths, heartPath, leverPaths, NOSE_RADIUS, pusherPaths, TIP_RADIUS } from '../model/control';
 import type { Point } from '../model/geometry';
 import { bodyKey, type ControlKey, partColor, type PartKey } from '../model/parts';
@@ -15,7 +15,7 @@ const poseOf = (shape: ControlShape, { record, pressShown }: Player): ControlPos
 const at = ([x, y]: Point): string => `translate(${x} ${y})`;
 
 interface ControlPartProps {
-  readonly movement: Movement;
+  readonly movement: MechanicalMovement;
   readonly part: ControlKey | 'pusher';
   /** 立体の図での、面・側面・輪郭。正面の図では flat */
   readonly layer: Layer | 'flat';
@@ -105,7 +105,7 @@ export const Heart = memo(function Heart({ movement, which, layer, chosen = fals
 });
 
 /** 正面の図に重ねる、ボタンのしくみの全部。奥から順に描く。 */
-export function ControlParts({ movement, selected, onSelect }: Selecting & { readonly movement: Movement }) {
+export function ControlParts({ movement, selected, onSelect }: Selecting & { readonly movement: MechanicalMovement }) {
   const shape = controlShape(movement);
   if (shape === null) return null;
   const shared = { movement, layer: 'flat', onSelect } as const;
@@ -123,7 +123,7 @@ export function ControlParts({ movement, selected, onSelect }: Selecting & { rea
 }
 
 /** レバーの先の、押さえた姿からのずれ。立体の図で、テンプの層まで伸ばす棒を動かすのに使う。 */
-export function tipShift(movement: Movement, player: Player): Point {
+export function tipShift(movement: MechanicalMovement, player: Player): Point {
   const shape = controlShape(movement);
   if (shape === null) return [0, 0];
   const { pivot, tip } = shape.lever;

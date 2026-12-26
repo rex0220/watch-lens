@@ -1,10 +1,16 @@
 import type { ReactNode, Ref } from 'react';
-import { SAMPLE_IDS, type SampleId, sampleMovement } from '../../samples';
+import { MECHANICAL_IDS, QUARTZ_IDS, SAMPLE_IDS, type SampleId, sampleMovement } from '../../samples';
 import { HELP_TEXTS, type Language, LANGUAGES, type Text } from '../../text';
 import { type Mode, MODES } from '../model/look';
 import { Segments } from './Button';
 
 const LANGUAGE_CHOICES = (Object.keys(LANGUAGES) as Language[]).map((key) => ({ key, label: key.toUpperCase(), hint: LANGUAGES[key], lang: key }));
+
+/** モデルの一覧の分け方（QTZ-10） */
+const GROUPS: readonly { readonly kind: 'mechanical' | 'quartz'; readonly ids: readonly SampleId[] }[] = [
+  { kind: 'mechanical', ids: MECHANICAL_IDS },
+  { kind: 'quartz', ids: QUARTZ_IDS },
+];
 
 interface HeaderProps {
   readonly text: Text;
@@ -12,7 +18,7 @@ interface HeaderProps {
   readonly onLanguage: (language: Language) => void;
   readonly mode: Mode;
   readonly onMode: (mode: Mode) => void;
-  /** 「試す」を選べないか（ストップウォッチ。LAB-12）。押されたら、onMode に任せる */
+  /** 「試す」を選べないか（ストップウォッチとクオーツ。LAB-12・QTZ-09）。押されたら、onMode に任せる */
   readonly barred: boolean;
   readonly sample: SampleId;
   readonly onSample: (sample: SampleId) => void;
@@ -43,10 +49,14 @@ export function Header({ text, language, onLanguage, mode, onMode, barred, sampl
           className="rounded border border-line bg-raised px-2 py-1 text-sm font-semibold text-ink disabled:cursor-not-allowed disabled:text-faint"
         >
           {/* 共有 URL で開いた、一覧に出していない古い版も、選ばれているものとして出す */}
-          {(SAMPLE_IDS.includes(sample) ? SAMPLE_IDS : [sample, ...SAMPLE_IDS]).map((id) => (
-            <option key={id} value={id}>
-              {text.name(sampleMovement(id).name)}
-            </option>
+          {GROUPS.map(({ kind, ids }) => (
+            <optgroup key={kind} label={text.sampleKinds[kind]}>
+              {(SAMPLE_IDS.includes(sample) || sampleMovement(sample).kind !== kind ? ids : [sample, ...ids]).map((id) => (
+                <option key={id} value={id}>
+                  {text.name(sampleMovement(id).name)}
+                </option>
+              ))}
+            </optgroup>
           ))}
         </select>
       </label>

@@ -1,7 +1,7 @@
 import type { Movement, State } from '../../engine';
 import { isSampleId, type SampleId, sampleMovement } from '../../samples';
 import { decodeShare, encodeShare, type LookText, readGroup, type ShareProblem } from '../../share';
-import { type Figure, FIGURES, FIRST_LAYERS, type LabValues, LAB_VALUES, type Layer, type LayerSets, layerSide, layersIn, type Layout, type Mode, type Stance, type Values, VALUES, type View, VIEWS } from './look';
+import { barsLab, type Figure, FIGURES, FIRST_LAYERS, type LabValues, LAB_VALUES, type Layer, type Layers, type LayerSets, layerSide, layersIn, type Layout, type Mode, type Stance, type Values, VALUES, type View, VIEWS } from './look';
 import { bounded, FIRST_ORBITS, GAPS, type Orbit } from './orbit';
 import { type PartKey, partKeys } from './parts';
 import type { Opening, Player } from './player';
@@ -39,8 +39,11 @@ const firstLook = (state: State | undefined, figure: Figure): SharedLook => ({
 
 const SHARED_MODES = ['learn', 'lab'] as const satisfies readonly Mode[];
 const TURNED = ['solid', 'spread'] as const satisfies readonly Stance[];
-/** `layers` の桁の順。公開した後は変えない。層が増えたら、末尾に足す */
-export const LAYER_DIGITS = ['main', 'escapement', 'motion', 'control', 'winding', 'force', 'names', 'sizes'] as const satisfies readonly Layer[];
+/** `layers` の桁の順。機構の種類ごとに持つ。公開した後は変えない。層が増えたら、末尾に足す */
+export const LAYER_DIGITS = {
+  mechanical: ['main', 'escapement', 'motion', 'control', 'winding', 'force', 'names', 'sizes'],
+  quartz: ['main', 'motor', 'power', 'motion', 'force', 'names', 'sizes'],
+} as const satisfies Readonly<Record<Movement['kind'], readonly Layer[]>>;
 const among = <T extends string>(list: readonly T[], value: string): value is T => list.some((each) => each === value);
 
 /** 0.1 刻みに、0 に近いほうへ丸める。動かせる範囲（5.15）を出ない。-0 も、文字にすると 0 になる */
@@ -67,7 +70,7 @@ function writeLook(look: SharedLook, movement: Movement, state: State, figure: F
     ...(view === first.view ? {} : { view }),
     ...(turned ? { stance, orbit: [yaw, pitch, gap].join() } : {}),
     ...(turned && back ? { back: '1' } : {}),
-    ...(view === 'dial' || inside.every((layer) => layers[layer] === usual[layer]) ? {} : { layers: LAYER_DIGITS.map((layer) => Number(inside.includes(layer) ? layers[layer] : usual[layer])).join('') }),
+    ...(view === 'dial' || inside.every((layer) => layers[layer] === usual[layer]) ? {} : { layers: LAYER_DIGITS[movement.kind].map((layer) => Number(inside.includes(layer) ? layers[layer] : usual[layer])).join('') }),
     ...(selected === null ? {} : { pick: selected }),
     ...(!fit || value === usualValue ? {} : { value }),
   };
@@ -80,7 +83,7 @@ function readLook(text: LookText, movement: Movement, state: State, figure: Figu
   const shown = text.figure ?? first.figure;
   if (!among(SHARED_MODES, mode) || !among(FIGURES, shown) || !among(VIEWS, view)) return 'unreadable';
   if ((stance !== undefined && !among(TURNED, stance)) || (back !== undefined && back !== '1')) return 'unreadable';
-  if (mode === 'lab' && movement.control !== null) return 'impossible';
+  if (mode === 'lab' && barsLab(movement)) return 'impossible';
   if (view === 'dial' && [stance, digits].some((each) => each !== undefined)) return 'impossible';
   if (stance === undefined && [angles, back].some((each) => each !== undefined)) return 'impossible';
 
@@ -94,11 +97,12 @@ function readLook(text: LookText, movement: Movement, state: State, figure: Figu
 
   let { layers } = first;
   if (digits !== undefined) {
-    if (!/^[01]+$/.test(digits) || digits.length !== LAYER_DIGITS.length) return 'unreadable';
+    const order: readonly Layer[] = LAYER_DIGITS[movement.kind];
+    if (!/^[01]+$/.test(digits) || digits.length !== order.length) return 'unreadable';
     const side = layerSide(facing.stance);
-    const read = Object.fromEntries(LAYER_DIGITS.map((layer, index) => [layer, digits[index] === '1'])) as Record<Layer, boolean>;
+    const read: Layers = { ...layers[side], ...Object.fromEntries(order.map((layer, index) => [layer, digits[index] === '1'])) };
     const inside = layersIn(movement);
-    if (LAYER_DIGITS.some((layer) => !inside.includes(layer) && read[layer] !== layers[side][layer])) return 'impossible';
+    if (order.some((layer) => !inside.includes(layer) && read[layer] !== layers[side][layer])) return 'impossible';
     layers = { ...layers, [side]: read };
   }
 

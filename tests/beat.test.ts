@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { type Beat, beatFrom, createSession, energyOf, initialState, inspect, type Movement, placeOf, poseAt, restingPose, secondsOf, type State, type StopReason, toNumber } from '../src/engine';
+import { type MechanicalBeat, beatFrom, createSession, energyOf, initialState, inspect, type MechanicalMovement, placeOf, poseAt, restingPose, secondsOf, type State, type StopReason, toNumber } from '../src/engine';
 import { bodyWith, compiled, fixed, gear, mesh, randomNumbers, sample } from './helpers';
 
 const DEG = Math.PI / 180;
 // oxlint-disable-next-line typescript/no-explicit-any -- テストで、JSON の値を差し替えるため
 type Json = any;
 /** 見本の値を差し替えた機構。トルクはゼンマイの残量によらず一定にできる。 */
-const variant = (change: { beatsPerHour?: number; spring?: Json; wheel?: Json; fork?: Json; balance?: Json }): Movement => {
+const variant = (change: { beatsPerHour?: number; spring?: Json; wheel?: Json; fork?: Json; balance?: Json }): MechanicalMovement => {
   const json = sample('small-second');
   if (change.beatsPerHour !== undefined) json.beatsPerHour = change.beatsPerHour;
   const assign = (id: string, values: Json) => Object.assign(json.parts.find((part: Json) => part.id === id), values);
@@ -25,18 +25,18 @@ const steadyTorque = (beatsPerHour: number, amplitude: number): number => {
   const friction = (Math.PI / 2) * ((INERTIA * omega ** 2) / QUALITY) * (amplitude * DEG) ** 2;
   return friction / ((7 * 0.5 - 0.081 * 6) * DEG) / GEAR_RATIO;
 };
-const steady = (beatsPerHour: number, amplitude: number): Movement => {
+const steady = (beatsPerHour: number, amplitude: number): MechanicalMovement => {
   const torque = steadyTorque(beatsPerHour, amplitude);
   return variant({ beatsPerHour, spring: { torqueFull: torque, torqueEmpty: torque }, balance: { amplitude } });
 };
 const RATES = [18_000, 21_600, 28_800, 36_000];
 
-const beatOf = (movement: Movement, state: State = initialState(movement)): Beat => {
+const beatOf = (movement: MechanicalMovement, state: State = initialState(movement)): MechanicalBeat => {
   const beat = beatFrom(movement, state);
   if (typeof beat === 'string') throw new Error(beat);
   return beat;
 };
-const run = (movement: Movement, beats: number, state: State = initialState(movement)): State => {
+const run = (movement: MechanicalMovement, beats: number, state: State = initialState(movement)): State => {
   let now = state;
   for (let i = 0; i < beats; i += 1) now = beatOf(movement, now).next;
   return now;
@@ -106,7 +106,7 @@ describe('1 ビートの 4 つの段階（ESC-01）', () => {
   });
 
   it('どの境目でも、進み具合は 0〜1、軸の角度は 0° 以上 360° 未満', () => {
-    const check = (movement: Movement, beat: Beat) => {
+    const check = (movement: MechanicalMovement, beat: MechanicalBeat) => {
       for (const seconds of [...beat.segments.map(({ from }) => from), beat.seconds]) {
         const { progress, bodies } = poseAt(movement, beat, seconds);
         expect(progress >= 0 && progress <= 1 && bodies.every((angle) => angle >= 0 && angle < 360)).toBe(true);
@@ -348,7 +348,7 @@ describe('エネルギーの収支（ESC-02・TST-02）', () => {
     });
     const random = randomNumbers(12);
     const ratios: number[] = [];
-    const check = (movement: Movement): void => {
+    const check = (movement: MechanicalMovement): void => {
       const beat = beatFrom(movement, initialState(movement));
       if (typeof beat === 'string') return;
       const { impulse, residual } = energyOf(movement, beat);
@@ -403,7 +403,7 @@ describe('エネルギーの収支（ESC-02・TST-02）', () => {
 
 describe('止まる理由（ESC-04・ENG-06）', () => {
   /** 止まるまで進める。止まった後の Step は、状態も履歴も変えない。 */
-  const stopOf = (movement: Movement): { reason: StopReason; beats: number } => {
+  const stopOf = (movement: MechanicalMovement): { reason: StopReason; beats: number } => {
     const session = createSession(movement);
     let reason = session.step();
     for (let i = 0; reason === null && i < 10_000; i += 1) reason = session.step();

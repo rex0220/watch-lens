@@ -64,9 +64,12 @@ export function ControlPanel({ player, act, sync, text, compact = false }: Playe
               onChoose={(amount) => act((p) => p.skip(amount))}
             />
           </div>
-          <Button disabled={behind} onClick={() => act((p) => p.wind())}>
-            {t.wind}
-          </Button>
+          {/* クオーツには、ゼンマイが無い */}
+          {player.kind === 'quartz' ? null : (
+            <Button disabled={behind} onClick={() => act((p) => p.wind())}>
+              {t.wind}
+            </Button>
+          )}
           {/* ストップウォッチには、時刻が無い */}
           {timing ? null : (
             <Button disabled={behind} note={t.syncNote} onClick={sync}>

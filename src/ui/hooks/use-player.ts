@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import type { Movement, Pose } from '../../engine';
 import { createPace, type Pace } from '../model/pace';
-import { createPlayer, type Opening, type Player } from '../model/player';
+import { createPlayer, type MechanicalPlayer, type Opening, type Player } from '../model/player';
 
 // ブラウザーの描画の時刻と、再生の状態（model/player.ts）をつなぐ。
 // 動く部品は、描画のたびに React を通さず書き換える（AD-14）。文字と表は、Run の間は毎秒 10 回まで描き直す。
@@ -32,8 +32,13 @@ export interface PlayerHandle {
   /** 針をいまの現地の時刻に合わせ、実時間で動かす（UI-10）。ストップウォッチでは、何もしない */
   readonly sync: () => void;
   readonly watch: Watch;
-  /** 再生の状態を作り直す。前の描画の予約は捨て、速さは保つ。timed（「眺める」か）は、省けば保つ。live なら、針を合わせて動かす（5.5） */
+  /** 再生の状態を作り直す。前の描画の予約は捨てる。速さは、機構の種類が同じなら保ち、違えば、替えた先の初めの値にする（5.21）。timed（「眺める」か）は、省けば保つ。live なら、針を合わせて動かす（5.5） */
   readonly open: (movement: Movement, options?: { readonly opening?: Opening | undefined; readonly live?: boolean; readonly timed?: boolean | undefined }) => void;
+}
+
+/** 機械式だけの欄（「試す」）に渡すもの */
+export interface MechanicalHandle extends PlayerHandle {
+  readonly player: MechanicalPlayer;
 }
 
 /** 現地の 0 時からのミリ秒。now は `Date.now()` */
@@ -98,7 +103,7 @@ export function usePlayer(first: () => { readonly movement: Movement; readonly o
   const open = useCallback<PlayerHandle['open']>(
     (movement, { opening, live = false, timed = player.timed } = {}) => {
       const made = createPlayer(movement, { opening });
-      made.setSpeed(player.speed);
+      if (made.kind === player.kind) made.setSpeed(player.speed);
       made.setTimed(timed);
       const now = Date.now();
       if (live) made.sync(timeOfDay(now), false); // 前の時計の続きなので、合わせる動きは見せない

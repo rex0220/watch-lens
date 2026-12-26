@@ -1,4 +1,4 @@
-import type { Movement } from './movement/compile';
+import type { MechanicalMovement, Movement } from './movement/compile';
 import { ZERO } from './ratio';
 import type { State } from './state';
 import { worksOf } from './works';
@@ -24,11 +24,11 @@ export const PARTS = 2n ** 53n;
  */
 export const partsTurned = (beat: number, progress: number): bigint => BigInt(beat) * PARTS + BigInt(Math.round(progress * Number(PARTS)));
 
-/** 記録の初めの x（PARTS を単位とする整数）。 */
-export const turnedAt = ({ beat, train }: State): bigint => (train === undefined ? BigInt(beat) * PARTS : partsTurned(train.beat, train.progress));
+/** 記録の初めの x（PARTS を単位とする整数）。クオーツでは、ローターの回った数で数える */
+export const turnedAt = ({ beat, train, quartz }: State): bigint => (quartz !== undefined ? BigInt(quartz.steps) * PARTS : train === undefined ? BigInt(beat) * PARTS : partsTurned(train.beat, train.progress));
 
 /** 欠けた歯のところで、飛んだ回数。x（PARTS を単位とする整数）だけで決まるので、境目で 2 度数えることは無い。 */
-export function jumpsAt(movement: Movement, { faults }: State, turned: bigint): bigint {
+export function jumpsAt(movement: MechanicalMovement, { faults }: State, turned: bigint): bigint {
   const { gap } = worksOf(movement, faults);
   if (gap === null) return 0n;
   const passed = (turned * gap.num) / (gap.den * PARTS); // その噛み合いを通った歯の数
@@ -36,7 +36,7 @@ export function jumpsAt(movement: Movement, { faults }: State, turned: bigint): 
 }
 
 /** 欠けた歯の噛み合いを通った歯の数（整数部分）。 */
-export function teethPassed(movement: Movement, state: State, driver: { readonly body: number; readonly teeth: number }): bigint {
+export function teethPassed(movement: MechanicalMovement, state: State, driver: { readonly body: number; readonly teeth: number }): bigint {
   const rate = movement.bodies[driver.body]?.rate ?? ZERO;
   const size = rate.num < 0n ? -rate.num : rate.num;
   return (turnedAt(state) * size * BigInt(driver.teeth)) / (rate.den * PARTS);
@@ -49,7 +49,7 @@ export interface Fraction {
 }
 
 /** 香箱の側の位置 X（ビート）。歯が欠けていなければ、x と同じ。 */
-export function springTurned(movement: Movement, state: State, turned: bigint): Fraction {
+export function springTurned(movement: MechanicalMovement, state: State, turned: bigint): Fraction {
   const { gap } = worksOf(movement, state.faults);
   if (gap === null) return { num: turned, den: PARTS };
   return { num: turned * gap.num + jumpsAt(movement, state, turned) * gap.den * PARTS, den: PARTS * gap.num };
@@ -57,8 +57,9 @@ export function springTurned(movement: Movement, state: State, turned: bigint): 
 
 /** 軸ごとの、動き始めからの回転。順番は `movement.bodies` と同じ。zero は、摩擦ではまっている針の軸が 0 を指していた位置（AD-25）。 */
 export function bodyTurns(movement: Movement, state: State, turned: bigint, zero = 0n): readonly Fraction[] {
-  const { gap } = worksOf(movement, state.faults);
-  const spring = gap === null ? null : springTurned(movement, state, turned);
+  // クオーツの歯車は、ローターが回った数だけで決まる。歯が飛ぶことも、滑ることも無い
+  const gap = movement.kind === 'quartz' ? null : worksOf(movement, state.faults).gap;
+  const spring = gap === null || movement.kind === 'quartz' ? null : springTurned(movement, state, turned);
   return movement.bodies.map(({ index, rate, slipsOn }) =>
     spring !== null && gap?.springSide[index] === true
       ? { num: rate.num * spring.num, den: rate.den * spring.den }
@@ -67,7 +68,7 @@ export function bodyTurns(movement: Movement, state: State, turned: bigint, zero
 }
 
 /** ビート数の位置 beat まで回るのに、ゼンマイが足りるか（MOV-08）。 */
-export function reaches(movement: Movement, state: State, beat: number): boolean {
+export function reaches(movement: MechanicalMovement, state: State, beat: number): boolean {
   const { num, den } = movement.winding.teethPerBeat;
   // 1 ビートごとに呼ぶので、約分せずに、分母を払って比べる
   if (worksOf(movement, state.faults).gap === null) return BigInt(state.wound) * den >= num * BigInt(beat);
@@ -76,7 +77,7 @@ export function reaches(movement: Movement, state: State, beat: number): boolean
 }
 
 /** ゼンマイの足りる、いちばん先の位置（ビート）。from までは足り、beyond までは足りないと分かっているところから探す。 */
-function lastReached(movement: Movement, state: State, from: number, beyond: number): number {
+function lastReached(movement: MechanicalMovement, state: State, from: number, beyond: number): number {
   let [last, over] = [from, beyond];
   while (over - last > 1) {
     const middle = Math.floor((last + over) / 2);
@@ -87,7 +88,7 @@ function lastReached(movement: Movement, state: State, from: number, beyond: num
 }
 
 /** いまの故障のまま、ゼンマイ切れまでに、あと何ビート動けるか。歯が飛ぶぶんも数える（LAB-11）。 */
-export function beatsLeft(movement: Movement, state: State): number {
+export function beatsLeft(movement: MechanicalMovement, state: State): number {
   const { num, den } = movement.winding.teethPerBeat;
   const now = state.train?.beat ?? state.beat;
   // 歯が欠けていると、これより早く切れる
@@ -96,7 +97,7 @@ export function beatsLeft(movement: Movement, state: State): number {
 }
 
 /** ゼンマイの使った量（角穴車の歯の数）。 */
-export function teethUsed(movement: Movement, state: State): Fraction {
+export function teethUsed(movement: MechanicalMovement, state: State): Fraction {
   const { num, den } = movement.winding.teethPerBeat;
   // 1 ビートごとに呼ぶので、位置がちょうどビートの数なら、PARTS を掛けない
   if (state.train === undefined && worksOf(movement, state.faults).gap === null) return { num: num * BigInt(state.beat), den };
@@ -118,7 +119,7 @@ export interface Spin {
 }
 
 /** 速さ from.speed から始めて、seconds 秒で回る量（ビート）。`I·dω/dt = T − b·ω` を解いたもの。回り始めのごく短い間は、丸めで負になるので、0 で止める。 */
-const spun = ({ escapement }: Movement, { speed }: Train, settled: number, seconds: number): number =>
+const spun = ({ escapement }: MechanicalMovement, { speed }: Train, settled: number, seconds: number): number =>
   Math.max(0, settled * seconds - (speed - settled) * SPIN_SECONDS * Math.expm1(-seconds / SPIN_SECONDS)) / (Math.PI / escapement.wheel.teeth);
 
 const moved = (from: Train, amount: number, speed: number): Train => {
@@ -130,7 +131,7 @@ const moved = (from: Train, amount: number, speed: number): Train => {
 };
 
 /** 状態から seconds 秒の間の、輪列の動き。torque は、ガンギ車の軸のトルク（N·m）。 */
-export function spinFrom(movement: Movement, state: State, torque: number, seconds: number): Spin {
+export function spinFrom(movement: MechanicalMovement, state: State, torque: number, seconds: number): Spin {
   const from = state.train ?? Object.freeze({ beat: state.beat, progress: 0, speed: 0 });
   if (torque === 0) return { from, settled: 0, stop: 0, to: from.speed === 0 ? from : Object.freeze({ ...from, speed: 0 }) };
   const settled = (torque * SPIN_SECONDS) / movement.escapement.wheel.inertia;
@@ -152,7 +153,7 @@ export function spinFrom(movement: Movement, state: State, torque: number, secon
 }
 
 /** 動き始めてから seconds 秒の、輪列の位置と速さ。 */
-export function spinAt(movement: Movement, { from, settled, stop, to }: Spin, seconds: number): Train {
+export function spinAt(movement: MechanicalMovement, { from, settled, stop, to }: Spin, seconds: number): Train {
   if (stop !== null && seconds >= stop) return to;
   if (seconds <= 0) return from;
   const at = moved(from, spun(movement, from, settled, seconds), settled + (from.speed - settled) * Math.exp(-seconds / SPIN_SECONDS));

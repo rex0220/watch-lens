@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { Movement } from '../src/engine';
-import { SAMPLE_IDS, sampleMovement } from '../src/samples';
+import type { MechanicalMovement } from '../src/engine';
+import { MECHANICAL_IDS, sampleMovement } from '../src/samples';
 import { dialOf } from '../src/ui/model/dial';
 import { balanceCenter, BALANCE_RADIUS, bodyCenter, clickLift, clickShape, escapementScale, escapementShape, extentOf, JEWEL_RADIUS, jewelCenter, type Point, ROLLER_JEWEL, SCALE, senseOf } from '../src/ui/model/geometry';
 import { INITIAL_LAYERS, type Layers } from '../src/ui/model/look';
@@ -12,7 +12,7 @@ import { compiled, fixed, gear, machine, mesh } from './helpers';
 // 立体と分解（UI-12・5.15）
 
 const ALL: Layers = { ...INITIAL_LAYERS, motion: true };
-const MOVEMENTS = SAMPLE_IDS.map((id) => [id, sampleMovement(id)] as const);
+const MOVEMENTS = MECHANICAL_IDS.map((id) => [id, sampleMovement(id)] as const);
 const DEG = Math.PI / 180;
 
 /** でたらめな数。種が同じなら、いつも同じ */
@@ -32,7 +32,7 @@ function rotated([x, y, z]: readonly [number, number, number], { yaw, pitch }: O
   return [x1, y * d - z1 * t, y * t + z1 * d];
 }
 /** 部品を囲む円と、歯の高さ。針は、先の通る円とする。アンクルと文字盤は、円で表せないので null */
-function discOf(movement: Movement, { shape }: Slab): { readonly at: Point; readonly radius: number; readonly body: number; readonly tooth: number } | null {
+function discOf(movement: MechanicalMovement, { shape }: Slab): { readonly at: Point; readonly radius: number; readonly body: number; readonly tooth: number } | null {
   const { escapement, escapeBody, springBody, winding } = movement;
   const outer = (teeth: number, module: number) => (teeth / 2 + 1) * module * SCALE;
   if (shape.kind === 'gear') return { at: bodyCenter(movement, shape.body)!, radius: outer(shape.gear.teeth, shape.gear.module), body: shape.body, tooth: shape.gear.module * SCALE };
@@ -43,7 +43,7 @@ function discOf(movement: Movement, { shape }: Slab): { readonly at: Point; read
   return hand === undefined ? null : { at: hand.center, radius: hand.length, body: hand.body, tooth: 0 };
 }
 const distance = (a: Point, b: Point): number => Math.hypot(a[0] - b[0], a[1] - b[1]);
-const everything = (movement: Movement): readonly Floor[] => floorsOf(movement, stackOf(movement), ALL, true);
+const everything = (movement: MechanicalMovement): readonly Floor[] => floorsOf(movement, stackOf(movement), ALL, true);
 
 describe('部品の層（UI-12・AD-22）', () => {
   it.each(MOVEMENTS)('%s: 噛み合う歯車は同じ層にあり、力の道は 1 つずつ奥へ進む', (_, movement) => {
@@ -116,7 +116,7 @@ describe('部品の層（UI-12・AD-22）', () => {
       for (const [i, piece] of pieces.slice(1).entries()) expect(piece.from).toBe(pieces[i]!.to);
     }
   });
-  const stackHand = (movement: Movement, kind: string): number => movement.bodies.find(({ parts }) => parts.some((part) => part.type === 'hand' && part.kind === kind))!.index;
+  const stackHand = (movement: MechanicalMovement, kind: string): number => movement.bodies.find(({ parts }) => parts.some((part) => part.type === 'hand' && part.kind === kind))!.index;
 
   it('出していない層の部品と、それだけが付く軸は描かない', () => {
     const movement = sampleMovement('small-second-1');
@@ -138,7 +138,7 @@ describe('部品の層（UI-12・AD-22）', () => {
     const idler = compiled(
       machine([gear('barrel', 60), gear('idler', 20), gear('pinion', 10)], [fixed('spring', 'barrel'), mesh('barrel', 'idler'), mesh('idler', 'pinion'), fixed('pinion', 'escape')]),
     ).movement;
-    const level = (movement: Movement, ...ids: string[]) => ids.map((id) => stackOf(movement).wheels.get(id));
+    const level = (movement: MechanicalMovement, ...ids: string[]) => ids.map((id) => stackOf(movement).wheels.get(id));
     expect(level(idler, 'barrel', 'idler', 'pinion', 'escape')).toEqual([0, 0, 0, -1]);
     // ゼンマイとガンギ車が同じ軸で、噛み合いも針も無い
     const direct = compiled(machine([], [fixed('spring', 'escape')])).movement;
@@ -241,8 +241,8 @@ describe('斜めから見る向き（UI-12・AD-21）', () => {
   });
 
   it('角穴車が大きい機構でも、角穴車とコハゼが枠に入る。見本の図の大きさは変わらない', () => {
-    const extents = SAMPLE_IDS.map((id) => extentOf(sampleMovement(id)));
-    for (const [i, id] of SAMPLE_IDS.entries()) {
+    const extents = MECHANICAL_IDS.map((id) => extentOf(sampleMovement(id)));
+    for (const [i, id] of MECHANICAL_IDS.entries()) {
       const movement = sampleMovement(id);
       const { ratchet } = movement.winding;
       const smaller = { ...movement, winding: { ...movement.winding, ratchet: { ...ratchet, teeth: 8 } } };

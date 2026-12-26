@@ -1,9 +1,11 @@
+import type { Movement } from '../engine';
 import type { Condition, Effects, Happening, Jumps, Scene } from '../explain';
 import { en } from './en';
 import { clock, digits, fixed, lap, orLess, signed, signedWithUnit, span, withUnit } from './format';
 import { helpEn } from './help-en';
 import { type HelpTexts, helpJa } from './help-ja';
 import { type EffectKey, ja } from './ja';
+import { enQuartz, jaQuartz, replaced } from './quartz';
 
 export type { HelpRow, HelpSection, HelpTab, HelpTexts, HelpTopic, ScreenRow } from './help-ja';
 
@@ -17,11 +19,30 @@ export const isLanguage = (value: unknown): value is Language => typeof value ==
 /** ブラウザーの言語から、初めの言語を決める。日本語なら日本語、ほかは英語。 */
 export const languageFor = (preferred: string): Language => (/^ja\b/i.test(preferred) ? 'ja' : 'en');
 export const TEXTS: Readonly<Record<Language, Text>> = { ja, en };
+const QUARTZ_TEXTS: Readonly<Record<Language, Text>> = { ja: replaced(ja, jaQuartz), en: replaced(en, enQuartz) };
+/** その種類の時計を出しているときの、画面の辞書（5.21） */
+export const textsFor = (language: Language, kind: Movement['kind']): Text => (kind === 'quartz' ? QUARTZ_TEXTS : TEXTS)[language];
 /** 使い方の案内（5.18） */
 export const HELP_TEXTS: Readonly<Record<Language, HelpTexts>> = { ja: helpJa, en: helpEn };
 
+/** クオーツの段階の説明（5.21）。v1.7.0 では、どのパルスでも回る */
+function tellPulse({ phase, frequency, count, width, over, farthest, secondHand }: Extract<Scene, { kind: 'quartz' }>, t: Text['pulse']): string {
+  switch (phase) {
+    case 'count':
+      return t.count(frequency.toLocaleString('en-US'), count.toLocaleString('en-US'));
+    case 'drive':
+    case 'redrive':
+      return t.drive(digits(width * 1000, 2), digits((over ?? 0) * 1000, 2));
+    case 'settle':
+      return t.settle(fixed(farthest, 0), digits(secondHand));
+    case 'rest':
+      return t.rest;
+  }
+}
+
 /** いまの場面の説明。 */
-export function tellScene(scene: Scene, { lang, scene: t, pallets }: Text): string {
+export function tellScene(scene: Scene, { lang, scene: t, pallets, pulse }: Text): string {
+  if (scene.kind === 'quartz') return tellPulse(scene, pulse);
   if (scene.kind === 'stopped') return [t.stopped[scene.reason], ...(scene.next === null ? [] : [t.next[scene.next]])].join(lang === 'ja' ? '' : ' ');
   if (scene.kind === 'free') {
     const { train, spinning, from, to, seconds } = scene;
@@ -132,6 +153,10 @@ export function tellHappening(happening: Happening, text: Text): readonly string
       const [second, minute] = happening.turns.map((turn) => (turn === 0 ? t.turned('0', null) : t.turned(fixed(Math.abs(turn), 1), turn > 0))) as [string, string];
       return [t.zero(second, minute)];
     }
+    case 'pulse':
+      return [text.pulse.done(withUnit(happening.battery, 'J'), withUnit(happening.copper, 'J'), withUnit(happening.load, 'J')), ...(happening.secondHand === 0 ? [] : [t.secondHand(digits(happening.secondHand))])];
+    case 'pulses':
+      return [text.pulse.skipped(happening.beats.toLocaleString('en-US'), withUnit(happening.battery, 'J'), digits(happening.used * 100, 2))];
     case 'open':
       return [t.open(text.name(happening.name), happening.beat.toLocaleString('en-US'))];
   }

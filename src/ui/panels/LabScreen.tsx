@@ -1,3 +1,4 @@
+import type { MechanicalHandle } from '../hooks/use-player';
 import { LAB_VALUES, type LabValues } from '../model/look';
 import { AllScreen } from './AllScreen';
 import { Segments } from './Button';
@@ -8,7 +9,9 @@ import { Panel } from './Panel';
 import { PartValues } from './PartPanel';
 import { SoundValues, TimegrapherPanel } from './TimegrapherPanel';
 
+/** 「試す」は、v1.7.0 では機械式の時計だけ（LAB-12・QTZ-09） */
 interface LabProps extends LearnProps {
+  readonly handle: MechanicalHandle;
   readonly onRenew: () => void;
 }
 

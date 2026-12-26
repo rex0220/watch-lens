@@ -5,6 +5,7 @@ import type { Player } from './player';
 // 1 回の描画で歯の半分より多く回ると、止まって見えたり、逆に回って見えたりするので、歯を描かない。
 // 画面の角度の差からでは、1 周以上回ったことが分からないので、輪列の速さと再生の速さから決める。
 // 日の裏の歯車と時針・分針は、針を合わせる動き（5.20）でも回るので、その速さも向きを入れて足す。
+// クオーツでは、輪列が自由に回ることは無いので、針を合わせる動きだけを見る（5.21）。
 
 /** 1 回の描画で、歯をこの割合より多く送ったら、歯を描かない */
 const MOST_TEETH = 0.5;
@@ -12,7 +13,9 @@ const MOST_TEETH = 0.5;
 const MOST_TURN = 0.25;
 
 /** 自由に回っている軸の速さ（回転/秒）。いつもの送りでは 0 */
-export function spinningAt({ bodies, escapeBody }: Movement, index: number, { spinning }: Pose): number {
+export function spinningAt(movement: Movement, index: number, { spinning }: Pose): number {
+  if (movement.kind === 'quartz') return 0;
+  const { bodies, escapeBody } = movement;
   const [rate, escape] = [bodies[index]?.rate, bodies[escapeBody]?.rate];
   return spinning === 0 || rate === undefined || escape === undefined ? 0 : spinning * Math.abs(toNumber(rate) / toNumber(escape));
 }

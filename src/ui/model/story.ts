@@ -1,5 +1,5 @@
 import { type HistoryRecord, isUnwound, type Movement, restingPose } from '../../engine';
-import { type Happening, happeningOf, type Scene, sceneOf, skipped } from '../../explain';
+import { type Happening, happeningOf, pulsedMany, type Scene, sceneOf, skipped } from '../../explain';
 import { controlShape, touchesOf, turnOf } from './control';
 import type { Player } from './player';
 
@@ -11,6 +11,7 @@ export interface Story {
 
 /** 「0 に戻す」で、2 本の針が回った角度と向き。ハンマーの面がハートに触れるところから決まる（5.16）。 */
 function zeroed(movement: Movement, previous: HistoryRecord): Happening | null {
+  if (movement.kind === 'quartz') return null;
   const shape = controlShape(movement);
   if (shape === null) return null;
   const [second = 0, minute = 0] = touchesOf(shape, restingPose(movement, previous.state).bodies).map(turnOf);
@@ -21,7 +22,7 @@ function zeroed(movement: Movement, previous: HistoryRecord): Happening | null {
 export function storyOf(player: Player): Story {
   const { movement, record, previous, beat, stopped, stage, seconds, motion, skippedFrom, syncedAt, opened, started, meddled, action, reference } = player;
   // 止まっていれば stopped、動けるなら beat が、必ずある
-  const next = action === 'stop' ? null : action === 'start' && isUnwound(movement, record.state) ? 'empty' : action;
+  const next = action === 'stop' ? null : action === 'start' && movement.kind === 'mechanical' && isUnwound(movement, record.state) ? 'empty' : action;
   const scene = sceneOf(movement, beat ?? stopped ?? 'out-of-model', stage, next);
   // 「スタート」は同時に動き出すので、次に操作するか止まるまで出しておく
   if (started !== null) return { scene, happening: happeningOf(movement, started, null, opened) };
@@ -30,7 +31,7 @@ export function storyOf(player: Player): Story {
   // 実時間で動いている間は、針だけを合わせたことを出しておく
   if (syncedAt !== null) return { scene, happening: { kind: 'hands', clock: syncedAt } };
   if (motion !== 'idle' && motion !== 'step') return { scene, happening: null };
-  if (skippedFrom !== null) return { scene, happening: skipped(movement, skippedFrom, record.state) };
+  if (skippedFrom !== null) return { scene, happening: movement.kind === 'quartz' ? pulsedMany(movement, skippedFrom, record.state) : skipped(movement, skippedFrom, record.state) };
   // 「1 ビート終えた」は、終えたところでだけ書く。次のビートを進み始めたら、段階の説明に譲る
   if (record.cause.type === 'beat' && (seconds > 0 || motion === 'step')) return { scene, happening: null };
   if (record.cause.type === 'zero') return { scene, happening: previous === null ? null : zeroed(movement, previous) };

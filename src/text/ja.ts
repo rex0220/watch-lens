@@ -18,7 +18,7 @@ const STOPPED: Readonly<Record<StopReason, string>> = {
 
 export const ja = {
   lang: 'ja',
-  title: 'Watch Lens — 機械式時計を 1 ビートずつのぞく',
+  title: 'Watch Lens — 時計を 1 ビートずつのぞく',
   tagline: 'See inside every tick.',
   language: '言語',
   /** 機構 JSON に書かれた、部品と見本の名前。JSON の名前は日本語なので、そのまま出す */
@@ -31,6 +31,8 @@ export const ja = {
     days: (value: string) => `${value} 日`,
   },
   sample: 'モデル',
+  /** モデルの一覧の、見出し */
+  sampleKinds: { mechanical: '機械式', quartz: 'クオーツ' },
   mode: '画面の種類',
   modes: { learn: '学ぶ', lab: '試す', enjoy: '眺める' },
   layout: '配置',
@@ -43,7 +45,7 @@ export const ja = {
     step: 'Step',
     reset: 'Reset',
     speed: '速度',
-    speeds: { 1: '実際の速さ', 0.1: '1/10 の速さ', 0.02: '1/50 の速さ' },
+    speeds: { 1: '実際の速さ', 0.1: '1/10 の速さ', 0.02: '1/50 の速さ', stretch: '引き伸ばす' },
     skip: '進める',
     skips: { 10: '10 秒', 60: '1 分', 600: '10 分', 3600: '1 時間', 21_600: '6 時間', 86_400: '1 日' },
     wind: '1 巻き巻く',
@@ -74,11 +76,29 @@ export const ja = {
     next: '次の段階',
     /** 過去の位置から進めて、前の時計に戻した記録の手前で止まったとき（5.19） */
     takesBack: '履歴では、この後で時計を戻しています。Run か Step で、戻した先の時計に移ります。',
-    names: { rest: '静止', unlock: '解放', impulse: '衝撃', drop: '落下', hold: '静止' } satisfies Record<Phase, string>,
+    /** 後の 4 つは、クオーツの段階 */
+    names: { rest: '静止', unlock: '解放', impulse: '衝撃', drop: '落下', hold: '静止', count: '数える', drive: '押す', settle: '収まる', redrive: '押し直す' } satisfies Record<Phase, string>,
     /** 読み上げの名前。2 つの「静止」を区別する */
-    fullNames: { rest: '解放の前の静止', unlock: '解放', impulse: '衝撃', drop: '落下', hold: '落下の後の静止' } satisfies Record<Phase, string>,
+    fullNames: { rest: '解放の前の静止', unlock: '解放', impulse: '衝撃', drop: '落下', hold: '落下の後の静止', count: '数える', drive: '押す', settle: '収まる', redrive: '押し直す' } satisfies Record<Phase, string>,
+    /** 引き伸ばしているときの、いまの段階の倍率（QTZ-07） */
+    stretched: (times: string) => `実際の約 ${times} 倍に延ばして表示`,
+    nearlyReal: 'ほぼ実際の速さで表示',
+    real: '実際の速さで表示',
   },
   pallets: { entry: '入りヅメ', exit: '出ヅメ' },
+  /** クオーツの場面（5.21）。width と over はミリ秒 */
+  pulse: {
+    count: (frequency: string, count: string) =>
+      `回路が、水晶の振動を数えています。${frequency} 回で 1 秒です（次のパルスまで、この段階の初めから ${count} 回）。コイルに電流は流れず、ローターは、磁石とステーターが引き合う力で止まっています。`,
+    drive: (width: string, over: string) =>
+      `コイルに ${width} ミリ秒だけ電圧をかけ、ローターを押しています。${over} ミリ秒で、止まっていた向きから 90° の山を越えます。その先は、次に止まる向きへ、磁石の力でも引かれます。`,
+    settle: (farthest: string, hand: string) =>
+      `電池からコイルへの電圧を切りました。コイルには、まだ少しの間、電流が流れます。ローターは ${farthest}° まで行き過ぎ、揺れながら 180° に収まります。秒針は ${hand}° 進みます。`,
+    rest: 'ローターは止まりました。次のパルスは、逆の向きに流します。同じ向きのままでは、押し戻すだけで回りません。',
+    /** 1 ビート終えたことと、まとめて進めたこと */
+    done: (battery: string, copper: string, load: string) => `1 ビート終わりました。電池から出た ${battery} のうち、${copper} はコイルの熱になり、輪列を回したのは ${load} です。`,
+    skipped: (beats: string, battery: string, used: string) => `${beats} ビート進めました。その間に電池から出た電気は ${battery} で、新しい電池の ${used}% です。電気の使い方も日差も、変わりません。`,
+  },
   /** いまの場面。holding は歯を止めていたツメ、catching は次の歯を受けるツメ、ms はその段階の長さ */
   scene: {
     /** kicked は、レバーにはじかれて動き出したところか */
@@ -221,7 +241,7 @@ export const ja = {
       dial: '文字盤と針の図',
     },
     layersLabel: '図に出すもの',
-    layers: { main: '表輪列', escapement: '脱進機', motion: '日の裏', control: 'ボタンのしくみ', winding: '巻き上げ', force: '力の道', names: '名前', sizes: '寸法' },
+    layers: { main: '表輪列', escapement: '脱進機', motor: 'モーター', power: '電池と回路', motion: '日の裏', control: 'ボタンのしくみ', winding: '巻き上げ', force: '力の道', names: '名前', sizes: '寸法' },
     side: '文字盤の側から見た図です。裏ぶたの側から見た輪列とは、左右が逆になります。',
     stance: '見る向き',
     stances: { front: '正面', solid: '立体', spread: '分解' },
@@ -254,6 +274,25 @@ export const ja = {
     valueNames: { part: '部品の値', force: '力の通り道', energy: 'エネルギー', meters: '計測' },
   },
   winding: { ratchet: '角穴車', click: 'コハゼ' },
+  /** クオーツの、電気の部品とモーター（5.21） */
+  motor: {
+    title: 'モーターと回路',
+    label: 'モーターの拡大図。水晶、2 で割る回路の 15 段の灯り、コイル、ステーター、ローター',
+    names: { battery: '電池', crystal: '水晶', circuit: '回路', coil: 'コイル', stator: 'ステーター' },
+    rotor: 'ローター',
+    /** 図の中の短い文字 */
+    vibrations: (count: string) => `毎秒 ${count} 回`,
+    stages: (count: number) => `2 で割る ${count} 段`,
+    perSecond: '1 秒に 1 回',
+    current: (value: string) => `電流 ${value}`,
+    turned: (degrees: string) => `${degrees}° 回った`,
+    wave: 'コイルの電流（µA）',
+    solid: '実線 このパルス',
+    dashed: '破線 逆向きのとき（空振り）',
+    milliseconds: (value: string) => `${value} ms`,
+    dialNote: (count: string) => `${count} Hz`,
+    lampNote: '灯りは、数えた数を 2 進で表したものです。塗ったものが 1、枠だけが 0、斜線は、速すぎて見分けられない段です。',
+  },
   /** ストップウォッチのボタンと、そのしくみ */
   button: {
     column: 'コラムホイール',
@@ -296,6 +335,14 @@ export const ja = {
     reserve: 'ゼンマイの残量',
     reserveText: (left: string, full: number) => `${left} / ${full} 巻き`,
     beats: 'ビート数',
+    /** クオーツ */
+    rateMonth: (value: string) => `30 日で ${value} 秒。水晶の振動数から（25°C）`,
+    voltage: '電池の電圧',
+    average: '平均の電流',
+    averageNote: 'いまの 1 ビートから',
+    life: '新しい電池での持ち',
+    lifeText: (years: string) => `${years} 年`,
+    lifeNote: 'この電流が続いた場合の計算',
     beatsNote: (perHour: string) => `${perHour} 振動/時`,
     /** ストップウォッチ */
     measured: '計った時間',
@@ -317,6 +364,13 @@ export const ja = {
     /** ratio が null なら、比べる仕事が無い */
     residual: (ratio: string | null, kicked: boolean) => `表示は丸めているので、最後の桁は合わないことがあります。${ratio === null ? '' : `丸める前の値の差は、${kicked ? 'はじかれたエネルギーと衝撃の仕事の和' : '衝撃の仕事'}の ${ratio} 倍（計算の誤差）です。`}摩擦は差し引きでなく、動きから別に求めています。`,
     stopped: '止まっているので、出入りはありません。',
+    /** クオーツの、電気の使い道（QTZ-04） */
+    battery: '電池から出た電気',
+    copper: 'コイルの熱',
+    drag: '空気と軸の抵抗',
+    load: '輪列を回した仕事',
+    circuit: '回路が使った電気',
+    remainder: (ratio: string) => `表示は丸めているので、最後の桁は合わないことがあります。丸める前の合計の差は、電池から出た電気の ${ratio} 倍（止まる向きにそろえるときに捨てるぶんと、計算の誤差）です。`,
   },
   /** 選んだ部品の値 */
   part: {
@@ -364,7 +418,34 @@ export const ja = {
       now: 'いま',
       kick: 'はじく強さ',
       carrier: '摩擦ではまっている相手',
+      /** クオーツ */
+      voltage: '電圧',
+      capacity: '容量',
+      average: '平均の電流',
+      life: '新しい電池での持ち',
+      diameter: '直径',
+      vibration: '振動数',
+      turnover: 'いちばん速く振れる温度',
+      coefficient: '温度による変わり方',
+      daily: '日差（25°C）',
+      pulse: 'パルスの幅',
+      stages: '2 で割る段の数',
+      idle: 'いつも使う電流',
+      windings: '巻き数',
+      resistance: '抵抗',
+      inductance: 'インダクタンス',
+      coupling: '磁石との結び付き',
+      currentNow: 'いまの電流',
+      detent: '止まりの強さ',
+      rest: '止まる向き',
+      turned: 'このビートで回った角度',
+      rotorDrag: '空気と軸の抵抗',
+      rotorLoad: '輪列の重さ',
     },
+    /** 値の出どころ（GEN-04） */
+    source: { data: (value: string) => `${value}（資料）`, estimate: (value: string) => `${value}（見積もり）`, assumed: (value: string) => `${value}（仮）` },
+    restAngle: (degrees: string) => `コイルの磁力の向きから ${degrees}°`,
+    pulseWidth: (ms: string, count: string) => `${ms} ミリ秒（水晶の ${count} 回ぶん）`,
     turn: (time: string, direction: string) => `${time}（${direction}）`,
     reserve: (turns: string, time: string) => `${turns} 巻き（${time}）`,
     wheel: (teeth: number, diameter: string) => `${teeth} 歯、歯先の直径 ${diameter}`,
@@ -395,6 +476,15 @@ export const ja = {
       removed: (button: string) => `外してあります。「${button}」で、外す前の時計に戻ります。`,
       /** 故障の前の時計が書かれていない URL から、開いたとき */
       removedForGood: '開いた URL に、外す前の時計が書かれていないので、この部品は戻せません。「故障の無い時計を開く」で始め直します。',
+      /** クオーツ */
+      battery: '持ちは、この電流が続いた場合の、新しい電池での計算です。いまの電池の残りではありません。電圧は変わらないものとし、電池の中の抵抗は入れていません。',
+      crystal: 'この振動が、時計の拍になります。25°C でちょうど合うように調整した時計とし、温度はいつも 25°C としています。',
+      circuit: '水晶の振動を 2 で割ることを 15 回くり返し、1 秒に 1 回にします。そのたびに、コイルへ流す向きを入れ替えます。',
+      coil: '電流を流すと磁力が出て、ステーターを通ってローターに届きます。インダクタンスは、実物では鉄心の磁気の飽和で変わりますが、この計算では一定としています。',
+      stator: 'コイルの磁力をローターへ導きます。電流の無いときは、ローターの磁石と引き合って、決まった 2 つの向きのどちらかに止めます。止まる向きが、コイルの磁力の向きから傾いているので、回る向きが決まります。',
+      rotor: '2 極の磁石に、カナ（小さい歯車）が付いています。1 秒に半回転します。',
+      quartzTrain: 'トルクは、ローターの軸で決めた輪列の重さを、歯数の比と噛み合いの効率（仮の値）で直したものです。先の軸ほど、遅く、強くなります。',
+      sources: '（資料）は資料の値、（見積もり）は寸法からの見積もり、（仮）は桁を合わせた仮の値です。',
       heart: '針とハートカムの付いた軸です。輪列の軸に摩擦ではまっていて、ふだんは一緒に回り、ハンマーに押されると、この軸だけが回ります。摩擦の大きさは、この計算では求めていません。',
     },
   },

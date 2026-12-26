@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
-import { EscapementFigure } from './EscapementFigure';
-import type { LearnProps } from './FitScreen';
+import { CloseupFigure } from './CloseupFigure';
+import { type LearnProps, poweredBy } from './FitScreen';
 import { EnergyPanel, MetersPanel } from './MetersPanel';
 import { Panel } from './Panel';
 import { PartPanel } from './PartPanel';
@@ -22,7 +22,7 @@ export function AllScreen({ handle, reading, energy, look, text, selected, onSel
       <div className="grid items-start gap-3 lg:grid-cols-2 *:max-lg:contents">
         <div className="grid gap-3">
           <div>
-            <WatchPanel movement={movement} look={look} faults={faults} powered={reading.springTorque > 0} text={text} selected={selected} onSelect={onSelect} />
+            <WatchPanel movement={movement} look={look} faults={faults} powered={poweredBy(reading)} text={text} selected={selected} onSelect={onSelect} />
             <WhirlNote player={player} text={text} className="mt-1" />
           </div>
           <div className="max-lg:order-1">
@@ -34,8 +34,9 @@ export function AllScreen({ handle, reading, energy, look, text, selected, onSel
         </div>
         <div className="grid gap-3">
           <PartPanel player={player} reading={reading} text={text} selected={selected} onSelect={onSelect} />
-          <Panel title={text.escapement.title}>
-            <EscapementFigure movement={movement} faults={faults} text={text} className="mx-auto block h-auto w-full max-w-xl" selected={selected} onSelect={onSelect} />
+          <Panel title={movement.kind === 'quartz' ? text.motor.title : text.escapement.title}>
+            <CloseupFigure movement={movement} faults={faults} text={text} className="mx-auto block h-auto w-full max-w-xl" selected={selected} onSelect={onSelect} />
+            {movement.kind === 'quartz' ? <p className="mt-2 text-xs text-muted">{text.motor.lampNote}</p> : null}
           </Panel>
         </div>
       </div>

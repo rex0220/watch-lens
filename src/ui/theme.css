@@ -40,6 +40,16 @@
   --color-hammer: #5fd9cb;
   --color-lever: #b3e86b;
   --color-heart: #ff7c98; /* ハートカムと、針の軸 */
+  /* クオーツの、電気の部品とモーター。二番車・三番車・四番車は、機械式と同じ色 */
+  --color-battery: #d0d4e8;
+  --color-crystal: #f8f8f2; /* 拍を作るもの。テンプと同じ色 */
+  --color-circuit: #ff79c6;
+  --color-coil: #e0915a;
+  --color-stator: #8b96c6;
+  --color-rotor: #f1fa8c;
+  --color-fifth: #bd93f9;
+  --color-north: #ff5555; /* 磁石の N 極と S 極。字も書く */
+  --color-south: #8be9fd;
 
   /* 文字盤 */
   --color-dial: #f2eee1;

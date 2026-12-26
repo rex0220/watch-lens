@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { beatFrom } from '../src/engine';
-import { SAMPLE_IDS, sampleMovement } from '../src/samples';
+import { MECHANICAL_IDS, sampleMovement } from '../src/samples';
 import { type StrikeKind, STRIKES } from '../src/ui/model/sounds';
 import { isVoice, type Voice, VOICES, wave } from '../src/ui/sound/voices';
 import { startedState } from './helpers';
@@ -81,7 +81,7 @@ describe('音の種類（UI-11）', () => {
     }
   });
 
-  it.each(SAMPLE_IDS)('%s を実際の速さで動かして、音が重なっても割れない', (id) => {
+  it.each(MECHANICAL_IDS)('%s を実際の速さで動かして、音が重なっても割れない', (id) => {
     const movement = sampleMovement(id);
     for (const voice of VOICES) {
       const mixed = new Float32Array(RATE * 3);

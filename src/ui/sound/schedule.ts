@@ -1,4 +1,5 @@
 import type { Beat } from '../../engine';
+import { screenSeconds, type Speed } from '../model/player';
 import { soundsIn, type StrikeKind } from '../model/sounds';
 
 // チクタクの音を鳴らす時刻（docs/architecture.md 5.8、AD-20）。DOM も時計も使わない。時刻は、渡された音の時計の秒。
@@ -16,7 +17,7 @@ export interface Moment {
   readonly coming: Iterable<{ readonly beat: Beat; readonly until: number }>;
   /** いまのビートの初めからの秒数 */
   readonly seconds: number;
-  readonly speed: number;
+  readonly speed: Speed;
   /** 音の時計の、いまの時刻 */
   readonly now: number;
   /** 鳴らし始めてから、スピーカーに届くまでの遅れ（秒）。無線のイヤホンでは 0.2 秒を超えることがある */
@@ -48,8 +49,11 @@ export function createSchedule(): Schedule {
     },
     next({ coming, seconds, speed, now, delay }) {
       const strikes: Strike[] = [];
-      let offset = -seconds / speed - delay; // そのビートの初めの音を、鳴らし始めるまでの秒数
+      let offset: number | null = null; // そのビートの初めの音を、鳴らし始めるまでの秒数
       for (const { beat, until } of coming) {
+        // 引き伸ばす速さは段階ごとに違うので、図と同じ直し方で、画面の秒にする（5.21）
+        const shown = (inside: number): number => screenSeconds(beat, inside, speed);
+        offset ??= -shown(seconds) - delay;
         const { beat: count } = beat.start;
         if (booked === null || count > booked) {
           // 描画の時刻は数ミリ秒ゆれる。前のビートからの続きを基準にし、ずれは少しずつ直す
@@ -57,14 +61,14 @@ export function createSchedule(): Schedule {
           const follows = booked !== null && Math.abs(expected - upcoming) <= JUMP;
           const from = follows ? upcoming + (expected - upcoming) * CORRECTION : expected;
           for (const { kind, at: inside } of soundsIn(beat)) {
-            const when = from + inside / speed;
+            const when = from + shown(inside);
             // 過ぎた音と、記録にある「ストップ」より後の音は、鳴らさない
             if (when >= now && inside < until) strikes.push({ beat: count, kind, at: when });
           }
-          upcoming = from + until / speed;
+          upcoming = from + shown(until);
           booked = count;
         }
-        offset += until / speed;
+        offset += shown(until);
         if (offset >= HORIZON) break;
       }
       return strikes;

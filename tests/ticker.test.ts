@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { beatFrom, initialState, type State } from '../src/engine';
 import { sampleMovement } from '../src/samples';
-import { createPlayer, type Player } from '../src/ui/model/player';
+import { createPlayer, type MechanicalPlayer } from '../src/ui/model/player';
 import { STRIKES } from '../src/ui/model/sounds';
 import { createTicker } from '../src/ui/sound/ticker';
 import { type Voice, wave } from '../src/ui/sound/voices';
@@ -90,7 +90,7 @@ type Box = ReturnType<typeof silent>;
 const EDGE = 0.02;
 
 const small = sampleMovement('small-second-1');
-const running = (): Player => {
+const running = (): MechanicalPlayer => {
   const player = createPlayer(small);
   player.setSpeed(1);
   player.run();
@@ -98,7 +98,7 @@ const running = (): Player => {
 };
 
 /** seconds 秒ぶん、毎秒 60 回の描画で動かす。 */
-function play(player: Player, { log, ticker }: Box, seconds: number, each = (): void => {}): void {
+function play(player: MechanicalPlayer, { log, ticker }: Box, seconds: number, each = (): void => {}): void {
   for (let i = 0; i < Math.round(seconds * 60); i += 1) {
     player.advance(1 / 60, () => true);
     log.now += 1 / 60;
@@ -207,7 +207,7 @@ describe('音の予約と取り消し（UI-11・AD-20）', () => {
   });
 
   it('遅れの大きい出力先で、巻く・速さを変えるときも、鳴らし始めた音をもう一度鳴らさない', () => {
-    for (const operate of [(player: Player) => player.wind(), (player: Player) => player.setSpeed(0.1), (player: Player) => player.sync(0)]) {
+    for (const operate of [(player: MechanicalPlayer) => player.wind(), (player: MechanicalPlayer) => player.setSpeed(0.1), (player: MechanicalPlayer) => player.sync(0)]) {
       const box = start(0.3);
       const player = running();
       play(player, box, 2);
@@ -220,7 +220,7 @@ describe('音の予約と取り消し（UI-11・AD-20）', () => {
       const next = later(box)[0];
       if (next !== undefined) expect(next.voice).toBe(shown[first + before]!.voice);
       play(player, box, 6);
-      const { speed } = player;
+      const speed = Number(player.speed);
       const orders = box.log.booked
         .filter(({ at, stopped }) => !stopped && at <= box.log.now)
         // 速さを変えた後（図の 2 秒から）は、時計の中の時間がゆっくり進む

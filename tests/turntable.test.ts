@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { Movement } from '../src/engine';
-import { SAMPLE_IDS, sampleMovement } from '../src/samples';
+import type { MechanicalMovement } from '../src/engine';
+import { MECHANICAL_IDS, sampleMovement } from '../src/samples';
 import { LANGUAGES, type Language, TEXTS } from '../src/text';
 import { type Box, clipped, placeCallouts } from '../src/ui/model/callouts';
 import { dimensionsOf } from '../src/ui/model/dimensions';
@@ -15,7 +15,7 @@ import { randomNumbers } from './helpers';
 
 // 図の向きの操作と、図に重ねる力の道・寸法・名前（UI-12・5.15）
 
-const MOVEMENTS = SAMPLE_IDS.map((id) => [id, sampleMovement(id)] as const);
+const MOVEMENTS = MECHANICAL_IDS.map((id) => [id, sampleMovement(id)] as const);
 const { solid, spread } = FIRST_ORBITS;
 /** 描画のたびに each を呼びながら、seconds 秒進める */
 function run(table: Turntable, seconds: number, each = (): void => {}): void {
@@ -258,7 +258,7 @@ describe('図に重ねるもの（UI-12）', () => {
 
   /** 図を置く場所の大きさ: 「1 画面」（1440 × 900、1280 × 720）、「全部並べる」、スマートフォン（390 × 844、390 × 667） */
   const SIZES: readonly Size[] = [{ width: 885, height: 572 }, { width: 737, height: 380 }, { width: 655, height: 655 }, { width: 340, height: 340 }, { width: 340, height: 230 }];
-  const named = (movement: Movement, view: { orbit: Orbit; lens: Lens; layers: Layers }, language: Language, size: Size, selected: PartKey | null = null) => {
+  const named = (movement: MechanicalMovement, view: { orbit: Orbit; lens: Lens; layers: Layers }, language: Language, size: Size, selected: PartKey | null = null) => {
     const stack = stackOf(movement);
     const { gap } = view.orbit;
     const floors = floorsOf(movement, stack, view.layers, true);
