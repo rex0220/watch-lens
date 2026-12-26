@@ -22,11 +22,11 @@ export const OWN_TEXTS: Readonly<Record<Language, Readonly<Record<Movement['kind
       part: {
         ...ja.part,
         notes: {
-          quartzTrain: 'トルクは、ローターの軸で決めた輪列の重さを、歯数の比と噛み合いの効率で直したものです。先の軸ほど、遅く、強くなります。',
+          quartzTrain: 'トルクは、ローターの軸で決めた輪列の重さを、歯数の比と噛み合いの効率で直したものです。軸の速さは、歯数の比だけで決まります。',
           sources: '計算で求めるもののほかは、この機構で設定した値です。',
         },
       },
-      parts: { speedNote: '角度と速さは時計回りが正で、速さは平均です。トルクは、ローターの軸で決めた輪列の重さを、歯数の比と噛み合いの効率で、各軸に直したものです。力は、先の軸ほど遅く、強くなります。' },
+      parts: { speedNote: '角度と速さは時計回りが正で、速さは平均です。トルクは、ローターの軸で決めた輪列の重さを、歯数の比と噛み合いの効率で、各軸に直したものです。軸の速さは、歯数の比だけで決まります。' },
       footer: '電気とモーターの値は、この機構で設定したものです。モーターの図は、大きさの比を変えた模式図です。',
     },
   },
@@ -36,13 +36,13 @@ export const OWN_TEXTS: Readonly<Record<Language, Readonly<Record<Movement['kind
       part: {
         ...en.part,
         notes: {
-          quartzTrain: 'The torque is the load of the gear train, set at the rotor and converted by the gear ratios and the mesh efficiency. Each arbor along the way turns more slowly and more strongly.',
+          quartzTrain: 'The torque is the load of the gear train, set at the rotor and converted by the gear ratios and the mesh efficiency. The speed of each arbor depends only on the gear ratios.',
           sources: 'Apart from calculated results, these are the values set in this movement.',
         },
       },
       parts: {
         speedNote:
-          'Angles and speeds are positive clockwise, and speeds are averages. The torque is the load of the gear train, set at the rotor and converted by the gear ratios and the mesh efficiency. Each arbor along the way turns more slowly and more strongly.',
+          'Angles and speeds are positive clockwise, and speeds are averages. The torque is the load of the gear train, set at the rotor and converted by the gear ratios and the mesh efficiency. The speed of each arbor depends only on the gear ratios.',
       },
       footer: 'The electrical and motor values are the ones set in this movement. The drawing of the motor is schematic, with changed proportions.',
     },

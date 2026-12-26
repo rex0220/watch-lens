@@ -194,11 +194,23 @@ export function setHands(state: State, milliseconds: number): State {
  * 図に使うので、合わせる途中の、整数でない値も受け取る。針と一緒に回らない軸と、針だけを合わせる機構（5.22）では 0。
  */
 export function settingTurns(movement: Movement, index: number, milliseconds: number): number {
+  const times = settingTimes(movement, index);
+  return times === null ? 0 : (milliseconds / 3_600_000) * toNumber(times);
+}
+/** ミリ秒を、分数で表す細かさ。時計の 1/1024 ミリ秒は、図では見分けられない */
+const FINE = 1024;
+/** 針を合わせたぶん回った角度を表す、1 回転に満たない部分（0 以上 1 未満）。けた違いに多く回る歯車でも、歯の位置がずれないように、分数のまま求める */
+export function settingFraction(movement: Movement, index: number, milliseconds: number): number {
+  const times = settingTimes(movement, index);
+  return times === null ? 0 : fractionOfTurn({ num: times.num * BigInt(Math.round(milliseconds * FINE)), den: times.den * BigInt(3_600_000 * FINE) });
+}
+/** 針を合わせるときの、軸 index の速さが、分針の何倍か。針と一緒に回らなければ null */
+function settingTimes(movement: Movement, index: number): Pick<Ratio, 'num' | 'den'> | null {
   const minuteBody = handBody(movement, 'minute');
   const [rate, minute] = [movement.bodies[index]?.rate, movement.bodies[minuteBody]?.rate];
   const setting = settingOf(movement);
-  if (setting === null || rate === undefined || minute === undefined || !(index === minuteBody || setting.bodies.has(index))) return 0;
-  return ((milliseconds / 3_600_000) * toNumber(rate)) / toNumber(minute);
+  if (setting === null || rate === undefined || minute === undefined || !(index === minuteBody || setting.bodies.has(index))) return null;
+  return { num: rate.num * minute.den, den: rate.den * minute.num };
 }
 
 /** 歯が飛んだぶん、余分に動いた時間（秒）。pace は掛けていない。飛ぶのが分針より先（ガンギ車の側）でなければ 0 */

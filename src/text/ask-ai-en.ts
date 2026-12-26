@@ -35,7 +35,7 @@ export const askEn: AskTexts = {
     ],
     lines: ({ most }) => [
       'Write every item. Only the two marked “optional” below may be left out. Items that are not listed are not allowed.',
-      `Names and IDs have at most ${most.name} characters and no line breaks.`,
+      `Names and IDs have 1–${most.name} characters. Line breaks, tabs and other control characters, and characters that change the direction of text, are not allowed.`,
       `The whole JSON is at most ${most.bytes}, and all gears and the escape wheel together have at most ${most.teeth} teeth.`,
     ],
   },
@@ -83,6 +83,7 @@ export const askEn: AskTexts = {
       ['`winding`', 'Mainspring, ratchet wheel (a `gear`), click (in this order)', '`angle` (direction in which the click lies, seen from the ratchet wheel)', 'Winding. One in a mechanical watch'],
       ['`motor`', 'Battery, crystal, circuit, coil, stator, rotor (in this order)', '`angle` (direction of the coil seen from the rotor)', 'Motor. One in a quartz watch'],
     ],
+    lines: ({ angle }, range) => [`\`angle\` is in degrees: ${range(angle)}. 0° is at 12 o’clock, going clockwise.`],
   },
 
   rules: {

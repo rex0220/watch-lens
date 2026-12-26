@@ -121,7 +121,10 @@ export const beatsRule = ({ links }: Build): Rule => (links.some(({ type }) => t
 export function isWritable(build: Build, root: JsonNode, path: Path, rule: Rule): boolean {
   const [list, index, name] = path;
   if (rule.kind === 'only' || (list === 'parts' && name === 'module' && moduleEdits(build, root, index as number, '0') === null)) return false;
-  return nodeAt(root, path) !== null || nodeAt(root, path.slice(0, -1))?.kind === 'object';
+  const holder = nodeAt(root, path.slice(0, -1));
+  // 横と縦の欄からは、配列の数を足したり消したりできない
+  if (typeof path.at(-1) === 'number') return holder?.kind === 'array' && holder.items.length === 2;
+  return nodeAt(root, path) !== null || holder?.kind === 'object';
 }
 /** 検査の知らせの場所を、欄で直せるか。部品や接続の全体を指すものは、その枠へ移れるので true */
 export function canFix(build: Build, root: JsonNode, path: Path): boolean {

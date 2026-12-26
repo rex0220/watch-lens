@@ -13,17 +13,20 @@ interface ButtonProps {
   readonly tone?: keyof typeof TONES;
   /** 重ねると出す説明。名前だけでは働きが分かりにくいときに付ける */
   readonly note?: string;
+  /** 押せないわけなどを書いてある要素の、HTML の ID */
+  readonly describedBy?: string;
   readonly children: ReactNode;
 }
 
 /** 操作のボタン。形は Z80 Lens の ControlPanel にそろえる（UI-06）。 */
-export function Button({ onClick, disabled = false, tone = 'usual', note, children }: ButtonProps) {
+export function Button({ onClick, disabled = false, tone = 'usual', note, describedBy, children }: ButtonProps) {
   return (
     <button
       type="button"
       onClick={onClick}
       disabled={disabled}
       title={note}
+      aria-describedby={describedBy}
       className={`min-w-18 rounded border px-3 py-1.5 text-sm font-semibold disabled:cursor-not-allowed disabled:border-line disabled:text-faint ${TONES[tone]}`}
     >
       {children}

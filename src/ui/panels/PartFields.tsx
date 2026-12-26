@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
-import { accepts, type Field, LINK_FIELDS, MAX_NAME, PART_FIELDS, type Path, VERSION } from '../../engine';
+import { accepts, alongAxis, type Field, LINK_FIELDS, MAX_NAME, PART_FIELDS, type Path, VERSION } from '../../engine';
 import { beatsRule, type Build, type BuildLink, type BuildPart, chosenOf, type Chosen, type Group, groupOf, groupWith, isJson, isWritable, keyOf, linksOf, moduleEdits, modulePaths, numberText } from '../model/build';
+import { isWholeChange } from '../model/draft';
 import type { Made } from '../model/examine';
 import { type JsonEdit, type JsonNode, nodeAt, valueAt } from '../model/json-text';
 import { partColor } from '../model/parts';
@@ -51,7 +52,8 @@ interface TypedInputProps {
   readonly disabled?: boolean;
   readonly wide?: boolean;
   readonly numeric?: 'numeric' | 'decimal' | undefined;
-  readonly onWrite: (written: string) => void;
+  /** whole は、貼り付けのように、それだけで 1 回の変更か */
+  readonly onWrite: (written: string, whole: boolean) => void;
   /** 打ちかけで、まだ書けない文字がある欄。無くなったら null。描くたびに変わらない関数にする */
   readonly onPending: (path: Path | null) => void;
   readonly onLeave: () => void;
@@ -63,11 +65,12 @@ function TypedInput({ path, written, show = (each) => each, read, wrong, disable
   const id = fieldId(path);
   const current = typed !== null && typed.over === written ? typed : null;
   const marked = wrong || current?.unread === true;
-  const take = (text: string, composing: boolean): void => {
+  const take = (text: string, composing: boolean, whole: boolean): void => {
     const value = composing ? null : read(text);
     setTyped({ text, over: value ?? written, unread: value === null && !composing });
     onPending(value === null ? path : null);
-    if (value !== null && value !== written) onWrite(value);
+    // 同じ値でも書く。モジュールは、噛み合う歯車が違う値かもしれない。何も変わらなければ、履歴は増えない（model/draft.ts）
+    if (value !== null) onWrite(value, whole);
   };
   // 打ちかけのまま欄が消えたら（ほかの部品を選んだときなど）、打ちかけも無かったことにする
   useEffect(() => () => onPending(null), [onPending]);
@@ -82,8 +85,11 @@ function TypedInput({ path, written, show = (each) => each, read, wrong, disable
       disabled={disabled}
       aria-invalid={marked}
       aria-describedby={`${id}-range`}
-      onChange={({ target, nativeEvent }) => take(target.value, (nativeEvent as InputEvent).isComposing)}
-      onCompositionEnd={({ currentTarget }) => take(currentTarget.value, false)}
+      onChange={({ target, nativeEvent }) => {
+        const { isComposing, inputType } = nativeEvent as InputEvent;
+        take(target.value, isComposing, isWholeChange(inputType));
+      }}
+      onCompositionEnd={({ currentTarget }) => take(currentTarget.value, false, false)}
       onBlur={() => {
         setTyped(null);
         onPending(null);
@@ -162,7 +168,7 @@ function NumberField({ editing, path, label, field: { rule, unit }, note, teethO
         wrong={isWrong(path) || (value !== undefined && !accepts(rule, value))}
         disabled={!writable}
         numeric={rule.kind === 'integer' ? 'numeric' : 'decimal'}
-        onWrite={(written) => put(written, path)}
+        onWrite={(written, whole) => put(written, whole ? null : path)}
         onPending={onPending}
         onLeave={onLeave}
       />
@@ -195,7 +201,7 @@ function PartFieldset({ part, group, editing }: { readonly part: BuildPart; read
         {fields.length === 0 ? <p className="m-0 text-sm text-muted">{t.parts.nothing}</p> : null}
         {fields.flatMap(([name, field]) => {
           const { rule } = field;
-          if (rule.kind === 'spot') return AXES.map((axis, at) => <NumberField key={axis} editing={editing} path={path(name, at)} label={t.fields[axis]} field={{ ...field, rule: { kind: 'between', min: -rule.most, max: rule.most } }} />);
+          if (rule.kind === 'spot') return AXES.map((axis, at) => <NumberField key={axis} editing={editing} path={path(name, at)} label={t.fields[axis]} field={{ ...field, rule: alongAxis(rule) }} />);
           const shared = { editing, path: path(name), label: names[name] ?? name, field };
           if (name !== 'module') return [<NumberField key={name} {...shared} {...(name === 'teeth' ? { teethOf: group.parts.length > 1 ? partTitle(build, part.index, words) : label } : {})} />];
           const count = modulePaths(build, part.index).length;
@@ -253,7 +259,7 @@ function WholeFields({ editing }: { readonly editing: Editing }) {
           wrong={isWrong(path)}
           disabled={root.kind !== 'object'}
           wide={name === 'name'}
-          onWrite={(written) => onEdit([{ path, written }], path)}
+          onWrite={(written, whole) => onEdit([{ path, written }], whole ? null : path)}
           onPending={onPending}
           onLeave={onLeave}
         />

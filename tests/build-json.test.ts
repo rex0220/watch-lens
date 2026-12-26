@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { Path } from '../src/engine';
 import { SAMPLE_IDS, sampleJson } from '../src/samples';
 import { beginDrafts, changeDraft, type Draft, KEPT, leaveField, redoDraft, undoDraft } from '../src/ui/model/draft';
+import { fileNameFor, readFile } from '../src/ui/model/files';
 import { type JsonNode, laidOut, lineAt, MAX_BYTES, nearestNode, nodeAt, readJson, rewritten, valueAt } from '../src/ui/model/json-text';
 import { randomNumbers } from './helpers';
 
@@ -113,6 +114,36 @@ describe('機構 JSON の文字を読む（BLD-05・12）', () => {
   });
 });
 
+describe('書き出すファイル（BLD-13）', () => {
+  it('名前の、使えない文字・前後の空白と点・決まった名前を直し、60 文字までにする', () => {
+    const cases: readonly (readonly [unknown, string])[] = [
+      [' ..私の/時計. . ', '私の-時計'],
+      ['a. .b', 'a. .b'],
+      ['...', 'movement'],
+      ['CON', 'movement'],
+      ['時'.repeat(61), '時'.repeat(60)],
+      [`${'a'.repeat(59)}. b`, 'a'.repeat(59)],
+      [5, 'movement'],
+    ];
+    for (const [name, expected] of cases) expect([name, fileNameFor({ name })]).toEqual([name, `${expected}.watch-lens.json`]);
+    expect(fileNameFor(null)).toBe('movement.watch-lens.json');
+  });
+
+  it('長い名前でも、かかる時間は、長さに比例する（付録 B.37 の B2）', () => {
+    const name = `x${'.'.repeat(65_000)}x`;
+    const began = performance.now();
+    for (let i = 0; i < 5; i += 1) expect(fileNameFor({ name })).toBe('x.watch-lens.json');
+    expect(performance.now() - began).toBeLessThan(1000); // 前後を正規表現で探すと、1 回で 2 秒ほど
+  });
+
+  it('初めの BOM も、文字として残す。2 つあれば、貼り付けたときと同じく断る（付録 B.37 の B5）', async () => {
+    const read = async (text: string): Promise<unknown> => readFile(new Blob([text]));
+    expect(await read('\uFEFF{}\r\n')).toEqual({ ok: true, text: '\uFEFF{}\r\n' });
+    expect(await read('\uFEFF\uFEFF{}')).toEqual({ ok: true, text: '\uFEFF\uFEFF{}' });
+    expect([readJson('\uFEFF{}').ok, readJson('\uFEFF\uFEFF{}').ok]).toEqual([true, false]);
+  });
+});
+
 describe('値のところだけを書き換える（BLD-12）', () => {
   const text = '\uFEFF{\r\n  "name" : "時計",\n\t"parts": [ {"id":"a" , "teeth":  080e-1, "x": 1.50 } ,{ } ], "extra": [1,2]\n}\n'.replace('080e-1', '80');
   const rootOf = (written: string): JsonNode => {
@@ -172,7 +203,7 @@ describe('元に戻す・やり直す（BLD-07）', () => {
     const typed = changeDraft(changeDraft(drafts, draft('2000'), 'teeth'), draft('20'), 'teeth');
     expect(changeDraft(typed, draft(`${KEPT}`), 'teeth').past).toEqual(past);
     // 打ったまま欄を離れても、別の欄を打っても、そのまま戻しても、200 回まで
-    for (const ended of [leaveField(typed), changeDraft(typed, draft('x'))]) expect(ended.past.length).toBe(KEPT);
+    for (const ended of [leaveField(typed), changeDraft(typed, draft('x')), redoDraft(typed)]) expect(ended.past.length).toBe(KEPT);
     let steps = 0;
     for (let now = changeDraft(typed, draft('y'), 'module'); undoDraft(now).now !== now.now; now = undoDraft(now)) steps += 1;
     expect(steps).toBe(KEPT);

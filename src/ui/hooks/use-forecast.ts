@@ -26,6 +26,7 @@ export function useForecast(made: Made | null, wait: number): Outlook | null {
     const { work } = held.current;
     let timer = 0;
     const run = (): void => {
+      if (known.has(key)) return refresh(); // 待つ間に、同じ機構の計算が、ほかで終わった
       const deadline = performance.now() + SLICE;
       do {
         const { done, value } = work.next();

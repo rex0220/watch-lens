@@ -16,13 +16,13 @@ import { fileNameFor, readFile } from '../model/files';
 import { MAX_BYTES, nearestNode, type JsonEdit, rewritten } from '../model/json-text';
 import { isStopwatch, layerSide } from '../model/look';
 import type { PartKey } from '../model/parts';
-import { fieldId, partTitle, type Target, wordsFor } from '../model/places';
+import { fieldId, partTitle, type Target, type Words, wordsFor } from '../model/places';
 import { createPlayer } from '../model/player';
 import { jsonOf, type Machine, modelMachine } from '../model/source';
 import { kilobytes, specRows } from '../model/spec';
 import { AskPanel } from './AskPanel';
 import { Button, Segments } from './Button';
-import { CheckPanel, type Findings, firstTarget } from './CheckPanel';
+import { CheckPanel, type Findings, firstTarget, VERDICT } from './CheckPanel';
 import { JsonField, type JsonHandle } from './JsonField';
 import { FigureNote, OrbitControls, StanceChoice } from './OrbitControls';
 import { Panel } from './Panel';
@@ -99,15 +99,18 @@ export function BuildScreen({ draft, machine, turn, language, onRun }: BuildScre
   const rowsOf = (of: Made, seen: typeof outlook) => specRows(of.movement, specOf(of.movement), seen ?? 'working', words);
   const base = model === null ? t.spec.noBase : made !== null && model.movement.kind !== made.movement.kind ? t.spec.otherKind(text.name(model.movement.name)) : { name: text.name(model.movement.name), rows: rowsOf(model, modelOutlook) };
 
-  /** 打ちかけで、まだ書けない文字のある欄。ある間は、動かせない */
+  /** 打ちかけか、日本語の変換中で、まだ書けない文字のある欄。ある間は、動かせない */
   const [pending, setPending] = useState<Path | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  /** 知らせ。言語を替えたら、文も替わるように、文を作る関数で持つ */
+  const [notice, setNotice] = useState<{ readonly tell: (words: Words) => string } | null>(null);
   const [aim, setAim] = useState<Target | null>(null);
   /** もう移ったもの。押すたびに 1 回だけ移り、その後に JSON を変えても、動かさない */
   const aimed = useRef<Target | null>(null);
   const [open, setOpen] = useState(false);
   const json = useRef<JsonHandle>(null);
   const files = useRef<HTMLInputElement>(null);
+  /** 選んだファイルの番号。いちばん新しいものだけを使う */
+  const picked = useRef(0);
 
   const change = (next: Partial<Draft>, typing: string | null = null): void => {
     setNotice(null);
@@ -155,13 +158,18 @@ export function BuildScreen({ draft, machine, turn, language, onRun }: BuildScre
   const [source, setSource] = useState<SampleId | typeof RUNNING>(() => (against !== null && COPIED.includes(against) ? against : COPIED[0]!));
   const from = source === RUNNING && copied === null ? COPIED[0]! : source;
   /** 作りかけをまるごと替えて、知らせる。同じものなら「元に戻す」で戻る先が無いので、そう言う */
-  const replace = (next: Draft, name: string, done: (name: string) => string): void => {
+  const replace = (next: Draft, done: 'copied' | 'loaded', name: (words: Words) => string): void => {
     const before = draft.read().drafts.now;
     draft.change(next);
-    setNotice((before === draft.read().drafts.now ? t.notices.same : done)(name));
+    const told = before === draft.read().drafts.now ? 'same' : done;
+    setNotice({ tell: (now) => now.t.notices[told](name(now)) });
   };
   const copy = (): void => {
-    replace(from === RUNNING ? { text: jsonOf(machine), against: machine.against } : copyOf(from), from === RUNNING ? (copied ?? '') : text.name(modelMachine(from).movement.name), t.notices.copied);
+    const { source: origin, movement } = from === RUNNING ? machine : modelMachine(from);
+    replace(from === RUNNING ? { text: jsonOf(machine), against: machine.against } : copyOf(from), 'copied', (now) => {
+      const name = now.text.name(movement.name);
+      return origin.kind === 'model' ? name : now.text.machine[origin.kind](name);
+    });
     draft.show({ chosen: null });
   };
   const save = (): void => {
@@ -174,19 +182,26 @@ export function BuildScreen({ draft, machine, turn, language, onRun }: BuildScre
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
   };
   const load = async (file: File): Promise<void> => {
+    const turnOf = (picked.current += 1);
     const result = await readFile(file);
+    if (turnOf !== picked.current) return; // 読む間に、ほかのファイルを選んだ
     if (!result.ok) {
-      setNotice({ 'too-large': t.notices.tooLarge(kilobytes(MAX_BYTES)), 'not-text': t.notices.notText, unreadable: t.notices.unreadableFile }[result.why]);
+      const { why: reason } = result;
+      setNotice({ tell: ({ t: { notices } }) => ({ 'too-large': notices.tooLarge(kilobytes(MAX_BYTES)), 'not-text': notices.notText, unreadable: notices.unreadableFile })[reason] });
       return;
     }
-    replace({ text: result.text, against: draft.read().drafts.now.against }, file.name, t.notices.loaded);
+    replace({ text: result.text, against: draft.read().drafts.now.against }, 'loaded', () => file.name);
   };
   const center = (centering: Centering): void => {
     if (build === null) return;
     const { hand, module, angle } = centering;
     change({ text: centering.text });
-    const gears = module.gears.map((index) => partTitle(build, index, words)).join(text.part.and);
-    setNotice(t.check.centered(t.parts.hands[hand], [String(module.from), digits(module.to, 6)], gears, [digits(angle.from, 6), digits(angle.to, 6)]));
+    setNotice({
+      tell: (now) => {
+        const gears = module.gears.map((index) => partTitle(build, index, now)).join(now.text.part.and);
+        return now.t.check.centered(now.t.parts.hands[hand], [String(module.from), digits(module.to, 6)], gears, [digits(angle.from, 6), digits(angle.to, 6)]);
+      },
+    });
   };
   const onKeyDown = (event: KeyboardEvent): void => {
     if (!(event.ctrlKey || event.metaKey) || event.altKey || event.nativeEvent.isComposing) return;
@@ -238,6 +253,7 @@ export function BuildScreen({ draft, machine, turn, language, onRun }: BuildScre
           <Button
             tone="run"
             disabled={made === null || pending !== null}
+            describedBy={VERDICT}
             onClick={() => {
               if (made === null) return;
               draft.settle();
@@ -291,7 +307,7 @@ export function BuildScreen({ draft, machine, turn, language, onRun }: BuildScre
           />
         </div>
         <p role="status" className={`m-0 text-sm text-changed ${notice === null ? '' : 'mt-1.5'}`}>
-          {notice}
+          {notice?.tell(words)}
         </p>
         {stored === 'ok' ? null : (
           <div role="alert" className="mt-1.5 flex flex-wrap items-center gap-2 text-sm text-changed">
@@ -364,14 +380,14 @@ export function BuildScreen({ draft, machine, turn, language, onRun }: BuildScre
             {tab === 'parts' ? (
               <PartFields editing={editing} chosen={chosen} onChoose={(next) => draft.show({ chosen: next })} made={pictured} onJson={() => goTo({ tab: 'json', path: [] })} words={words} />
             ) : tab === 'json' ? (
-              <JsonField handle={json} text={written} wrong={trouble !== null} onChange={(next, whole) => change({ text: next }, whole ? null : 'json')} onLeave={draft.leave} words={words} />
+              <JsonField handle={json} text={written} wrong={trouble !== null} onChange={(next, whole) => change({ text: next }, whole ? null : 'json')} onPending={setPending} onLeave={draft.leave} words={words} />
             ) : (
               <AskPanel text={askText(examined, build, found, words)} onPaste={() => goTo({ tab: 'json', path: [], all: true })} words={words} />
             )}
           </Panel>
         </div>
         <div className="grid">
-          <CheckPanel findings={findings} rows={made === null ? null : rowsOf(made, outlook)} base={base} centerings={centerings} onCenter={center} onSpot={goTo} words={words} />
+          <CheckPanel findings={findings} unfinished={pending !== null} rows={made === null ? null : rowsOf(made, outlook)} base={base} centerings={centerings} onCenter={center} onSpot={goTo} words={words} />
         </div>
       </main>
       <footer className="py-1.5 text-xs text-muted">{text.footer}</footer>

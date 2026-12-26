@@ -20,10 +20,10 @@ export function remember(key: string, value: string): boolean {
   }
 }
 
-/** ほかのタブが、その設定を書いたら知らせる。消したときは知らせない。戻り値は、やめる関数 */
-export function onWritten(key: string, tell: () => void): () => void {
+/** ほかのタブが、その設定を書いたら、書いた値を知らせる。消したときは知らせない。戻り値は、やめる関数 */
+export function onWritten(key: string, tell: (value: string) => void): () => void {
   const listen = ({ key: changed, newValue }: StorageEvent): void => {
-    if (changed === PREFIX + key && newValue !== null) tell();
+    if (changed === PREFIX + key && newValue !== null) tell(newValue);
   };
   addEventListener('storage', listen);
   return () => removeEventListener('storage', listen);

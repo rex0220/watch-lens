@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { beatFrom, createSession, energyOf, initialState, inspect, type Knob, KNOBS, springTorque, toNumber } from '../src/engine';
 import { happeningOf, skipped } from '../src/explain';
 import { MECHANICAL_IDS, sampleMovement } from '../src/samples';
-import { isLanguage, LANGUAGES, type Language, languageFor, tellHappening, tellScene, type Text, TEXTS } from '../src/text';
+import { isLanguage, LANGUAGES, type Language, languageFor, tellHappening, tellScene, type Text, TEXTS, textsFor } from '../src/text';
 import { digits, fixed, withUnit } from '../src/text/format';
 import type { EffectKey } from '../src/text/ja';
 import { createPlayer, type MechanicalPlayer } from '../src/ui/model/player';
@@ -67,6 +67,19 @@ describe('2 つの言語の辞書（UI-04）', () => {
       );
     expect(missing(ja)).toEqual([]);
     expect(missing(en)).toEqual([]);
+  });
+
+  it('英語では、1 のときに単数形にする（付録 B.37 の C11）', () => {
+    expect([en.part.reserve('1', '7 h'), en.part.reserve('0.5', '3 h'), en.meters.reserveText('0.5', 1), en.meters.reserveText('0.5', 7)]).toEqual(['1 turn (7 h)', '0.5 turns (3 h)', '0.5 / 1 turn', '0.5 / 7 turns']);
+    expect([en.part.wheel(1, '3 mm'), en.part.wheel(15, '3 mm')]).toEqual(['1 tooth, 3 mm across the tips', '15 teeth, 3 mm across the tips']);
+    expect(en.happening.wind(1, '1', ['0', '1'], ['0.1', '0.2'])).toContain('(1 turn) and wound the mainspring from 0 to 1 turn.');
+  });
+
+  it('自分のクオーツでは、先の軸ほど遅く強いとは書かない。速く弱くなる輪列も作れる（BLD-08・BLD-09、付録 B.37 の C5）', () => {
+    for (const language of languages) {
+      const texts = [true, false].map((model) => textsFor(language, 'quartz', model)).map(({ part, parts }) => `${part.notes.quartzTrain} ${parts.speedNote}`);
+      expect(texts.map((each) => /遅く、強く|more slowly and more strongly/.test(each))).toEqual([true, false]);
+    }
   });
 
   it('故障の文も、渡した値を落とさずに書く（LAB-11）', () => {

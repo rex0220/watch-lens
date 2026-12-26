@@ -45,6 +45,8 @@ export const buildJa = {
     /** その軸の歯車どうしを区別しないで呼ぶときの、軸の名前 */
     onAxis: (gear: string, axis: string) => `${gear}（${axis}の軸）`,
     withId: (name: string, id: string) => `${name}〔${id}〕`,
+    /** 同じ ID の部品が、ほかにもあるとき */
+    sameId: (id: string, n: number) => `${id}、${n} 番目の部品`,
     mesh: (one: string, two: string) => `噛み合い: ${one} → ${two}`,
     /** 決まった部品をつなぐ接続と、同じ軸のつながり */
     connections: { fixed: '同じ軸の部品のつながり', slip: '摩擦のつながり', escapement: 'アンクルとテンプの置き方', winding: 'コハゼの置き方', stopwatch: 'ストップウォッチの組', motor: 'コイルの置き方' } as Readonly<Record<string, string>>,
@@ -121,6 +123,8 @@ export const buildJa = {
     warned: (count: number) => `△ 動かせます（注意 ${count} 件）`,
     refused: (count: number) => `✕ 動かせません（${count} 件）`,
     unread: '✕ 動かせません（JSON を読めません）',
+    /** 検査は通っているが、書きかけの欄がある */
+    unfinished: '… 入力の途中なので、まだ動かせません',
     /** 読み上げる、動かせるかどうか */
     able: 'この機構は、動かせます。',
     unable: 'この機構は、動かせません。',

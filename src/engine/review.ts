@@ -55,9 +55,11 @@ function reviewDefinition(definition: MovementDefinition): readonly Diagnostic[]
 /** 歯車の比だけで決まる、分針のずれ。times は本来の何倍の速さか、daily は 1 日に進む秒数で、12 時間以上ずれるなら null。1 時間にちょうど 1 回転するなら、ぜんたいが null */
 export function gearDrift(movement: Movement): { readonly times: number; readonly daily: number | null } | null {
   if (isPaced(movement)) return null;
-  const times = toNumber(paceOf(movement));
-  const daily = DAY * (times - 1);
-  return { times, daily: Math.abs(daily) < DAY / 2 ? daily : null };
+  const pace = paceOf(movement);
+  // 小数に直すと 1 になる比もあるので、分数のまま 1 を引く
+  const ahead = pace.num - pace.den;
+  const near = 2n * (ahead < 0n ? -ahead : ahead) < pace.den;
+  return { times: toNumber(pace), daily: near ? toNumber(ratio(ahead * BigInt(DAY), pace.den)) : null };
 }
 
 /** 針の速さ・中心・針合わせと、振動数 */
@@ -110,16 +112,18 @@ export function checkMovement(json: unknown): CheckResult {
 const secondsFor = ({ beatsPerHour }: Movement, beats: number): number => (beats * 3600) / beatsPerHour;
 
 /** 動かしてみて分かったこと。機械式だけ */
-export function reviewForecast(definition: MovementDefinition, movement: MechanicalMovement, { amplitude, settled, end }: Forecast): readonly Diagnostic[] {
+export function reviewForecast(definition: MovementDefinition, movement: MechanicalMovement, { amplitude, after, settled, end }: Forecast): readonly Diagnostic[] {
   const { found, report } = collector();
   const balance = partPath(definition, ({ type }) => type === 'balance');
   const [min, max] = CHECKED.amplitude;
-  if (end !== null && end.reason !== 'mainspring-empty') {
+  const spring = partPath(definition, ({ type }) => type === 'mainspring');
+  // ほどけ切るのは、ふつうの終わり方。ただし、満巻きでも 1 ビートに足りなければ、動き出さない
+  if (end !== null && (end.reason !== 'mainspring-empty' || end.beat === 0)) {
     const works = partPath(definition, ({ type }) => type === 'mainspring' || type === 'pallet_fork' || type === 'escapement_wheel');
-    report('warning', { code: 'stops', reason: end.reason, seconds: secondsFor(movement, end.beat), amplitude: end.amplitude }, ...balance, ...works);
+    report('warning', { code: 'stops', reason: end.reason, seconds: secondsFor(movement, end.beat), amplitude: end.amplitude }, ...(end.reason === 'mainspring-empty' ? spring : [...balance, ...works]));
   }
-  if (end === null) report('warning', { code: 'unsure', why: settled ? 'long' : 'quality' }, ...(settled ? partPath(definition, ({ type }) => type === 'mainspring') : balance));
-  if (amplitude !== null && !(amplitude >= min && amplitude <= max)) report('warning', { code: 'out-of-accuracy', of: 'amplitude', value: amplitude, min, max }, ...balance);
+  if (end === null) report('warning', { code: 'unsure', why: settled ? 'long' : 'quality' }, ...(settled ? spring : balance));
+  if (amplitude !== null && !(amplitude >= min && amplitude <= max)) report('warning', { code: 'out-of-accuracy', of: 'amplitude', value: amplitude, after: settled ? null : after, min, max }, ...balance);
   return found;
 }
 

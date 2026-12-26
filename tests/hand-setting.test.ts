@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { beatFrom, type Gear, inspect, type MechanicalMovement, poseAt, settingTurns, type State } from '../src/engine';
+import { beatFrom, type Gear, initialState, inspect, type MechanicalMovement, poseAt, settingTurns, type State } from '../src/engine';
 import { MECHANICAL_IDS, sampleMovement } from '../src/samples';
 import { tellHappening, tellScene, TEXTS } from '../src/text';
 import { handAngle } from '../src/ui/model/dial';
@@ -11,7 +11,7 @@ import { bodyKey, gearsOf } from '../src/ui/model/parts';
 import { createPlayer, type MechanicalPlayer } from '../src/ui/model/player';
 import { storyOf } from '../src/ui/model/story';
 import { handBlurred, teethBlurred } from '../src/ui/model/whirl';
-import { CLOCK_IDS, randomNumbers } from './helpers';
+import { altered, CLOCK_IDS, fixed, gear, type Json, mesh, randomNumbers } from './helpers';
 
 // 針を合わせるとき、日の裏の歯車も針と一緒に回る（UI-10、docs/architecture.md 5.20）。
 
@@ -113,6 +113,36 @@ describe('歯車の角度（UI-10・AD-36）', () => {
         expect(off(gap - handAngle(movement, kind, 0, 0), 360)).toBeLessThan(1e-7);
       }
     }
+  });
+});
+
+describe('けた違いの比の歯車（BLD-09、付録 B.37 の A2）', () => {
+  /** 筒カナと同じ軸から、997 対 1 で 7 回増やした、日の裏の輪列 */
+  const wild = altered('small-second', (json) => {
+    json.parts.push(gear('a0', 997, 0.001));
+    json.connections.find(({ type, parts }: Json) => type === 'fixed' && parts.includes('cannon-pinion')).parts.push('a0');
+    for (let i = 1; i <= 7; i += 1) {
+      json.parts.push(gear(`b${i}`, 1, 0.001), gear(`a${i}`, 997, 0.001));
+      json.connections.push(mesh(`a${i - 1}`, `b${i}`), fixed(`b${i}`, `a${i}`));
+    }
+  }) as MechanicalMovement;
+
+  it('針を合わせた後も、合わせている途中も、どの噛み合いの歯と谷もそろう', () => {
+    const phases = toothPhases(wild);
+    const beat = beatFrom(wild, initialState(wild));
+    if (typeof beat === 'string') throw new Error(beat);
+    expect(slipping(wild).map(({ gear: { id } }) => id)).toContain('a7');
+    const pose = poseAt(wild, beat, 0);
+    for (const hands of [1000, 1, 12 * HOUR, DAY - 1, 123.456, 86_399_999.9]) {
+      const angle = (each: Gear, body: number): number => pose.bodies[body]! + slippedAngle(wild, each, body, hands) + (phases.get(each.id) ?? 0);
+      for (const { gears, bodies, angle: toward } of wild.meshes) {
+        const [a, b] = [((toward - angle(gears[0], bodies[0])) * gears[0].teeth) / 360, ((toward + 180 - angle(gears[1], bodies[1])) * gears[1].teeth) / 360];
+        expect([hands, gears.map(({ id }) => id), off(a + b - 0.5, 1) < 1e-9]).toEqual([hands, gears.map(({ id }) => id), true]);
+      }
+    }
+    // 1 秒ぶんの余りは、分数で求めた値と同じ。7 段目は 997 の 7 乗 ÷ 3,600 回転
+    const seventh = slippedAngle(wild, gearNamed(wild, 'a7').gear, gearNamed(wild, 'a7').body, 1000);
+    expect(off(seventh - (-Number(997n ** 7n % 3600n) / 3600) * 360, 360)).toBeLessThan(1e-9);
   });
 });
 

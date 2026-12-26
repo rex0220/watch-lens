@@ -47,9 +47,20 @@ describe('項目の表（AD-49）', () => {
     }
   });
 
+  it('接続の向きの範囲と、名前と ID に使えない文字も書く。書いたとおりに、検査で断る（付録 B.37 の C7）', () => {
+    const [ja, en] = [ask(PLAIN, 'ja'), ask(PLAIN, 'en')];
+    for (const line of ['`angle` は、0 以上、360 未満の度で書きます。', '名前と ID は、1〜40 文字です。改行・タブなどの制御文字と、文字の向きを変える文字は使えません。']) expect(ja).toContain(line);
+    for (const line of ['`angle` is in degrees: 0 or more, below 360.', 'Names and IDs have 1–40 characters. Line breaks, tabs and other control characters, and characters that change the direction of text, are not allowed.']) expect(en).toContain(line);
+    const able = (change: (json: Json) => void): boolean => examine(changed(change)).made !== null;
+    const angle = (value: number) => able((json) => (json.connections.find(({ type }: Json) => type === 'winding').angle = value));
+    expect([0, 359.999, 360, -1].map(angle)).toEqual([true, true, false, false]);
+    const named = (name: string) => able((json) => (json.name = name));
+    expect(['a', 'a'.repeat(40), '', 'a'.repeat(41), 'a\tb', 'a\nb', 'a\u202eb'].map(named)).toEqual([true, true, false, false, false, false, false]);
+  });
+
   it('日本語と英語で、決まりの数がそろっている。英語の文に、機構の名前のほかの日本語が無い', () => {
-    const facts = { format: 'f', version: 1, most: { name: 1, parts: 1, connections: 1, teeth: 1, bytes: '1 KB' }, beats: { kind: 'integer', min: 1, max: 2 }, efficiency: { kind: 'between', min: 0, max: 1 }, gap: 0.01, amplitude: [1, 2] } as const;
-    const [ja, en] = [ASK_TEXTS.ja, ASK_TEXTS.en].map((t) => [t.answer.lines.length, t.form.rows(facts, () => '').length, t.form.lines(facts).length, t.parts.lines.length, t.links.rows(facts, () => '').map((row) => row.length), t.rules.sections(facts).map(({ lines }) => lines.length)]);
+    const facts = { format: 'f', version: 1, most: { name: 1, parts: 1, connections: 1, teeth: 1, bytes: '1 KB' }, beats: { kind: 'integer', min: 1, max: 2 }, efficiency: { kind: 'between', min: 0, max: 1 }, angle: { kind: 'angle' }, gap: 0.01, amplitude: [1, 2] } as const;
+    const [ja, en] = [ASK_TEXTS.ja, ASK_TEXTS.en].map((t) => [t.answer.lines.length, t.form.rows(facts, () => '').length, t.form.lines(facts).length, t.parts.lines.length, t.links.rows(facts, () => '').map((row) => row.length), t.links.lines(facts, () => '').length, t.rules.sections(facts).map(({ lines }) => lines.length)]);
     expect(en).toEqual(ja);
     expect(JAPANESE.exec(ask(PLAIN, 'en').replace(/^```[\s\S]*?^```$/gm, ''))).toBeNull();
   });
@@ -69,6 +80,13 @@ describe('例と、いまの機構（BLD-15）', () => {
       expect(JSON.parse(now!.body)).toEqual(JSON.parse(text));
       expect(checks!.body).toBe(`- ${ASK_TEXTS[language].data.clean}`);
     }
+  });
+
+  it('計算できないほど大きな数も、null にしない（付録 B.37 の C8）', () => {
+    const text = PLAIN.replace('"teeth": 75', '"teeth": 1e999');
+    const [, , now, checks] = blocks(ask(text));
+    expect([now!.body.includes('null'), JSON.parse(now!.body)]).toEqual([false, JSON.parse(text)]);
+    expect(checks!.body).toContain('整数にしてください');
   });
 
   it('検査の結果は、画面と同じ文で、場所は JSON の道も書く。50 件を超えたら、残りは数だけ', () => {

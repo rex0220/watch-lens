@@ -49,13 +49,16 @@ export function* forecast(movement: MechanicalMovement): Generator<undefined, Fo
   }
   const start = initialState(movement);
   const total = beatsLeft(movement, start);
+  // 満巻きでも 1 ビートに足りなければ、動かした値は無い
+  if (total === 0) return { amplitude: null, dailyRate: null, after: 0, settled: false, end: endAt(start, 'mainspring-empty') };
   const settling = Math.ceil(SETTLING * movement.escapement.balance.quality);
   const after = Math.min(settling, LONGEST, total);
   const first = yield* run(start, after);
   if (first.reason !== null) return { amplitude: null, dailyRate: null, after: first.state.beat, settled: false, end: endAt(first.state, first.reason) };
   const { amplitude, dailyRate } = inspect(movement, first.state);
   const found = { amplitude, dailyRate, after, settled: after === settling };
-  if (settling > LONGEST) return { ...found, end: null };
+  // 落ち着くより前でも、ほどけ切るまで動かし終えていれば、終わり方は分かっている
+  if (settling > LONGEST && after < total) return { ...found, end: null };
 
   /** good までは動く。over ビートまでに、ほどけ切るか、止まる */
   let [good, over] = [first.state, total];

@@ -347,8 +347,10 @@ export type Problem =
   | { readonly code: 'hand-speed'; readonly hand: 'hour' | 'second'; readonly times: number }
   /** distance: 分針の軸からの長さ（mm） */
   | { readonly code: 'off-center'; readonly hand: 'hour' | 'second'; readonly distance: number }
-  /** 計算の誤差を確かめた範囲（ENG-05）の外。beats: 1 時間の振動数、amplitude: 落ち着いた振り角（度） */
-  | { readonly code: 'out-of-accuracy'; readonly of: 'beats' | 'amplitude'; readonly value: number; readonly min: number; readonly max: number }
+  /** 計算の誤差を確かめた範囲（ENG-05）の外。1 時間の振動数 */
+  | { readonly code: 'out-of-accuracy'; readonly of: 'beats'; readonly value: number; readonly min: number; readonly max: number }
+  /** 同じく、振り角（度）。after: まだ落ち着いていなければ、そこまでに動かしたビートの数 */
+  | { readonly code: 'out-of-accuracy'; readonly of: 'amplitude'; readonly value: number; readonly after: number | null; readonly min: number; readonly max: number }
   /** seconds: 動き始めてから、止まるまでの時間（秒）。初めから動かなければ 0。amplitude: 止まる前の振り角（度） */
   | { readonly code: 'stops'; readonly reason: StopReason; readonly seconds: number; readonly amplitude: number }
   /** 途中で止まるかを確かめていない。quality: 振り角の落ち着くまでが長い、long: 動く時間がとても長い */

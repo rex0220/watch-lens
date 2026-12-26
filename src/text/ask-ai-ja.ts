@@ -14,6 +14,8 @@ export interface AskFacts {
   readonly beats: Rule;
   /** 噛み合いの効率の範囲 */
   readonly efficiency: Rule;
+  /** 接続の向きの範囲 */
+  readonly angle: Rule;
   /** 同じ中心・同じ場所とみなす、軸のずれ（mm） */
   readonly gap: number;
   /** 計算の誤差を確かめた振り角（度） */
@@ -52,7 +54,7 @@ export const askJa = {
     ],
     lines: ({ most }: AskFacts): readonly string[] => [
       'どの項目も書いてください。省けるのは、下の表に「省ける」とある 2 つだけです。表に無い項目は書けません。',
-      `名前と ID は、${most.name} 文字までです。改行は使えません。`,
+      `名前と ID は、1〜${most.name} 文字です。改行・タブなどの制御文字と、文字の向きを変える文字は使えません。`,
       `全体の大きさは ${most.bytes} まで、歯車とガンギ車の歯の合計は ${most.teeth} までです。`,
     ],
   },
@@ -100,6 +102,7 @@ export const askJa = {
       ['`winding`', 'ゼンマイ、角穴車（`gear`）、コハゼ（この順）', '`angle`（角穴車から見て、コハゼを置く向き）', '巻き上げ。機械式に 1 つ'],
       ['`motor`', '電池、水晶、回路、コイル、ステーター、ローター（この順）', '`angle`（ローターから見た、コイルの向き）', 'モーター。クオーツに 1 つ'],
     ],
+    lines: ({ angle }: AskFacts, range: (rule: Rule) => string): readonly string[] => [`\`angle\` は、${range(angle)}の度で書きます。12 時が 0° の時計回りです。`],
   },
 
   rules: {

@@ -23,6 +23,8 @@ export interface Findings {
   /** 動かせるか */
   readonly able: boolean;
 }
+/** 検査の見出しの、HTML の ID。動かすボタンの説明にもなる */
+export const VERDICT = 'build-verdict';
 
 /** 動かせない、いちばん上のわけ。無ければ null */
 export const firstTarget = ({ trouble, build, found }: Findings, words: Words): Target | null => {
@@ -33,6 +35,8 @@ export const firstTarget = ({ trouble, build, found }: Findings, words: Words): 
 
 interface CheckPanelProps {
   readonly findings: Findings;
+  /** 書きかけで、まだ作りかけに入っていない文字があるか。ある間は、検査を通っていても動かせない */
+  readonly unfinished: boolean;
   /** 値の表。動かせる機構が無ければ null */
   readonly rows: readonly SpecRow[] | null;
   /** 比べるモデルの値と名前。並べられなければ、そのわけ */
@@ -45,14 +49,14 @@ interface CheckPanelProps {
 
 const ROW = 'w-full rounded px-1 py-0.5 text-left text-sm hover:bg-raised';
 
-export function CheckPanel({ findings, rows, base, centerings, onCenter, onSpot, words }: CheckPanelProps) {
+export function CheckPanel({ findings, unfinished, rows, base, centerings, onCenter, onSpot, words }: CheckPanelProps) {
   const { text, trouble, build, found, able } = findings;
   const { t: { check: t, spec }, language } = words;
   const cautions = found.filter(({ severity }) => severity === 'warning').length;
-  const verdict = trouble !== null ? t.unread : !able ? t.refused(found.length - cautions) : cautions > 0 ? t.warned(cautions) : t.ok;
+  const verdict = trouble !== null ? t.unread : !able ? t.refused(found.length - cautions) : unfinished ? t.unfinished : cautions > 0 ? t.warned(cautions) : t.ok;
   return (
-    <Panel fill="md:min-h-40" title={t.title} aside={<p className={`m-0 text-sm font-semibold ${!able ? 'text-error' : cautions > 0 ? 'text-changed' : 'text-ok'}`}>{verdict}</p>}>
-      {/* 打つたびには読み上げず、動かせるかどうかが変わったときだけ読み上げる */}
+    <Panel fill="md:min-h-40" title={t.title} aside={<p id={VERDICT} className={`m-0 text-sm font-semibold ${!able ? 'text-error' : unfinished || cautions > 0 ? 'text-changed' : 'text-ok'}`}>{verdict}</p>}>
+      {/* 打つたびには読み上げず、検査の合否が変わったときだけ読み上げる。書きかけの間のことは、動かすボタンの説明で伝える */}
       <p role="status" className="sr-only">
         {able ? t.able : t.unable}
       </p>

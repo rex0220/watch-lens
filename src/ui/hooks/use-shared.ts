@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { OwnRefusal } from '../../share';
+import { MAX_URL, type OwnRefusal } from '../../share';
 import type { Figure, Layout } from '../model/look';
 import { pack } from '../model/pack';
 import type { Player } from '../model/player';
@@ -43,7 +43,9 @@ export function addressOf({ source }: Machine, packed: Packed, player: Player, l
   }
   if (packed.state !== 'ready') return packed.state;
   const made = ownText(packed.text, player, look, figure, layout);
-  return typeof made === 'string' ? made : address(made.text);
+  if (typeof made === 'string') return made;
+  const whole = address(made.text);
+  return whole.address.length > MAX_URL ? 'too-large' : whole;
 }
 
 /** 縮めた機構。コピーは、押したその場で終えないと、断るブラウザーがあるので、動かし始めたときに縮めておく */

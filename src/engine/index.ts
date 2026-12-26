@@ -3,7 +3,7 @@
 // 純粋な TypeScript だけを置く。React・DOM・ブラウザーの API・時計・乱数を使わない（要件 ENG-01・ENG-02）。
 export { type Ratio, ratio, toNumber, ZERO } from './ratio';
 export type * from './movement/types';
-export { accepts, BEATS_PER_HOUR, type Field, type FieldOf, LINK_FIELDS, MAX_CONNECTIONS, MAX_NAME, MAX_PARTS, PART_FIELDS, type Unit } from './movement/fields';
+export { accepts, alongAxis, BEATS_PER_HOUR, type Field, type FieldOf, LINK_FIELDS, MAX_CONNECTIONS, MAX_NAME, MAX_PARTS, PART_FIELDS, type Unit } from './movement/fields';
 export { FORMAT, parseMovement, type ParseResult, SETS, VERSION } from './movement/parse';
 export {
   type Body,
@@ -42,6 +42,7 @@ export {
   remainingTurns,
   roomTeeth,
   setHands,
+  settingFraction,
   settingTurns,
   springTorque,
   type Held,

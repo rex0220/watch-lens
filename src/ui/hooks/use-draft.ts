@@ -66,7 +66,23 @@ export function createDraftBox(): DraftBox {
     bench = { ...bench, ...next };
     for (const listener of listeners) listener();
   };
-  const save = (now: Draft): Stored => (remember(KEY, savedText(now)) ? 'ok' : 'failed');
+  /** このタブが最後に読んだか書いた、保存の中身。これと違うものが保存されていれば、ほかのタブが書いている */
+  let known: string | null = null;
+  /** 知らせで届いた、ほかのタブの書いたもの。このタブが上書きした後に届くこともあるので、値も持つ */
+  let told: string | null = null;
+  /** 保存してある、ほかのタブの書いたもの。無ければ null */
+  const others = (): string | null => {
+    const now = recall(KEY);
+    return now === known ? null : now;
+  };
+  const write = (now: Draft): Stored => {
+    const text = savedText(now);
+    if (!remember(KEY, text)) return 'failed';
+    [known, told] = [text, null];
+    return 'ok';
+  };
+  /** 保存する。ほかのタブの知らせがまだ届いていないこともあるので、書く直前に、保存の中身を確かめる */
+  const save = (now: Draft): Stored => (others() === null ? write(now) : 'elsewhere');
   /** 履歴を動かす。中身が変わったら、保存する。ほかのタブが書いた後は、どちらを残すか選ぶまで、保存しない */
   const move = (drafts: Drafts): void => {
     if (drafts === bench.drafts) return;
@@ -87,6 +103,7 @@ export function createDraftBox(): DraftBox {
     enter(machine) {
       if (begun) return;
       const written = recall(KEY);
+      [known, told] = [written, null];
       const saved = written === null ? null : readSaved(written);
       begun = saved !== null;
       put({ drafts: beginDrafts(saved ?? copyOf(startingModel(machine))), stored: written !== null && saved === null ? 'unreadable' : 'ok' });
@@ -99,14 +116,23 @@ export function createDraftBox(): DraftBox {
       begun = true;
     },
     adopt() {
-      const saved = readSaved(recall(KEY) ?? '');
-      if (saved === null) return put({ stored: 'unreadable' });
+      // 保存してあるものが、いちばん新しい。このタブが上書きしてしまった後なら、知らせで届いたもの
+      const theirs = others() ?? told;
+      const saved = readSaved(theirs ?? '');
+      if (saved === null) {
+        known = recall(KEY); // 次に変えたら、読めないものを置き換える
+        return put({ stored: 'unreadable' });
+      }
       begun = true;
-      put({ drafts: changeDraft(bench.drafts, saved), stored: 'ok' });
+      put({ drafts: changeDraft(bench.drafts, saved), stored: write(saved) });
     },
-    keep: () => put({ stored: save(bench.drafts.now) }),
+    keep: () => put({ stored: write(bench.drafts.now) }),
     show: put,
-    listen: () => onWritten(KEY, () => put({ stored: 'elsewhere' })),
+    listen: () =>
+      onWritten(KEY, (value) => {
+        told = value;
+        put({ stored: 'elsewhere' });
+      }),
   };
 }
 

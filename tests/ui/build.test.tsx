@@ -1,13 +1,16 @@
-import { act, cleanup, fireEvent } from '@testing-library/react';
+import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sampleJson } from '../../src/samples';
 import { BUILD_TEXTS, type Language, TEXTS } from '../../src/text';
-import { openAddress } from '../../src/ui/hooks/use-shared';
+import { useForecast } from '../../src/ui/hooks/use-forecast';
+import { addressOf, openAddress, readAddress } from '../../src/ui/hooks/use-shared';
+import { examine } from '../../src/ui/model/examine';
 import { laidOut } from '../../src/ui/model/json-text';
+import { createPlayer } from '../../src/ui/model/player';
 import type { Arrival } from '../../src/ui/model/shared-look';
 import { type Json, part } from '../helpers';
 import { button, buttonNames, choose, field, pickFrom, press, settle, shared, show, showShared, type, visit } from './page';
-import { copied, frame } from './setup';
+import { copied, frame, resetClock } from './setup';
 
 // 「作る」の画面（BLD-01〜14、docs/architecture.md 5.22）。文と計算は tests/build-*.test.ts・tests/review.test.ts で見る。
 
@@ -46,6 +49,12 @@ const run = (): void => press('この機構を動かす');
 const canRun = (): boolean => !button('この機構を動かす').disabled;
 const status = (): readonly string[] => [...document.querySelectorAll('[role="status"], [role="alert"]')].map(({ textContent }) => textContent).filter((text) => text !== '');
 const key = (name: string, options: object = {}): void => void fireEvent.keyDown(document.activeElement!, { key: name, ctrlKey: true, ...options });
+/** ブラウザーと同じに、入れ方の種類を付けて、欄の文字を変える */
+const enter = (input: HTMLInputElement | HTMLTextAreaElement, value: string, inputType: string, isComposing = false): void => {
+  // React の知らないところで、ブラウザーが欄の文字を変える
+  act(() => Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value')!.set!.call(input, value));
+  fireEvent(input, new InputEvent('input', { bubbles: true, inputType, isComposing }));
+};
 /** 後から届く結果（機構を縮める・展開する）を 1 つ待つ */
 const arrive = (): Promise<void> => act(async () => void (await new Promise((done) => setImmediate(done))));
 /** 機構を縮め終わって、URL をコピーできるまで待つ */
@@ -241,6 +250,24 @@ describe('欄・JSON・図・検査の対応（BLD-03・04・05・12）', () => 
     expect(jsonText()).toBe(written.replace('スモールセコンド', '時計'));
   });
 
+  it('JSON の欄でも、日本語の変換中は動かせない。欄を離れたら、残らない（付録 B.37 の C3）', () => {
+    show();
+    build();
+    const written = jsonText();
+    const area = field(t.json.label) as HTMLTextAreaElement;
+    act(() => area.focus());
+    enter(area, written.replace('スモールセコンド', 'とけい'), 'insertCompositionText', true);
+    expect([canRun(), button(t.undo).disabled]).toEqual([false, true]);
+    enter(area, written.replace('スモールセコンド', '時計'), 'insertCompositionText', true);
+    fireEvent.compositionEnd(area);
+    expect([canRun(), json().name]).toEqual([true, '時計']);
+    // 変換中に、ほかの欄へ移った
+    enter(area, written, 'insertCompositionText', true);
+    expect(canRun()).toBe(false);
+    press(t.tabs.parts);
+    expect([canRun(), json().name]).toEqual([true, '時計']);
+  });
+
   it('打ちかけの文字は JSON に書かず、その間は動かせない。離れると、前の値に戻る', () => {
     show();
     build();
@@ -255,6 +282,12 @@ describe('欄・JSON・図・検査の対応（BLD-03・04・05・12）', () => 
     type(t.fields.beatsPerHour, '');
     act(() => field(t.fields.beatsPerHour).blur());
     expect([field(t.fields.beatsPerHour).value, canRun()]).toEqual([value, true]);
+    // 動かせないわけも、検査の見出しに出る（付録 B.37 の C3）
+    type(t.fields.beatsPerHour, '0.');
+    const verdict = (): string => document.getElementById(button('この機構を動かす').getAttribute('aria-describedby')!)!.textContent;
+    expect(verdict()).toBe(t.check.unfinished);
+    act(() => field(t.fields.beatsPerHour).blur());
+    expect(verdict()).toBe(t.check.ok);
     // ほかの部品を選んで欄が消えても、残らない
     type(t.fields.beatsPerHour, '');
     press('三番車');
@@ -302,16 +335,70 @@ describe('欄・JSON・図・検査の対応（BLD-03・04・05・12）', () => 
       [(now) => (part(now, 'crystal').frequency = 32000), '32000'],
       [(now) => (now.beatsPerHour = 7200), '7200'],
       [(now) => (part(now, 'crystal').position = 5), '5'],
-      [(now) => (part(now, 'crystal').position = [0, 5000]), null],
-    ] satisfies readonly (readonly [(json: Json) => void, string | null])[]) {
+      [(now) => (part(now, 'crystal').position = [1]), '[1]'],
+      [(now) => (part(now, 'crystal').position = [1, 2, 3]), '[1, 2, 3]'],
+      [(now) => (part(now, 'crystal').position = { x: 1 }), '{ "x": 1 }'],
+    ] satisfies readonly (readonly [(json: Json) => void, string])[]) {
       rewrite(change);
       press(t.tabs.parts);
       press(t.why);
-      const { activeElement } = document;
-      // 数 2 つの配列なら、欄で直せる
-      if (spot === null) expect(activeElement).toBe(document.getElementById('build-parts-1-position-0'));
-      else expect([activeElement === area(), picked()]).toEqual([true, spot]);
+      expect([document.activeElement === area(), picked()]).toEqual([true, spot]);
+      // 欄からは、書けない
+      press(t.tabs.parts);
+      for (const at of [0, 1]) expect(document.querySelector<HTMLInputElement>(`#build-parts-1-position-${at}`)?.disabled ?? true).toBe(true);
       write(laidOut(sampleJson('quartz-1')));
+    }
+  });
+
+  it('場所は、範囲の外にある、横か縦の欄へ移る。直すと、動かせる（付録 B.37 の C1）', () => {
+    show();
+    choose('quartz-1');
+    build();
+    for (const [spot, wrong] of [[[5000, 0], [0]], [[0, 5000], [1]], [[-5000, 'x'], [0, 1]]] as const) {
+      rewrite((now) => (part(now, 'crystal').position = spot));
+      const names = [t.fields.x, t.fields.y];
+      expect(checks().map((each) => names.findIndex((name) => each.includes(name)))).toEqual(wrong);
+      for (const at of wrong) {
+        press(t.tabs.parts);
+        press(t.why);
+        const input = document.getElementById(`build-parts-1-position-${at}`)!;
+        expect([document.activeElement === input, input.getAttribute('aria-invalid')]).toEqual([true, 'true']);
+        fireEvent.change(input, { target: { value: '1.5' } });
+      }
+      expect(canRun()).toBe(true);
+    }
+  });
+
+  it('モジュールが食い違うとき、いま書いてある値を打ち直しても、噛み合う歯車がそろう（付録 B.37 の C4）', () => {
+    show();
+    build();
+    rewrite((now) => (part(now, 'fourth-pinion').module = 0.2));
+    expect(canRun()).toBe(false);
+    press(t.tabs.parts);
+    press('三番車');
+    const label = [...document.querySelectorAll('fieldset')].find(({ textContent }) => textContent.includes('third-wheel'))!;
+    const input = field(t.fields.withUnit('モジュール', 'mm'), label) as HTMLInputElement;
+    act(() => input.focus());
+    expect(input.value).toBe('0.1');
+    enter(input, '', 'deleteContentBackward');
+    enter(input, '0.1', 'insertFromPaste');
+    expect([part(json(), 'fourth-pinion').module, canRun()]).toEqual([0.1, true]);
+  });
+
+  it('欄への貼り付けは、前後に打った文字と分けて、それだけで 1 回と数える（付録 B.37 の C2）', () => {
+    show();
+    build();
+    for (const [name, steps] of [[t.fields.name, ['A', 'AB', 'ABC']], [t.fields.beatsPerHour, ['2', '216', '21600']]] as const) {
+      const input = field(name) as HTMLInputElement;
+      act(() => input.focus());
+      const first = input.value;
+      steps.forEach((value, i) => enter(input, value, i === 1 ? 'insertFromPaste' : 'insertText'));
+      const seen = [input.value];
+      for (let i = 0; i < 3; i += 1) {
+        key('z');
+        seen.push(field(name).value);
+      }
+      expect(seen).toEqual([steps[2], steps[1], steps[0], first]);
     }
   });
 
@@ -450,6 +537,38 @@ describe('写す・読む・書き出す（BLD-02・07・13）', () => {
     expect([jsonText(), canRun()]).toEqual(['こわれた JSON {', false]);
     press(t.undo);
     expect(jsonText()).toBe(text);
+    // 改行や BOM も、書いてあるまま残す（付録 B.37 の B5）
+    const odd = `\uFEFF${text.replaceAll('\n', '\r\n')}`;
+    await read(new File([odd], 'e.json'));
+    press(t.save);
+    expect([await new Response(saved.at(-1)!.blob).arrayBuffer().then((bytes) => new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes)), canRun()]).toEqual([odd, true]);
+  });
+
+  it('続けてファイルを選んだら、読み終わる順にかかわらず、終わりに選んだものになる（付録 B.37 の B3）', async () => {
+    show();
+    build();
+    /** 読み終わる時を、こちらで決めるファイル */
+    const slow = (name: string): { readonly file: File; readonly done: () => Promise<void> } => {
+      const file = new File([`{ "name": "${name}" }`], name);
+      const whole = file.arrayBuffer();
+      let done = (): void => {};
+      const gate = new Promise<void>((open) => (done = open));
+      Object.defineProperty(file, 'arrayBuffer', { value: () => gate.then(() => whole) });
+      return { file, done: () => act(async () => (done(), void (await new Promise((next) => setImmediate(next))))) };
+    };
+    const pick = (file: File): void => {
+      const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+      Object.defineProperty(input, 'files', { configurable: true, value: [file] });
+      fireEvent.change(input);
+    };
+    const [a, b] = [slow('a.json'), slow('b.json')];
+    pick(a.file);
+    pick(b.file);
+    await b.done();
+    await a.done();
+    expect([json().name, status().includes(t.notices.loaded('b.json'))]).toEqual(['b.json', true]);
+    press(t.undo);
+    expect(json()).toEqual(sampleJson('small-second-1'));
   });
 });
 
@@ -561,6 +680,67 @@ describe('保存（BLD-13・P57）', () => {
     expect([json().name, status().join().includes(t.notices.elsewhere)]).toEqual(['（となり）', false]);
     press(t.undo);
     expect(json().name).toBe('（わたし）');
+  });
+
+  it('ほかのタブの知らせが届く前に変えても、ほかのタブの作りかけを失わない（付録 B.37 の B1）', () => {
+    const tell = (newValue: string): void => act(() => void dispatchEvent(new StorageEvent('storage', { key: KEY, newValue })));
+    const named = (name: string): string => localStorage.getItem(KEY)!.replace(/\\"name\\": \\".*?\\"/, `\\"name\\": \\"${name}\\"`);
+    show();
+    build();
+    rewrite((now) => (now.name = '一'));
+    // 書いたことが、知らせより先に見えるブラウザー
+    const two = named('二');
+    localStorage.setItem(KEY, two);
+    rewrite((now) => (now.name = '三'));
+    expect([localStorage.getItem(KEY), status().join().includes(t.notices.elsewhere), json().name]).toEqual([two, true, '三']);
+    tell(two);
+    press(t.notices.adopt);
+    expect([json().name, localStorage.getItem(KEY), status().join().includes(t.notices.elsewhere)]).toEqual(['二', two, false]);
+    // 知らせと一緒に見えるブラウザーでは、上書きした後に知らせが届く
+    const four = named('四');
+    rewrite((now) => (now.name = '五'));
+    expect(localStorage.getItem(KEY)).toContain('五');
+    tell(four);
+    expect(status().join()).toContain(t.notices.elsewhere);
+    press(t.notices.adopt);
+    expect([json().name, localStorage.getItem(KEY), status().join().includes(t.notices.elsewhere)]).toEqual(['四', four, false]);
+    // その後は、ふつうに保存する
+    rewrite((now) => (now.name = '六'));
+    expect([localStorage.getItem(KEY)!.includes('六'), status().join().includes(t.notices.elsewhere)]).toEqual([true, false]);
+  });
+
+  it('CRLF の作りかけでも、わけを見ると、その文字へ移る（付録 B.37 の B4）', () => {
+    localStorage.setItem(KEY, JSON.stringify({ v: 1, against: null, text: '\uFEFF{\r\n  "name": "A",\r\n  "version": x\r\n}' }));
+    show();
+    build();
+    press(t.why);
+    const area = field(t.json.label) as HTMLTextAreaElement;
+    expect([document.activeElement === area, area.value.includes('\r'), area.selectionStart]).toEqual([true, false, area.value.indexOf('x')]);
+    expect(document.body.textContent).toContain(t.check.at(3, 14));
+    // 見ただけでは、保存した文字は変わらない
+    expect(JSON.parse(localStorage.getItem(KEY)!).text).toContain('\r\n');
+  });
+});
+
+describe('見通しの計算（BLD-04・P62）', () => {
+  it('同じ中身の機構を 2 つ頼まれても、計算は 1 回だけ（付録 B.37 の B8）', () => {
+    const json = sampleJson('small-second-1') as Json;
+    json.beatsPerHour = 28_803; // ほかのテストで計算していない機構
+    const [one, two] = [examine(laidOut(json)).made, examine(laidOut(json)).made];
+    const seen: unknown[] = [];
+    function Pair() {
+      seen.splice(0, 2, useForecast(one, 300), useForecast(two, 0));
+      return null;
+    }
+    resetClock(100); // 時刻を読むたびに時間切れになり、1 区切りごとに、次のタイマーを頼む
+    const slices = vi.spyOn(window, 'setTimeout');
+    const counted = (): number => slices.mock.calls.filter(([, delay]) => delay === 0).length;
+    render(<Pair />);
+    wait(200);
+    expect(seen).toEqual([expect.objectContaining({ settled: true }), expect.objectContaining({ settled: true })]);
+    const needed = counted();
+    wait(1000);
+    expect([needed > 5, counted()]).toEqual([true, needed]);
   });
 });
 
@@ -676,6 +856,17 @@ describe('共有 URL（BLD-14・SHR-01〜03）', () => {
     expect([chosenModel(), location.hash]).toEqual(['8 日巻き', '']);
   });
 
+  it('アドレスまで入れて 16,000 文字まで。超えたら、わけを返す（P60、付録 B.37 の B6）', async () => {
+    await showShared({ hash: await makeUrl('え', 74) });
+    const { machine, opening, look } = await readAddress();
+    const player = createPlayer(machine.movement, { opening });
+    const of = (text: string) => addressOf(machine, { state: 'ready', text }, player, look, 'fit');
+    const made = of('1.A');
+    if (typeof made === 'string') throw new Error(made);
+    const room = 16_000 - made.address.length;
+    expect([made.address.startsWith('http'), of(`1.A${'A'.repeat(room)}`), of(`1.A${'A'.repeat(room + 1)}`)]).toEqual([true, { address: expect.stringMatching(/^.{16000}$/) }, 'too-large']);
+  });
+
   it('縮められないブラウザーでは、わけを出す。ほかは使える', async () => {
     vi.stubGlobal('CompressionStream', undefined);
     show();
@@ -709,6 +900,26 @@ describe('日本語と英語（UI-08）', () => {
       }
       cleanup();
     }
+  });
+
+  it('言語を替えたら、出ている知らせの文も替わる（付録 B.37 の C10）', () => {
+    show();
+    build();
+    press(t.copy);
+    expect(status()).toContain(t.notices.same('スモールセコンド'));
+    press('EN');
+    expect(status()).toEqual([BUILD_TEXTS.en.notices.same('Small seconds'), BUILD_TEXTS.en.check.able]);
+  });
+
+  it('同じ ID の部品がいくつあっても、見分けられる名前で並べる（付録 B.37 の C9）', () => {
+    show();
+    build();
+    rewrite((now) => now.parts.push({ ...part(now, 'third-wheel') }, { ...part(now, 'third-wheel') }));
+    const list = checks();
+    expect([list.length, new Set(list).size, list.every((each) => each.includes('ID "third-wheel" の部品が、2 つ以上あります。'))]).toEqual([2, 2, true]);
+    press(t.tabs.parts);
+    const names = buttonNames(document.querySelector(`[role="group"][aria-label="${t.parts.choose}"]`)!);
+    expect(new Set(names).size).toBe(names.length);
   });
 
   it('言語を替えても、作りかけと、開いている欄はそのまま', () => {

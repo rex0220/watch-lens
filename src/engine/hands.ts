@@ -68,7 +68,7 @@ function findSetting(movement: Movement): Setting | null {
   const closes = [...reached].every((index) => multiply(timesOf(index), ratio(12)).den === 1n);
   const followed = (['hour', 'second'] as const).every((kind) => {
     const body = handBody(movement, kind);
-    if (body < 0 || rateOf(body).num === 0n || (kind === 'second' && !reached.has(body))) return true;
+    if (body < 0 || (kind === 'second' && !reached.has(body))) return true;
     const { num, den } = multiply(timesOf(body), ratio(DIAL_SECONDS[kind], DIAL_SECONDS.minute));
     return reached.has(body) && num === den;
   });

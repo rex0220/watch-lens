@@ -35,7 +35,7 @@ const HANDS: Readonly<Record<HandKind, string>> = { hour: 'hour hand', minute: '
 /** 満巻きの時計が、動き出さないか、ほどけ切る前に止まるわけ */
 const STOPS: Readonly<Record<StopReason, string>> = {
   held: 'The lever holds the balance.',
-  'mainspring-empty': 'The mainspring runs down.',
+  'mainspring-empty': 'The mainspring does not store enough turns for a single beat.', // 動き出さないときだけ使う
   'unlock-not-reached': 'The balance swings so little that the impulse jewel does not reach the pallet fork.',
   'unlock-blocked': 'The balance does not have enough energy to release the pallet from the tooth.',
   'impulse-incomplete': 'The escape wheel pushes too weakly, and the balance turns back during the impulse.',
@@ -190,8 +190,12 @@ const tell: Tell = {
   },
   'off-center': ({ hand, distance }) => `The arbor of the ${HANDS[hand]} is ${orLess(distance, 3, en.less)} mm away from the arbor of the minute hand.`,
   'hands-only': () => `The hands and the motion work cannot turn together correctly. “${en.controls.sync}” moves only the hands.`,
-  'out-of-accuracy': ({ of, value, min, max }) =>
-    `${of === 'beats' ? `The beat rate (${value.toLocaleString('en-US')} beats per hour)` : `The settled amplitude (${fixed(value, 0)}°)`} is outside the range in which the error of the calculation was checked (${min.toLocaleString('en-US')} to ${max.toLocaleString('en-US')}${of === 'beats' ? '' : '°'}). Treat the daily rate and other values as a guide.`,
+  'out-of-accuracy': (problem) => {
+    const { value, min, max } = problem;
+    const swing = (after: number | null): string => (after === null ? `The settled amplitude (${fixed(value, 0)}°)` : `The amplitude after ${after.toLocaleString('en-US')} beats (${fixed(value, 0)}°, still changing)`);
+    const [what, unit] = problem.of === 'beats' ? [`The beat rate (${value.toLocaleString('en-US')} beats per hour)`, ''] : [swing(problem.after), '°'];
+    return `${what} is outside the range in which the error of the calculation was checked (${min.toLocaleString('en-US')} to ${max.toLocaleString('en-US')}${unit}). Treat the daily rate and other values as a guide.`;
+  },
   stops: ({ reason, seconds, amplitude }) =>
     `${seconds === 0 ? 'The watch does not start, even fully wound.' : `From fully wound, the watch stops after about ${span(seconds, en.span)}, before the mainspring runs down. The amplitude just before it stops is ${fixed(amplitude, 0)}°.`} ${STOPS[reason]}`,
   unsure: ({ why }) =>

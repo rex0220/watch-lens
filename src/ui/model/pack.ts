@@ -42,13 +42,16 @@ function through(bytes: Uint8Array<ArrayBuffer>, { writable, readable }: Generic
   return gather(readable as ReadableStream<Uint8Array>, most);
 }
 
+/** バイト列（1 文字が 1 バイト）を、URL に書ける文字にする */
+const lettersOf = (binary: string): string => btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
+
 /** 縮めて、URL に書ける文字にする。使えないブラウザーなら null */
 export async function pack(text: string): Promise<string | null> {
   try {
     const bytes = await through(new TextEncoder().encode(text), new CompressionStream('deflate-raw'), Infinity);
     let binary = '';
     for (const byte of bytes ?? []) binary += String.fromCharCode(byte);
-    return PREFIX + btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
+    return PREFIX + lettersOf(binary);
   } catch {
     return null;
   }
@@ -68,6 +71,7 @@ export async function unpack(packed: string): Promise<Unpacked> {
   }
   try {
     const binary = atob(body.replaceAll('-', '+').replaceAll('_', '/'));
+    if (lettersOf(binary) !== body) return no('unreadable'); // 終わりの文字の、使わないビットが 0 でない。同じ機構の書き方は、1 通りにする
     const bytes = await through(Uint8Array.from(binary, (each) => each.charCodeAt(0)), stream, MAX_BYTES);
     return bytes === null ? no('unbuildable') : { ok: true, text: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes) };
   } catch {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  beatFrom, beatsLeft, checkMovement, type CheckResult, type Diagnostic, finished, forecast, type Forecast, initialState, type MechanicalMovement, MOST, reviewForecast, specOf, type State
+  beatFrom, beatsLeft, checkMovement, type CheckResult, type Diagnostic, finished, forecast, type Forecast, gearDrift, initialState, type MechanicalMovement, MOST, paceOf, reviewForecast, settingOf, specOf, type State
 } from '../src/engine';
 import { LANGUAGES, tellProblem } from '../src/text';
 import { longSpan } from '../src/text/format';
@@ -100,6 +100,26 @@ describe('針の速さ（BLD-09）', () => {
     expect([drift('barrel', 71), drift('cannon-pinion', 10)]).toEqual([undefined, undefined]);
   });
 
+  it('小数では 1 と区別できない比でも、進むか遅れるかを取り違えない（付録 B.37 の A4）', () => {
+    // 分針を、12 段の輪列の先に付ける。24 の 12 乗 ÷ 歯数の積は、36520347436056576/36520347436056575
+    const near = (first: number, teeth: readonly number[]) =>
+      passed('small-second', (json) => {
+        loosen(json, 'minute-hand');
+        let last = 'center-wheel';
+        teeth.forEach((count, i) => {
+          const from = i === 0 ? first : 24;
+          json.parts.push(gear(`from-${i}`, from), gear(`to-${i}`, count));
+          json.connections.push(fixed(last, `from-${i}`), mesh(`from-${i}`, `to-${i}`));
+          last = `to-${i}`;
+        });
+        json.connections.push(fixed(last, 'minute-hand'));
+      });
+    const fast = near(24, [5, 5, 7, 13, 23, 73, 79, 349, 577, 601, 1, 1]);
+    expect(paceOf(fast.movement)).toEqual({ num: 36520347436056576n, den: 36520347436056575n });
+    expect(told(fast.warnings, 'hand-speed')[0]).toBe('分針が、1 時間に 1 回転しません。歯車の比だけで、時計は 1 日に 0.1 秒未満進みます。');
+    expect(gearDrift(fast.movement)!.daily).toBeGreaterThan(0);
+  });
+
   it('時針と秒針は、分針と比べる。逆に回るものも知らせる', () => {
     const third = passed('small-second', (json) => (part(json, 'third-wheel').teeth = 74));
     expect(listed(third.json, third.warnings)).toEqual(['hand-speed minute-hand', 'hand-speed second-hand']);
@@ -114,10 +134,16 @@ describe('針の速さ（BLD-09）', () => {
     expect(tellProblem(direct.warnings[0]!, 'en')).toBe('The hour hand turns backwards.');
   });
 
-  it('力の届かない針は、速さを調べず、図に出ないことを書く', () => {
-    const { json, warnings } = passed('small-second', (each) => without(each, 'minute-pinion'));
-    expect(listed(json, warnings)).toEqual(['unreached hour-hand']);
+  it('力の届かない針は、速さを調べず、図に出ないことを書く。時針に届かなければ、日の裏の歯車は針と一緒に回さない（5.22 の条件 3）', () => {
+    const { json, warnings, movement } = passed('small-second', (each) => without(each, 'minute-pinion'));
+    expect(listed(json, warnings)).toEqual(['hands-only minute-hand', 'unreached hour-hand']);
     expect(told(warnings, 'unreached')).toEqual(['力が届かない部品です。時針は、図に出ません。']);
+    expect(settingOf(movement)).toBeNull();
+    // 時針が無ければ、比べるものが無いので、回せる。秒針は、日の裏の歯車で回るときだけ比べる
+    const none = passed('small-second', (each) => without(each, 'minute-pinion', 'hour-wheel', 'hour-hand'));
+    expect([none.warnings, [...settingOf(none.movement)!.gears].sort()]).toEqual([[], ['cannon-pinion', 'minute-wheel']]);
+    const still = passed('small-second', (each) => loosen(each, 'second-hand'));
+    expect([listed(still.json, still.warnings), settingOf(still.movement) === null]).toEqual([['unreached second-hand'], false]);
   });
 });
 
@@ -207,6 +233,16 @@ describe('計算の誤差を確かめた範囲（BLD-11・ENG-05）', () => {
     expect(told(weak.found, 'out-of-accuracy')).toEqual(['落ち着いた振り角（174°）が、計算の誤差を確かめた範囲（180〜320°）の外です。日差などの値は、目安としてください。']);
     expect(weak.seen.amplitude).toBeCloseTo(173.8, 0);
   });
+
+  it('まだ変わっている振り角を、落ち着いたとは書かない（P62、付録 B.37 の A6）', () => {
+    const { seen, found } = run('small-second', (json) => {
+      Object.assign(part(json, 'balance'), { quality: 1_000_000, amplitude: 120 });
+      Object.assign(part(json, 'spring'), { torqueFull: 0.00002, torqueEmpty: 0.00002 });
+    });
+    expect(seen).toMatchObject({ settled: false, after: 5000, amplitude: expect.closeTo(163.5, 0) });
+    expect(told(found, 'out-of-accuracy')).toEqual(['5,000 ビート動かしたところの振り角（164°。まだ変わっています）が、計算の誤差を確かめた範囲（180〜320°）の外です。日差などの値は、目安としてください。']);
+    expect(tellProblem(found.find(({ code }) => code === 'out-of-accuracy')!, 'en')).toMatch(/^The amplitude after 5,000 beats \(164°, still changing\) is outside the range/);
+  });
 });
 
 /** 本当に、止まるまで動かす */
@@ -247,6 +283,33 @@ describe('途中で止まるか（BLD-04・06・11）', () => {
     expect(late.seen).toMatchObject({ settled: true, after: 1000, end: { beat: 1_198_835, reason: 'out-of-model' } });
     expect(late.seen.amplitude).toBeCloseTo(283.8, 1);
     expect(told(late.found, 'stops')[0]).toMatch(/^満巻きから 41\.6 時間ほどで、ほどけ切る前に止まります。止まる前の振り角は \d+° です。/);
+  });
+
+  it('満巻きでも 1 ビート動かす巻きが無ければ、Q が大きくても、動き出さないと知らせる（付録 B.37 の A3）', () => {
+    for (const quality of [250, 1251]) {
+      const { seen, found, movement } = run('small-second', (json) => {
+        for (const id of ['barrel', 'center-wheel', 'third-wheel', 'fourth-wheel']) part(json, id).teeth = 1;
+        part(json, 'balance').quality = quality;
+      });
+      expect(beatsLeft(movement, initialState(movement))).toBe(0);
+      expect(seen).toEqual({ amplitude: null, dailyRate: null, after: 0, settled: false, end: { beat: 0, reason: 'mainspring-empty', amplitude: expect.closeTo(284, 0) } });
+      expect(found.map(({ code }) => code)).toEqual(['stops']);
+      expect(told(found, 'stops')).toEqual(['満巻きでも、動き出しません。ゼンマイの巻きが、1 ビートを動かすのに足りません。']);
+      expect(found[0]!.where[0]).toEqual(['parts', sample('small-second').parts.findIndex(({ type }: Json) => type === 'mainspring')]);
+    }
+  });
+
+  it('ほどけ切るまで動かし終えたら、Q が大きくても、確かめたことになる', () => {
+    const { seen, found, movement } = run('small-second', (json) => {
+      part(json, 'balance').quality = 1251;
+      // 香箱を 1 歯にすると、1 巻きで 5 分動く。二番車に届くトルクは、Q を大きくしたぶんだけ弱くする
+      part(json, 'barrel').teeth = 1;
+      Object.assign(part(json, 'spring'), { turns: 1, torqueFull: 0.0048 / 72 / 5, torqueEmpty: 0.0024 / 72 / 5 });
+    });
+    const all = beatsLeft(movement, initialState(movement));
+    expect([all > 0 && all < 5000, seen.after, seen.settled]).toEqual([true, all, false]);
+    expect([seen.end, truth(movement).beat]).toEqual([{ ...truth(movement), amplitude: expect.closeTo(truth(movement).amplitude, 6) }, all]);
+    expect(told(found, 'unsure')).toEqual([]);
   });
 
   it('落ち着くまでが長いテンプ（Q が 1,250 より大きい）と、とても長く動く機構では、確かめていないと書く（P62）', () => {

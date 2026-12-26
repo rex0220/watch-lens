@@ -40,7 +40,7 @@ const HANDS: Readonly<Record<HandKind, string>> = { hour: '時針', minute: '分
 /** 満巻きの時計が、動き出さないか、ほどけ切る前に止まるわけ */
 const STOPS: Readonly<Record<StopReason, string>> = {
   held: 'レバーがテンプを押さえています。',
-  'mainspring-empty': 'ゼンマイがほどけ切ります。',
+  'mainspring-empty': 'ゼンマイの巻きが、1 ビートを動かすのに足りません。', // 動き出さないときだけ使う
   'unlock-not-reached': 'テンプの振れが小さく、振り石がアンクルに届きません。',
   'unlock-blocked': 'テンプの勢いが足りず、ツメを歯から外せません。',
   'impulse-incomplete': 'ガンギ車の押す力が足りず、テンプが衝撃の途中で折り返します。',
@@ -108,7 +108,7 @@ const tell: Tell = {
   duplicate: (problem) => {
     switch (problem.of) {
       case 'id':
-        return `ID "${shown(problem.id)}" の部品が 2 つあります。`;
+        return `ID "${shown(problem.id)}" の部品が、2 つ以上あります。`;
       case 'slip':
         return `"${shown(problem.id)}" は、もう別の軸にはまっています。`;
       case 'hand':
@@ -191,8 +191,12 @@ const tell: Tell = {
   },
   'off-center': ({ hand, distance }) => `${HANDS[hand]}の軸が、分針の軸から ${orLess(distance, 3, ja.less)} mm ずれています。`,
   'hands-only': () => `時計の針と、日の裏の歯車を、一緒に正しく回せません。「${ja.controls.sync}」では、針だけを合わせます。`,
-  'out-of-accuracy': ({ of, value, min, max }) =>
-    `${of === 'beats' ? `振動数（毎時 ${value.toLocaleString('en-US')} 振動）` : `落ち着いた振り角（${fixed(value, 0)}°）`}が、計算の誤差を確かめた範囲（${min.toLocaleString('en-US')}〜${max.toLocaleString('en-US')}${of === 'beats' ? ' 振動' : '°'}）の外です。日差などの値は、目安としてください。`,
+  'out-of-accuracy': (problem) => {
+    const { value, min, max } = problem;
+    const swing = (after: number | null): string => (after === null ? `落ち着いた振り角（${fixed(value, 0)}°）` : `${after.toLocaleString('en-US')} ビート動かしたところの振り角（${fixed(value, 0)}°。まだ変わっています）`);
+    const [what, unit] = problem.of === 'beats' ? [`振動数（毎時 ${value.toLocaleString('en-US')} 振動）`, ' 振動'] : [swing(problem.after), '°'];
+    return `${what}が、計算の誤差を確かめた範囲（${min.toLocaleString('en-US')}〜${max.toLocaleString('en-US')}${unit}）の外です。日差などの値は、目安としてください。`;
+  },
   stops: ({ reason, seconds, amplitude }) =>
     `${seconds === 0 ? '満巻きでも、動き出しません。' : `満巻きから ${span(seconds, ja.span)}ほどで、ほどけ切る前に止まります。止まる前の振り角は ${fixed(amplitude, 0)}° です。`}${STOPS[reason]}`,
   unsure: ({ why }) => (why === 'quality' ? 'ほどけ切る前に止まるかは、確かめていません。テンプの Q 値が大きく、振り角が落ち着くまでに長くかかります。' : 'ほどけ切る前に止まるかは、確かめていません。動く時間が、とても長い機構です。'),

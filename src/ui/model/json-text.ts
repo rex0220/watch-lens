@@ -207,6 +207,8 @@ const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
 /** 1 行で書く。`{ "id": "spring", "turns": 7 }` */
 function inline(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(inline).join(', ')}]`;
+  // 大きすぎて Infinity と読んだ数は、null にせず、また同じに読める数で書く
+  if (typeof value === 'number' && !Number.isFinite(value)) return value < 0 ? '-1e999' : '1e999';
   if (!isRecord(value)) return JSON.stringify(value);
   const members = Object.entries(value).map(([name, each]) => `${JSON.stringify(name)}: ${inline(each)}`);
   return members.length === 0 ? '{}' : `{ ${members.join(', ')} }`;

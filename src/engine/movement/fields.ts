@@ -85,6 +85,8 @@ export const MAX_CONNECTIONS = 400;
 /** 部品の ID・軸の名前・機構の名前の、文字の数の上限 */
 export const MAX_NAME = 40;
 
+/** 図の上の場所（数 2 つ）の、横か縦の 1 つの範囲 */
+export const alongAxis = ({ most }: Extract<Rule, { readonly kind: 'spot' }>): Rule => ({ kind: 'between', min: -most, max: most });
 /** 値が、範囲に入っているか */
 export function accepts(rule: Rule, value: unknown): boolean {
   switch (rule.kind) {

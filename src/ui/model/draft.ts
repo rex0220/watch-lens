@@ -22,6 +22,10 @@ export interface Drafts {
   readonly typing: string | null;
 }
 
+/** 貼り付けなど、それだけで 1 回と数える変更（`InputEvent` の inputType） */
+const WHOLE_CHANGES: readonly string[] = ['insertFromPaste', 'insertFromDrop', 'insertReplacementText', 'deleteByCut', 'deleteByDrag'];
+export const isWholeChange = (inputType: string): boolean => WHOLE_CHANGES.includes(inputType);
+
 export const beginDrafts = (now: Draft): Drafts => ({ past: [], now, future: [], typing: null });
 const kept = (past: readonly Draft[]): readonly Draft[] => past.slice(-KEPT);
 const same = (a: Draft | undefined, b: Draft): boolean => a?.text === b.text && a.against === b.against;
@@ -43,9 +47,10 @@ export function undoDraft({ past, now, future }: Drafts): Drafts {
   return before === undefined ? { past, now, future, typing: null } : { past: kept(past).slice(0, -1), now: before, future: [now, ...future], typing: null };
 }
 
-export function redoDraft({ past, now, future }: Drafts): Drafts {
+export function redoDraft(drafts: Drafts): Drafts {
+  const { past, now, future } = drafts;
   const [next, ...rest] = future;
-  return next === undefined ? { past, now, future, typing: null } : { past: [...past, now], now: next, future: rest, typing: null };
+  return next === undefined ? leaveField(drafts) : { past: [...past, now], now: next, future: rest, typing: null };
 }
 
 /** ブラウザーに覚える形の版 */

@@ -1,4 +1,6 @@
-import { type Ref, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
+import { type Ref, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
+import type { Path } from '../../engine';
+import { isWholeChange } from '../model/draft';
 import { changedAt, lineAt } from '../model/json-text';
 import type { Words } from '../model/places';
 
@@ -6,27 +8,38 @@ import type { Words } from '../model/places';
 
 /** 行の高さ（ピクセル）。下の leading-5 と同じ */
 const LINE = 20;
-/** 貼り付けなど、それだけで 1 回と数える変更 */
-const WHOLE_CHANGES: readonly string[] = ['insertFromPaste', 'insertFromDrop', 'insertReplacementText', 'deleteByCut', 'deleteByDrag'];
 
 export interface JsonHandle {
-  /** その範囲を選んで、見えるところまで送る */
+  /** text の中のその範囲を選んで、見えるところまで送る */
   readonly reveal: (from: number, to: number) => void;
 }
+/** 欄が持つ文字。ブラウザーは、どの改行も LF に直す */
+const textInField = (text: string): string => text.replace(/\r\n?/g, '\n');
+
 interface JsonFieldProps {
   readonly handle: Ref<JsonHandle>;
   readonly text: string;
   readonly wrong: boolean;
   /** whole は、貼り付けのように、それだけで 1 回の変更か */
   readonly onChange: (text: string, whole: boolean) => void;
+  /** 日本語の変換中か。その間は、作りかけに入っていない文字がある。描くたびに変わらない関数にする */
+  readonly onPending: (path: Path | null) => void;
   readonly onLeave: () => void;
   readonly words: Words;
 }
 
-export function JsonField({ handle, text, wrong, onChange, onLeave, words: { t: { json: t } } }: JsonFieldProps) {
+export function JsonField({ handle, text, wrong, onChange, onPending, onLeave, words: { t: { json: t } } }: JsonFieldProps) {
   const field = useRef<HTMLTextAreaElement>(null);
+  // 欄の中では、改行はどれも LF になる。書いてある文字は、打つまで変えない
+  const lines = textInField(text);
   /** 日本語の変換中の文字。決まるまで、作りかけには入れない */
   const [composing, setComposing] = useState<string | null>(null);
+  const compose = (next: string | null): void => {
+    setComposing(next);
+    onPending(next === null ? null : []);
+  };
+  // 変換中に欄が消えたら、変換中の文字も無かったことにする
+  useEffect(() => () => onPending(null), [onPending]);
   const reveal = (from: number, to: number): void => {
     const element = field.current;
     if (element === null) return;
@@ -37,18 +50,19 @@ export function JsonField({ handle, text, wrong, onChange, onLeave, words: { t: 
     reveal(from, to) {
       field.current?.focus({ preventScroll: true });
       field.current?.scrollIntoView({ block: 'nearest' });
-      reveal(from, to);
+      const placed = (at: number): number => textInField(text.slice(0, at)).length;
+      reveal(placed(from), placed(to));
     },
   }));
   /** この欄で打って、いま見えているはずの文字。「元に戻す」などで替わったら、カーソルが終わりへ飛ばないように、変わったところへ移す */
-  const seen = useRef(text);
+  const seen = useRef(lines);
   useLayoutEffect(() => {
     const before = seen.current;
-    seen.current = text;
-    if (before === text || document.activeElement !== field.current) return;
-    const at = changedAt(before, text);
+    seen.current = lines;
+    if (before === lines || document.activeElement !== field.current) return;
+    const at = changedAt(before, lines);
     reveal(at, at);
-  }, [text]);
+  }, [lines]);
   const change = (next: string, whole: boolean): void => {
     seen.current = next;
     onChange(next, whole);
@@ -67,15 +81,15 @@ export function JsonField({ handle, text, wrong, onChange, onLeave, words: { t: 
         autoCapitalize="off"
         autoComplete="off"
         wrap="off"
-        value={composing ?? text}
+        value={composing ?? lines}
         onChange={({ target, nativeEvent }) => {
           const { isComposing, inputType } = nativeEvent as InputEvent;
-          if (isComposing) return setComposing(target.value);
-          setComposing(null);
-          change(target.value, WHOLE_CHANGES.includes(inputType));
+          if (isComposing) return compose(target.value);
+          compose(null);
+          change(target.value, isWholeChange(inputType));
         }}
         onCompositionEnd={({ currentTarget }) => {
-          setComposing(null);
+          compose(null);
           change(currentTarget.value, false);
         }}
         onBlur={onLeave}

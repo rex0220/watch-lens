@@ -101,6 +101,19 @@ describe('往復（BLD-14・SHR-01・SHR-03）', () => {
     expect([opened.record.state, opened.place]).toEqual([player.record.state, player.place]);
   });
 
+  it('ほどけるほど強く押すゼンマイでも、アンクルを外して回した時計を、自分で開ける（付録 B.37 の A1）', async () => {
+    const machine = changed('small-second', (json) => (part(json, 'spring').torqueEmpty = 0.05));
+    const player = createPlayer(machine.movement);
+    if (player.kind !== 'mechanical') throw new Error('機械式ではありません');
+    player.setAnimated(false);
+    player.setFault({ type: 'remove', part: 'fork' });
+    for (let i = 0; i < 12; i += 1) {
+      player.step();
+      const { problem: why, opening } = await open(await urlOf(machine, player, usual('lab')));
+      expect([i, why, opening?.state]).toEqual([i, null, player.record.state]);
+    }
+  });
+
   it('クオーツの実験の設定も渡る', async () => {
     const machine = quartz();
     const player = createPlayer(machine.movement);
@@ -286,6 +299,17 @@ describe('縮める・展開する（AD-48）', () => {
       expect(problem).toBeNull();
       expect(examine(jsonOf(received)).made).not.toBeNull();
       expect(JSON.parse(jsonOf(received))).toEqual(JSON.parse(text));
+    }
+  });
+
+  it('同じバイト列を、違う文字で書いたものは断る（付録 B.37 の B9）', async () => {
+    for (const { text } of kept) {
+      const packed = packedIn(text)!;
+      expect((await unpack(packed)).ok).toBe(true);
+      const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+      const last = LETTERS.indexOf(packed.at(-1)!);
+      // 終わりの文字の、使わないビットだけを変える
+      expect([(packed.length - 2) % 4 > 1, await unpack(packed.slice(0, -1) + LETTERS[last + 1])]).toEqual([true, { ok: false, problem: 'unreadable' }]);
     }
   });
 

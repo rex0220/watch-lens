@@ -18,6 +18,9 @@ export const wordsFor = (language: Language, text: Text): Words => ({ language, 
 /** 角穴車か。巻き上げの組の 2 つ目 */
 const isRatchet = ({ links }: Build, index: number): boolean => links.some(({ type, ends }) => type === 'winding' && ends[1] === index);
 
+/** 名前に添える ID。同じ ID の部品がほかにもあれば、何番目の部品かも書く */
+const idText = ({ parts }: Build, { id, index }: BuildPart, { t: { parts: t } }: Words): string => (parts.some((each) => each.id === id && each.index !== index) ? t.sameId(shown(id), index + 1) : shown(id));
+
 /** 部品の種類の名前。針なら、どの針か */
 function kindName({ type, json, index }: BuildPart, words: Words): string {
   const { check: { types }, t: { parts: t } } = words;
@@ -31,7 +34,7 @@ export function groupName(build: Build, { name, parts: [first] }: Group, words: 
   if (first === undefined) return '';
   if (first.type !== 'gear') return kindName(first, words);
   const { parts: t } = words.t;
-  return isRatchet(build, first.index) ? t.ratchet : first.id === '' ? t.nth(first.index + 1) : t.withId(t.gear, shown(first.id));
+  return isRatchet(build, first.index) ? t.ratchet : first.id === '' ? t.nth(first.index + 1) : t.withId(t.gear, idText(build, first, words));
 }
 
 /** 欄の見出しに書く、部品の名前。ID は別に添える */
@@ -54,7 +57,7 @@ export function partTitle(build: Build, index: number, words: Words): string {
   const group = groupWith(build, index);
   const label = partLabel(build, part, words);
   const placed = part.type === 'gear' && group !== null && group.name !== null ? t.onAxis(label, groupName(build, group, words)) : label;
-  return part.id === '' ? placed : t.withId(placed, shown(part.id));
+  return part.id === '' ? placed : t.withId(placed, idText(build, part, words));
 }
 
 /** 接続の名前 */
@@ -113,7 +116,8 @@ export function spotOf(build: Build, path: Path, words: Words): Spot {
     const name = partTitle(build, index, words);
     if (field === undefined) return { name, target: group === null ? inJson : { tab: 'parts', chosen: chosenOf(group), path } };
     const known = part !== undefined && typeof field === 'string' && field !== 'kind' && knowsField(part, field, words);
-    return { name: t.field(name, fieldName(part, String(field), words)), target: known && group !== null ? { tab: 'parts', chosen: chosenOf(group), path } : inJson };
+    const axis = known && field === 'position' ? [fields.x, fields.y][Number(path[3])] : undefined;
+    return { name: t.field(name, axis ?? fieldName(part, String(field), words)), target: known && group !== null ? { tab: 'parts', chosen: chosenOf(group), path } : inJson };
   }
   const link = build.links.find((each) => each.index === index);
   if (link === undefined) return { name: t.link(index + 1), target: inJson };

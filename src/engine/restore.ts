@@ -67,7 +67,8 @@ function isTrain(movement: MechanicalMovement, { beat }: State, { fork, click }:
   // アンクルがあれば、外した折り返しで止まったまま
   if (!fork && (train.progress !== 0 || train.beat > beat)) return false;
   const { spring, bodies, escapeBody, escapement } = movement;
-  const fastest = (spring.torqueFull * (bodies[escapeBody]?.torqueRatio ?? 0) * SPIN_SECONDS) / escapement.wheel.inertia;
+  // ゼンマイのトルクは、残りに比例して変わるので、いちばん強いのは、満巻きか、ほどけ切ったところ
+  const fastest = (Math.max(spring.torqueFull, spring.torqueEmpty) * (bodies[escapeBody]?.torqueRatio ?? 0) * SPIN_SECONDS) / escapement.wheel.inertia;
   return click ? train.speed === 0 : within(train.speed, 0, fastest);
 }
 

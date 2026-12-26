@@ -1,4 +1,4 @@
-import { accepts, AMPLITUDE, BEATS_PER_HOUR, DROP, type Field, LENGTH, LIFT, LINK_FIELDS, MAX_CONNECTIONS, MAX_NAME, MAX_PARTS, PART_FIELDS, TEETH } from './fields';
+import { accepts, alongAxis, AMPLITUDE, BEATS_PER_HOUR, DROP, type Field, LENGTH, LIFT, LINK_FIELDS, MAX_CONNECTIONS, MAX_NAME, MAX_PARTS, PART_FIELDS, TEETH } from './fields';
 import type { Connection, Diagnostic, Expected, HandKind, MovementDefinition, Part, PartSet, Path, Problem, Rule } from './types';
 
 export const FORMAT = 'watch-lens-movement';
@@ -84,7 +84,11 @@ export function parseMovement(input: unknown): ParseResult {
     if (!Object.hasOwn(fields, key)) return undefined;
     const value = fields[key];
     if (accepts(rule, value)) return value;
-    outOfRange(rule, [...where, key]);
+    if (rule.kind === 'spot' && Array.isArray(value) && value.length === 2) {
+      // 形は合っているので、範囲の外の数だけを知らせる
+      const along = alongAxis(rule);
+      for (const [at, each] of value.entries()) if (!accepts(along, each)) outOfRange(along, [...where, key, at]);
+    } else outOfRange(rule, [...where, key]);
     return undefined;
   };
   const readNumber = (fields: Fields, where: Path, key: string, { rule }: Pick<Field, 'rule'>): number | undefined => read(fields, where, key, rule) as number | undefined;

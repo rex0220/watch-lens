@@ -3,8 +3,10 @@ import { beatFrom, type Before, DRIVES, type Faults, type Held, isEarlier, isLev
 // 共有 URL の `#` の後ろ（docs/architecture.md 5.9・5.16・5.17・5.19・5.22）。機構は見本の ID か、縮めた機構 JSON で、状態は、その値で表す。
 // 見え方の値の意味は、ここでは調べない。画面は、すべてを調べる `src/ui/model/shared-look.ts` だけを使う。
 
-/** これより長い文字は読まない。機構の入ったもの（版 9〜11）は、OWN まで */
-const MAX_LENGTH = { model: 1000, own: 16_000 } as const;
+/** 機構の入った URL の、長さの上限（P60）。作るときは、アドレスまで入れて数えるので、作ったものは、いつも開ける */
+export const MAX_URL = 16_000;
+/** `#` の後ろが、これより長ければ読まない。own は、機構の入ったもの（版 9〜11） */
+const MAX_LENGTH = { model: 1000, own: MAX_URL } as const;
 /** 機構の入った URL の、`m` の値。見本の ID に、この名前は無い */
 const OWN = 'own';
 const NUMBERS = ['beat', 'wound', 'hands', 'swing', 'elapsed', 'stage', 'part'] as const;
