@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import type { Movement, Pose } from '../../engine';
 import { createPace, type Pace } from '../model/pace';
-import { createPlayer, type MechanicalPlayer, type Opening, type Player } from '../model/player';
+import { createPlayer, type MechanicalPlayer, type Opening, type Player, type QuartzPlayer } from '../model/player';
 
 // ブラウザーの描画の時刻と、再生の状態（model/player.ts）をつなぐ。
 // 動く部品は、描画のたびに React を通さず書き換える（AD-14）。文字と表は、Run の間は毎秒 10 回まで描き直す。
@@ -36,9 +36,13 @@ export interface PlayerHandle {
   readonly open: (movement: Movement, options?: { readonly opening?: Opening | undefined; readonly live?: boolean; readonly timed?: boolean | undefined }) => void;
 }
 
-/** 機械式だけの欄（「試す」）に渡すもの */
+/** 機械式だけの欄（「試す」の、故障とタイムグラファー）に渡すもの */
 export interface MechanicalHandle extends PlayerHandle {
   readonly player: MechanicalPlayer;
+}
+/** クオーツだけの欄（「試す」の、実験とパルスの記録）に渡すもの */
+export interface QuartzHandle extends PlayerHandle {
+  readonly player: QuartzPlayer;
 }
 
 /** 現地の 0 時からのミリ秒。now は `Date.now()` */

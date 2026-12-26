@@ -1,4 +1,4 @@
-import { type Push, type QuartzMovement, type QuartzPose, REACH, turnAt } from '../../engine';
+import { type Push, type QuartzBeat, type QuartzMovement, type QuartzPose, REACH, turnAt, usualPush } from '../../engine';
 import { bodyCenter, type Point, SCALE } from './geometry';
 import type { PowerKey } from './parts';
 
@@ -125,7 +125,7 @@ export function closeupStator(movement: QuartzMovement): string {
   return `${box(plate)}${box(gap)}M${edge.join('L')}Z`;
 }
 
-/** 電流の線を描く長さ（秒）。収まる段階の終わりまで */
+/** 電流の線を描く長さ（秒）。収まる段階の終わりまで。押し直すビートでは、その 2 倍で、押し直す段階の終わりまで */
 export const WAVE = REACH / 4;
 /** 線を描く点の数 */
 const POINTS = 256;
@@ -134,15 +134,31 @@ export interface Sample {
   /** パルスの向きを正とした電流（A） */
   readonly current: number;
 }
-/** パルスの始まりからの、コイルの電流。 */
-export const waveOf = (movement: QuartzMovement, push: Push): readonly Sample[] =>
+/** パルスの始まりから reach 秒までの、コイルの電流。 */
+export const waveOf = (movement: QuartzMovement, push: Push, reach = WAVE): readonly Sample[] =>
   Array.from({ length: POINTS + 1 }, (_, i) => {
-    const at = (WAVE * i) / POINTS;
+    const at = (reach * i) / POINTS;
     return { at, current: turnAt(movement, push, at).current };
   });
 
 /** 拡大図の電流の線の、横軸の両端と、0 と 500 µA の高さ */
 export const PLOT = { left: -100, right: 121, zero: 256, scale: 500e-6, top: 217 } as const;
-/** 電流の線の上の点 */
-export const plotAt = ({ at, current }: Sample): Point => [PLOT.left + ((PLOT.right - PLOT.left) * at) / WAVE, PLOT.zero - ((PLOT.zero - PLOT.top) * current) / PLOT.scale];
-export const plotPath = (samples: readonly Sample[]): string => `M${samples.map((sample) => plotAt(sample).map((value) => value.toFixed(2)).join(' ')).join('L')}`;
+/** 電流の線の上の点。横軸の右の端が、reach 秒 */
+export const plotAt = ({ at, current }: Sample, reach = WAVE): Point => [PLOT.left + ((PLOT.right - PLOT.left) * at) / reach, PLOT.zero - ((PLOT.zero - PLOT.top) * current) / PLOT.scale];
+export const plotPath = (samples: readonly Sample[], reach = WAVE): string => `M${samples.map((sample) => plotAt(sample, reach).map((value) => value.toFixed(2)).join(' ')).join('L')}`;
+
+/** 電流の線の、比べ方（5.21）。against は、破線が何か。reversed: 向きの合わないパルス、usual: ふつうのとき */
+export interface Compared {
+  readonly dashed: Push;
+  readonly against: 'reversed' | 'usual';
+  /** 横軸の長さ（秒） */
+  readonly reach: number;
+}
+
+/** そのビートのパルスを、何と比べるか。ふつうの条件で向きも合っていれば、向きの合わないパルス。違えば、同じ出し方の、ふつうのとき */
+export function comparedWave(movement: QuartzMovement, { push, pulse }: Pick<QuartzBeat, 'push' | 'pulse'>): Compared {
+  const usual = usualPush(movement, push);
+  const same = push.aligned && push.voltage === usual.voltage && push.load === usual.load;
+  const reach = pulse.resent ? WAVE * 2 : WAVE;
+  return same ? { dashed: { ...push, aligned: false, resend: null }, against: 'reversed', reach } : { dashed: usual, against: 'usual', reach };
+}

@@ -29,30 +29,50 @@ export function StagePanel({ player, act, text, compact = false, low = false }: 
   const { scene, happening } = storyOf(player);
   const why = happening === null ? '' : tellHappening(happening, text).join(text.lang === 'ja' ? '' : ' ');
   /** 何が変わったかを、いまの段階より先に書くもの */
-  const leads = happening?.kind === 'fault' || happening?.kind === 'restore';
+  const leads = happening?.kind === 'fault' || happening?.kind === 'restore' || happening?.kind === 'trial';
   const stretch = stretchText(player, t);
+  const previous = (
+    <button type="button" className={MOVE} disabled={behind || !player.canGoBack} onClick={() => act((p) => p.previousStage())}>
+      {t.previous}
+    </button>
+  );
+  const next = (
+    <button type="button" className={MOVE} disabled={behind || (beat === null && record.position === latest)} onClick={() => act((p) => p.nextStage())}>
+      {t.next}
+    </button>
+  );
+  const stages = (
+    <Segments
+      label={t.choose}
+      disabled={behind || beat === null}
+      current={beat === null ? null : stage}
+      choices={(beat?.segments.map(({ phase }) => phase) ?? (['rest', 'unlock', 'impulse', 'drop', 'hold'] as const))
+        .map((phase, key) => ({ key, label: t.names[phase], fullName: t.fullNames[phase], disabled: beat !== null && !reachable[key] }))
+        // クオーツの、このビートに無い段階（押し直す）は、出さない（5.21）
+        .filter(({ key }) => beat?.kind !== 'quartz' || beat.segments[key]?.seconds !== 0)}
+      onChoose={(key) => act((p) => p.goToStage(key))}
+    />
+  );
   return (
     <Panel
       title={t.title}
       aside={
-        <div className={`flex-wrap items-center gap-2 ${compact ? 'contents md:flex' : 'flex'}`}>
-          <button type="button" className={MOVE} disabled={behind || !player.canGoBack} onClick={() => act((p) => p.previousStage())}>
-            {t.previous}
-          </button>
-          <Segments
-            label={t.choose}
-            disabled={behind || beat === null}
-            current={beat === null ? null : stage}
-            choices={(beat?.segments.map(({ phase }) => phase) ?? (['rest', 'unlock', 'impulse', 'drop', 'hold'] as const))
-              .map((phase, key) => ({ key, label: t.names[phase], fullName: t.fullNames[phase], disabled: beat !== null && !reachable[key] }))
-              // クオーツの、このビートに無い段階（押し直す）は、出さない（5.21）
-              .filter(({ key }) => beat?.kind !== 'quartz' || beat.segments[key]?.seconds !== 0)}
-            onChoose={(key) => act((p) => p.goToStage(key))}
-          />
-          <button type="button" className={MOVE} disabled={behind || (beat === null && record.position === latest)} onClick={() => act((p) => p.nextStage())}>
-            {t.next}
-          </button>
-        </div>
+        compact && player.kind === 'quartz' ? (
+          // 「押し直す」が出たり消えたりしても、下が動かないように、段階はいつも 2 行目に並べる
+          <>
+            <div className="flex gap-2">
+              {previous}
+              {next}
+            </div>
+            <div className="flex w-full">{stages}</div>
+          </>
+        ) : (
+          <div className={`flex-wrap items-center gap-2 ${compact ? 'contents md:flex' : 'flex'}`}>
+            {previous}
+            {stages}
+            {next}
+          </div>
+        )
       }
     >
       {/* 動かしている間は、読み上げを続けない。高さを決めておき、文の長さで下の図が動かないようにする。「1 画面」では、あふれたら中を送る */}

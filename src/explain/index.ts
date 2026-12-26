@@ -36,9 +36,9 @@ import {
   turnedAt,
   ZERO,
 } from '../engine';
-import { pulsed, type QuartzHappening, quartzScene, type QuartzScene } from './quartz';
+import { pulsed, type QuartzHappening, quartzScene, type QuartzScene, trialChanged } from './quartz';
 
-export { pulsedMany } from './quartz';
+export { type Draw, type Outlook, outlookOf, pulsedMany, type QuartzScene, usualDraw, type Watched } from './quartz';
 
 // 起きたことを、解説に使う値にする（docs/architecture.md 5.7、AD-19）。文は持たず、言語ごとの辞書（src/text/）が文にする。
 
@@ -200,14 +200,14 @@ const degrees = (radians: number): number => (Math.abs(radians) * 180) / Math.PI
 /** レバーが押さえているときの、次の動き。empty は、ゼンマイがほどけきっていて、「スタート」を押しても動き出さないところ */
 export type NextPress = 'start' | 'empty' | 'zero';
 
-/** いまの場面を求める。stage は、ビートの中の段階の番号。next は、レバーが押さえているときの、次の動き。 */
+/** いまの場面を求める。stage は、ビートの中の段階の番号。next は、レバーが押さえているときの、次の動き。seconds は、ビートの中の時刻で、クオーツの揺れが止まったかを見る。 */
 export function sceneOf(movement: MechanicalMovement, beat: MechanicalBeat | StopReason, stage: number, next?: NextPress | null): Scene;
-export function sceneOf(movement: Movement, beat: MechanicalBeat | QuartzBeat | StopReason, stage: number, next?: NextPress | null): Scene;
-export function sceneOf(movement: Movement, beat: MechanicalBeat | QuartzBeat | StopReason, stage: number, next: NextPress | null = null): Scene {
+export function sceneOf(movement: Movement, beat: MechanicalBeat | QuartzBeat | StopReason, stage: number, next?: NextPress | null, seconds?: number): Scene;
+export function sceneOf(movement: Movement, beat: MechanicalBeat | QuartzBeat | StopReason, stage: number, next: NextPress | null = null, seconds?: number): Scene {
   if (typeof beat === 'string') return { kind: 'stopped', reason: beat, next: beat === 'held' ? next : null };
   if (movement.kind === 'quartz') {
     if (beat.kind !== 'quartz') throw new Error('機構とビートの種類が違います');
-    return quartzScene(movement, beat, stage);
+    return quartzScene(movement, beat, stage, seconds);
   }
   if (beat.kind === 'quartz') throw new Error('機構とビートの種類が違います');
   if (beat.spin !== null) {
@@ -318,8 +318,7 @@ function halted(movement: MechanicalMovement, before: State, state: State, place
 export function happeningOf(movement: Movement, { cause, state }: HistoryRecord, previous: HistoryRecord | null, opened: boolean, healthy: Before | null = null, now: State = state): Happening | null {
   if (cause.type === 'initial') return opened ? { kind: 'open', name: movement.name, beat: state.beat } : null;
   if (cause.type === 'hands') return { kind: 'hands', clock: cause.clock };
-  // クオーツの記録は、初めと、ビートと、針を合わせたことだけ
-  if (movement.kind === 'quartz') return previous === null || cause.type !== 'beat' ? null : pulsed(movement, previous);
+  if (movement.kind === 'quartz') return cause.type === 'trial' ? trialChanged(movement, cause.change, state) : previous === null || cause.type !== 'beat' ? null : pulsed(movement, previous);
   if (cause.type === 'start') return launched(movement, state);
   if (cause.type === 'fault') {
     const { change } = cause;

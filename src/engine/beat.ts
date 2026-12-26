@@ -264,10 +264,12 @@ export function secondsOf({ segments, seconds: whole }: Stages, { stage, part }:
 /**
  * 時計に手を加えて、ビートが from から to に替わったとき、同じ場面の位置。段階の長さが変わるので、時刻でなく「どの段階の、どこまで進んだか」を保つ。
  * 部品を外した後の、衝撃の無い 1 件には、段階が無いので、過ぎた時間の割合を保つ（5.17）。どちらかが止まっていれば、初めの位置。
+ * クオーツでは、時計に何をしても、ビートの長さとパルスの始まりは変わらないので、時刻を保つ。押し直す段階が無くなっても、位置が決まる（5.21）。
  */
 export function carryPlace(from: Beat | StopReason, place: Place, to: Beat | StopReason): Place {
   if (typeof from === 'string' || typeof to === 'string') return { stage: 0, part: 0 };
-  if (from.kind === 'quartz' || to.kind === 'quartz' || to.spin === null || from.spin !== null) return place;
+  if (from.kind === 'quartz' || to.kind === 'quartz') return placeOf(to, secondsOf(from, place));
+  if (to.spin === null || from.spin !== null) return place;
   return placeOf(to, (secondsOf(from, place) / from.seconds) * to.seconds);
 }
 

@@ -238,7 +238,7 @@ describe('他人の作った URL の検査（SHR-02・5.9）', () => {
         ...['', ' 8000', '+8000', '8e3', '08000', '8000.0', '0x1f40', '8000n', 'NaN', 'Infinity', '1e999', '-0', '%38000', '８０００'].map((value) => change('beat', value)),
         change('swing', '4.8301175988792140'), change('elapsed', '.5'), change('part', '1e-1'), change('stage', 'rest'),
       ],
-      newer: [change('v', '8'), change('v', '10'), 'v=8', 'v=8&anything=1'],
+      newer: [change('v', '9'), change('v', '10'), 'v=9', 'v=9&anything=1'],
       'unknown-sample': ['', 'small-second', 'small-second-2', 'toString', '__proto__', '<script>', 'small-second-1%20'].map((value) => change('m', value)),
       impossible: [
         change('beat', '-2'), change('beat', '0.5'), change('beat', '8001'), change('beat', '1000000002'), change('wound', '335'), change('wound', '339'), change('hands', '86400000'),

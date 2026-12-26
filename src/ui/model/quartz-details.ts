@@ -1,4 +1,4 @@
-import { driftAt, type QuartzReading } from '../../engine';
+import type { QuartzReading } from '../../engine';
 import type { Text } from '../../text';
 import { digits, fixed, signed, withUnit } from '../../text/format';
 import { STAGES } from './motor';
@@ -15,13 +15,17 @@ export interface QuartzDetails {
 }
 
 /** 電気の部品か、ローター。ほかの軸なら null */
-export function quartzDetails({ movement, pose }: QuartzPlayer, reading: QuartzReading, key: PartKey, text: Text): QuartzDetails | null {
+export function quartzDetails({ movement, pose, beat }: QuartzPlayer, reading: QuartzReading, key: PartKey, text: Text): QuartzDetails | null {
   const { part: t, meters } = text;
   const { data, estimate, assumed } = t.source;
   const { battery, crystal, circuit, coil, stator, rotor } = movement.motor;
   const { current, years } = reading.consumption;
   const join = (note: string): string => [note, t.notes.sources].join(text.lang === 'ja' ? '' : ' ');
   const size = (value: number): string => `${digits(value)} mm`;
+  const { voltage, load, width } = beat.push;
+  /** 実験で変えていれば、いまのビートの値も出す。出どころは、ふつうの値のもの */
+  const tried = (now: number, usual: number, show: (value: number) => string, source: (value: string) => string): string => (now === usual ? source(show(usual)) : t.changed(show(now), source(show(usual))));
+  const pulse = (count: number): string => t.pulseWidth(digits((count / crystal.frequency) * 1000, 2), count.toLocaleString('en-US'));
   if (key === bodyKey(movement.rotorBody)) {
     return {
       values: {
@@ -29,7 +33,7 @@ export function quartzDetails({ movement, pose }: QuartzPlayer, reading: QuartzR
         diameter: data(size(rotor.diameter)),
         inertia: estimate(`${digits(rotor.inertia * 1e10)} mg·cm²`),
         rotorDrag: assumed(withUnit(rotor.drag, 'N·m·s/rad')),
-        rotorLoad: assumed(withUnit(rotor.load, 'N·m')),
+        rotorLoad: tried(load, rotor.load, (value) => withUnit(value, 'N·m'), assumed),
       },
       note: join(t.notes.rotor),
     };
@@ -39,7 +43,7 @@ export function quartzDetails({ movement, pose }: QuartzPlayer, reading: QuartzR
     case 'battery':
       return {
         values: {
-          voltage: data(`${digits(battery.voltage)} V`),
+          voltage: tried(voltage, battery.voltage, (value) => `${digits(value)} V`, data),
           capacity: data(`${digits(battery.capacity)} mAh`),
           diameter: data(size(battery.diameter)),
           average: withUnit(current, 'A'),
@@ -53,7 +57,7 @@ export function quartzDetails({ movement, pose }: QuartzPlayer, reading: QuartzR
           vibration: `${crystal.frequency.toLocaleString('en-US')} Hz`,
           turnover: data(`${digits(crystal.turnover)}°C`),
           coefficient: data(`${digits(crystal.coefficient)} ppm/°C²`),
-          daily: meters.rateText(signed(driftAt(movement, reading.temperature) * 0.0864, 2)),
+          daily: t.dailyAt(meters.rateText(signed(reading.dailyRate, 2)), String(reading.temperature)),
         },
         note: join(t.notes.crystal),
       };
@@ -61,7 +65,7 @@ export function quartzDetails({ movement, pose }: QuartzPlayer, reading: QuartzR
       return {
         values: {
           stages: String(STAGES),
-          pulse: data(t.pulseWidth(digits((circuit.pulse / crystal.frequency) * 1000, 2), circuit.pulse.toLocaleString('en-US'))),
+          pulse: tried(width, circuit.pulse, pulse, data),
           idle: assumed(withUnit(circuit.current, 'A')),
         },
         note: join(t.notes.circuit),

@@ -2,7 +2,7 @@ import { degrees } from './angle';
 import { beatFrom, heldProgress, type MechanicalBeat, type StopReason } from './beat';
 import type { MechanicalMovement, Movement, QuartzMovement } from './movement/compile';
 import type { HandKind } from './movement/types';
-import { type Consumption, consumptionOf, quartzBeat, quartzRate, roomTemperature } from './quartz';
+import { type Consumption, consumptionOf, quartzBeat, quartzRate } from './quartz';
 import { add, fractionOfTurn, multiply, type Ratio, ratio, toNumber, ZERO } from './ratio';
 import { checkKind, remainingTurns, springTorque as torqueOfSpring, type State } from './state';
 import { bodyTurns, PARTS, partsTurned, turnedAt } from './train';
@@ -119,9 +119,9 @@ function inspectQuartz(movement: QuartzMovement, state: State): QuartzReading {
       return { turns, angle: fractionOfTurn(turns) * 360, turnsPerSecond: (toNumber(rate) * beat.pulse.step * movement.beatsPerHour) / 3600, torque: torqueRatio === null ? null : beat.push.load * torqueRatio };
     }),
     hands: handsOf(movement, state, turnsOf),
-    dailyRate: quartzRate(movement),
+    dailyRate: quartzRate(movement, beat.trial.temperature),
     stopped: null,
-    temperature: roomTemperature,
+    temperature: beat.trial.temperature,
     voltage: beat.push.voltage,
     consumption: consumptionOf(movement, beat),
   };

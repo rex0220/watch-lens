@@ -1,9 +1,9 @@
-import { memo, useCallback, useMemo, useRef } from 'react';
-import type { Pose, QuartzMovement } from '../../engine';
+import { memo, useCallback, useMemo, useRef, useState } from 'react';
+import { type Pose, type QuartzBeat, type QuartzMovement, RESEND, TURNED_CURRENT, WATCHED } from '../../engine';
 import type { Text } from '../../text';
 import { digits, fixed } from '../../text/format';
 import { usePose } from '../hooks/use-player';
-import { CLOSEUP, closeupStator, type Lamp, lampsAt, magnetAngle, PLOT, plotAt, plotPath, STAGES, turned, WAVE, waveOf } from '../model/motor';
+import { CLOSEUP, closeupStator, comparedWave, type Lamp, lampsAt, magnetAngle, PLOT, plotAt, plotPath, STAGES, turned, waveOf } from '../model/motor';
 import { bodyKey, type PartKey } from '../model/parts';
 import type { Player } from '../model/player';
 import { FIGURE_LABEL } from './EscapementFigure';
@@ -118,33 +118,100 @@ function Readouts({ text }: { readonly text: Text }) {
   );
 }
 
-/** コイルの電流の線（QTZ-06）。上が、パルスの向き。向きの合わないパルスの線を、破線で重ねる。 */
-function CurrentPlot({ movement, text }: { readonly movement: QuartzMovement; readonly text: Text }) {
-  const { battery, rotor, circuit, crystal } = movement.motor;
+interface CurrentLinesProps {
+  readonly movement: QuartzMovement;
+  readonly beat: QuartzBeat;
+  readonly text: Text;
+}
+
+/** 1 つのビートの電流の線と、比べる線（QTZ-06・QTZ-14）。上が、パルスの向き。 */
+function CurrentLines({ movement, beat, text }: CurrentLinesProps) {
+  const { frequency } = movement.motor.crystal;
   const t = text.motor;
+  const { push, pulse } = beat;
+  const { against, reach } = comparedWave(movement, beat);
   const [solid, dashed] = useMemo(() => {
-    const push = { voltage: battery.voltage, load: rotor.load };
-    return [true, false].map((aligned) => plotPath(waveOf(movement, { ...push, aligned })));
-  }, [movement, battery, rotor]);
+    const compared = comparedWave(movement, { push, pulse });
+    return [push, compared.dashed].map((each) => plotPath(waveOf(movement, each, compared.reach), compared.reach));
+  }, [movement, push, pulse]);
+  const xOf = (at: number): number => plotAt({ at, current: 0 }, reach)[0];
+  const width = push.width / frequency;
+  const end = xOf(width);
+  const { left, right, zero, top } = PLOT;
+  const bottom = zero + 7;
+  const tick = { y: bottom + 11, fill: 'var(--color-muted)', ...FIGURE_LABEL };
+  /** 送り直したパルスの、始まりと終わり */
+  const again = pulse.resent && push.resend !== null ? ([RESEND, RESEND + push.resend] as const).map((count) => xOf(count / frequency)) : null;
+  /** 何の線かを書く所の、右の端。送り直すビートでは、2 つのパルスの間に書く */
+  const legend = again === null ? right : (again[0] ?? right) - 3;
+  /** 補正の回路が、電流を見る時間 */
+  const watched = push.resend === null ? null : ([WATCHED.from, WATCHED.until] as const).map((after) => xOf(width + after));
+  const limit = plotAt({ at: 0, current: -TURNED_CURRENT }, reach)[1];
+  const shade = (from: number, to: number) => <rect x={from} y={top - 5} width={to - from} height={bottom - top + 5} fill="var(--color-here)" opacity={0.1} />;
+  return (
+    <>
+      {shade(left, end)}
+      {again === null ? null : <g data-again="">{shade(again[0] ?? left, again[1] ?? left)}</g>}
+      <path d={`M${left} ${zero}H${right}M${left} ${top - 5}V${bottom}M${left - 3} ${top}H${left}`} fill="none" stroke="var(--color-line)" strokeWidth={0.8} />
+      {watched === null ? null : (
+        <g data-watched="">
+          <rect x={watched[0]} y={zero} width={(watched[1] ?? 0) - (watched[0] ?? 0)} height={bottom - zero} fill="var(--color-changed)" opacity={0.25} />
+          <path d={`M${watched[0]} ${limit.toFixed(2)}H${watched[1]}`} stroke="var(--color-changed)" strokeWidth={0.9} />
+          {/* 幅の目盛りと重ならないところに書く */}
+          <text x={Math.max(watched[0] ?? left, left + 36)} {...tick} fill="var(--color-changed)">
+            {t.watching}
+          </text>
+        </g>
+      )}
+      <path data-wave="dashed" d={dashed} fill="none" stroke="var(--color-motion)" strokeWidth={1.2} strokeDasharray="3 2.4" />
+      <path data-wave="solid" d={solid} fill="none" stroke="var(--color-coil)" strokeWidth={1.9} strokeLinejoin="round" />
+      <text x={legend} y={top + 6} textAnchor="end" fill="var(--color-coil)" {...FIGURE_LABEL}>
+        {t.solid}
+      </text>
+      <text x={legend} y={top + 19} textAnchor="end" fill="var(--color-motion)" {...FIGURE_LABEL}>
+        {against === 'usual' ? t.dashedUsual : t.dashed}
+      </text>
+      <text {...tick} {...(push.resend === null ? { x: end, textAnchor: 'middle' as const } : { x: left - 4 })}>
+        {t.milliseconds(digits(width * 1000, 2))}
+      </text>
+      {again === null ? null : (
+        <text x={again[0]} textAnchor="middle" {...tick}>
+          {t.milliseconds(digits((RESEND / frequency) * 1000, 2))}
+        </text>
+      )}
+      <text x={right} textAnchor="end" {...tick}>
+        {t.milliseconds(digits(reach * 1000, 2))}
+      </text>
+    </>
+  );
+}
+
+/** コイルの電流の線の欄。パルスの条件が変わったビートで、線を描き直す。いまの位置の点は、姿が変わるたびに動かす。 */
+function CurrentPlot({ movement, text }: { readonly movement: QuartzMovement; readonly text: Text }) {
+  const t = text.motor;
+  const [beat, setBeat] = useState<QuartzBeat | null>(null);
+  const shown = useRef<QuartzBeat | null>(null);
   const dot = useRef<SVGCircleElement>(null);
   usePose(
     useCallback((pose: Pose, player: Player) => {
       if (dot.current === null || pose.kind !== 'quartz' || player.kind !== 'quartz') return;
-      const { segments, start } = player.beat;
+      const { segments, start, pulse } = player.beat;
+      // 同じ条件のパルスは、同じ結果を使い回している
+      if (shown.current?.pulse !== pulse) {
+        shown.current = player.beat;
+        setBeat(player.beat);
+      }
+      const { reach } = comparedWave(player.movement, player.beat);
       const at = player.seconds - (segments[1]?.from ?? 0);
-      const seen = at >= 0 && at <= WAVE;
+      const seen = at >= 0 && at <= reach;
       dot.current.setAttribute('display', seen ? 'inline' : 'none');
       if (!seen) return;
-      const [x, y] = plotAt({ at, current: pose.current * (start.quartz?.polarity ?? 1) });
+      const [x, y] = plotAt({ at, current: pose.current * (start.quartz?.polarity ?? 1) }, reach);
       dot.current.setAttribute('cx', x.toFixed(2));
       dot.current.setAttribute('cy', y.toFixed(2));
     }, []),
   );
-  const width = circuit.pulse / crystal.frequency;
-  const [end] = plotAt({ at: width, current: 0 });
   const { left, right, zero, top } = PLOT;
-  const bottom = zero + 7;
-  const tick = { y: bottom + 11, fill: 'var(--color-muted)', ...FIGURE_LABEL };
   return (
     <g pointerEvents="none">
       <text x={-121} y={203} fill="var(--color-coil)" {...FIGURE_LABEL}>
@@ -153,29 +220,14 @@ function CurrentPlot({ movement, text }: { readonly movement: QuartzMovement; re
       <text x={right} y={203} textAnchor="end" fill="var(--color-muted)" {...FIGURE_LABEL}>
         {t.waveUp}
       </text>
-      <rect x={left} y={top - 5} width={end - left} height={bottom - top + 5} fill="var(--color-here)" opacity={0.1} />
-      <path d={`M${left} ${zero}H${right}M${left} ${top - 5}V${bottom}M${left - 3} ${top}H${left}`} fill="none" stroke="var(--color-line)" strokeWidth={0.8} />
-      <path data-wave="dashed" d={dashed} fill="none" stroke="var(--color-motion)" strokeWidth={1.2} strokeDasharray="3 2.4" />
-      <path data-wave="solid" d={solid} fill="none" stroke="var(--color-coil)" strokeWidth={1.9} strokeLinejoin="round" />
-      <circle ref={dot} r={3.2} fill="var(--color-ink)" />
       <text x={left - 4} y={top + 4} textAnchor="end" fill="var(--color-muted)" {...FIGURE_LABEL}>
         500
       </text>
       <text x={left - 4} y={zero + 4} textAnchor="end" fill="var(--color-muted)" {...FIGURE_LABEL}>
         0
       </text>
-      <text x={right} y={top + 6} textAnchor="end" fill="var(--color-coil)" {...FIGURE_LABEL}>
-        {t.solid}
-      </text>
-      <text x={right} y={top + 19} textAnchor="end" fill="var(--color-motion)" {...FIGURE_LABEL}>
-        {t.dashed}
-      </text>
-      <text x={end} textAnchor="middle" {...tick}>
-        {t.milliseconds(digits(width * 1000, 2))}
-      </text>
-      <text x={right} textAnchor="end" {...tick}>
-        {t.milliseconds(digits(WAVE * 1000, 2))}
-      </text>
+      {beat === null ? null : <CurrentLines movement={movement} beat={beat} text={text} />}
+      <circle ref={dot} r={3.2} fill="var(--color-ink)" />
     </g>
   );
 }

@@ -4,6 +4,7 @@ import type { MechanicalMovement, Movement } from './movement/compile';
 import type { HandKind } from './movement/types';
 import { type Ratio, ratio, toNumber, ZERO } from './ratio';
 import { jumpsAt, PARTS, reaches, teethUsed, type Train, turnedAt } from './train';
+import { frozenTrial, type Trial } from './trial';
 import { keptFaults, worksOf } from './works';
 
 /**
@@ -39,6 +40,12 @@ export interface Quartz {
   readonly polarity: 1 | -1;
   /** このビートを数え始めた位置（1000 分の 1 秒の整数、−125 以上 874 以下）。ふだんは 0 で、時刻を合わせたビートだけが違う */
   readonly from: number;
+  /** 最後に針を合わせてから、回らなかった数。針の遅れの秒数（P52） */
+  readonly lost: number;
+  /** いまのビートの、実験の設定。すべて初めの値なら持たない */
+  readonly trial?: Trial;
+  /** パルスの後に変えた、次のビートからの設定。何も変えないなら持たない（AD-44） */
+  readonly next?: Trial;
 }
 
 /** 押さえた位置。ここから、はじいて始める（AD-23）。 */
@@ -82,9 +89,19 @@ export function frozenState({ beat, wound, hands, swing, elapsed, stopwatch, fau
     ...(stopwatch === undefined ? {} : { stopwatch: frozenStopwatch(stopwatch) }),
     ...(faults === undefined ? {} : { faults: keptFaults(faults) }),
     ...(train === undefined ? {} : { train: Object.freeze({ beat: train.beat + 0, progress: train.progress + 0, speed: train.speed + 0 }) }),
-    ...(quartz === undefined ? {} : { quartz: Object.freeze({ steps: quartz.steps + 0, polarity: quartz.polarity, from: quartz.from + 0 }) }),
+    ...(quartz === undefined ? {} : { quartz: frozenQuartz(quartz) }),
   });
 }
+
+const frozenQuartz = ({ steps, polarity, from, lost, trial, next }: Quartz): Quartz =>
+  Object.freeze({
+    steps: steps + 0,
+    polarity,
+    from: from + 0,
+    lost: lost + 0,
+    ...(trial === undefined ? {} : { trial: frozenTrial(trial) }),
+    ...(next === undefined ? {} : { next: frozenTrial(next) }),
+  });
 
 const frozenStopwatch = ({ pushes, from, zero }: Stopwatch): Stopwatch =>
   Object.freeze({
@@ -108,7 +125,7 @@ export function checkKind({ kind }: Movement, { quartz }: State): void {
 
 /** まだ 1 ビートも動いていない状態。機械式では満巻き。ストップウォッチでは、テンプを折り返しで押さえて「0 で待つ」。 */
 export function initialState(movement: Movement): State {
-  if (movement.kind === 'quartz') return frozenState({ beat: 0, wound: 0, hands: 0, swing: 0, elapsed: 0, quartz: { steps: 0, polarity: 1, from: 0 } });
+  if (movement.kind === 'quartz') return frozenState({ beat: 0, wound: 0, hands: 0, swing: 0, elapsed: 0, quartz: { steps: 0, polarity: 1, from: 0, lost: 0 } });
   const { winding, escapement, control } = movement;
   const swing = radians(escapement.balance.amplitude);
   const state: State = { beat: 0, wound: winding.fullTeeth, hands: 0, swing, elapsed: 0 };

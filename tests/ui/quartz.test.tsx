@@ -287,20 +287,6 @@ describe('クオーツの画面（QTZ-06・QTZ-10）', () => {
 });
 
 describe('表示・実時間・URL（QTZ-08・QTZ-09）', () => {
-  it('「試す」は押しても「学ぶ」のままで、わけが出る。「試す」からクオーツに替えても「学ぶ」になる', () => {
-    show();
-    const t = texts();
-    choose('quartz-1');
-    expect(button(t.modes.lab).title).toBe(t.lab.barred);
-    press(t.modes.lab);
-    expect([button(t.modes.learn).getAttribute('aria-pressed'), document.body.textContent.includes(t.lab.barred)]).toEqual(['true', true]);
-    choose('small-second-1');
-    press(t.modes.lab);
-    expect(button(t.modes.lab).getAttribute('aria-pressed')).toBe('true');
-    choose('quartz-1');
-    expect(button(t.modes.learn).getAttribute('aria-pressed')).toBe('true');
-  });
-
   it('「眺める」では、実際の速さで動く。モーターの見え方があり、巻く・数値・電流の線・倍率は出ない', () => {
     show();
     const t = texts();
@@ -362,7 +348,7 @@ describe('表示・実時間・URL（QTZ-08・QTZ-09）', () => {
     visit(url);
     expect(lamps()).toHaveLength(15);
     expect(await shared()).toBe(url);
-    visit('#v=8&m=quartz-1');
+    visit('#v=9&m=quartz-1');
     expect(document.body.textContent).toContain(t.share.problems.newer);
   });
 });

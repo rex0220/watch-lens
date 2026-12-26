@@ -33,9 +33,9 @@ const torqueText = (value: number): string => withUnit(value, 'N·m');
 /** 角度は 0° 以上 360° 未満で書く。359.99° が 360.0° と出ないように、丸めてからひと回りを除く。0 に戻る途中の針の軸は、負の角度で届く */
 const angleText = (value: number): string => `${fixed(((Number(value.toFixed(1)) % 360) + 360) % 360, 1)}°`;
 
-/** クオーツの、ローターから分針の車までと、日の裏（5.21）。歯車は、パルスからローターが収まるまでの間だけ動く */
+/** クオーツの、ローターから分針の車までと、日の裏（5.21）。歯車は、パルス（送り直したものも）からローターが収まるまでの間だけ動く */
 function quartzRows({ movement, pose, handsShown, setting }: QuartzPlayer, reading: Reading, t: Text): readonly PartRow[] {
-  const running = pose.phase === 'drive' || pose.phase === 'settle';
+  const running = pose.phase === 'drive' || pose.phase === 'settle' || pose.phase === 'redrive';
   return [...movement.path, ...outsideBodies(movement).order].map((index) => {
     const { torque = null, turnsPerSecond = 0 } = reading.bodies[index] ?? {};
     const outside = !movement.path.includes(index);

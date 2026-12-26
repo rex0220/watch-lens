@@ -25,9 +25,11 @@ export interface SharedLook {
   readonly labValues: LabValues;
 }
 
+/** 故障か、実験の設定があるか。次のビートからの設定だけのときも */
+const tried = ({ faults, quartz }: State): boolean => faults !== undefined || quartz?.trial !== undefined || quartz?.next !== undefined;
 /** 初めの見え方。figure は、その窓の幅で、初めに見せる図 */
 const firstLook = (state: State | undefined, figure: Figure): SharedLook => ({
-  mode: state?.faults === undefined ? 'learn' : 'lab',
+  mode: state !== undefined && tried(state) ? 'lab' : 'learn',
   figure,
   view: 'skeleton',
   facing: FRONT,

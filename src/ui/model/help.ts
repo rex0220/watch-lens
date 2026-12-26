@@ -12,8 +12,8 @@ export const HELP_TABS = ['start', 'screen', 'time', 'models', 'parts', 'words']
 export type HelpModel = 'clock' | 'stopwatch' | 'quartz';
 export const helpModel = (movement: Movement): HelpModel => (movement.kind === 'quartz' ? 'quartz' : isStopwatch(movement) ? 'stopwatch' : 'clock');
 
-/** 「はじめに」と題に、どの文を出すか。ストップウォッチとクオーツは、表示によらない */
-export const topicOf = (mode: Mode, model: HelpModel): HelpTopic => (model === 'clock' ? mode : model);
+/** 「はじめに」と題に、どの文を出すか。ストップウォッチは表示によらず、クオーツは「試す」だけ別にする */
+export const topicOf = (mode: Mode, model: HelpModel): HelpTopic => (model === 'clock' ? mode : model === 'quartz' && mode === 'lab' ? 'quartzLab' : model);
 
 const DRAWING = ['views', 'stances', 'layers'] as const satisfies readonly ScreenRow[];
 
@@ -21,8 +21,10 @@ const DRAWING = ['views', 'stances', 'layers'] as const satisfies readonly Scree
 export function screenRows(mode: Mode, model: HelpModel, layout: Layout): readonly ScreenRow[] {
   const fit = layout === 'fit';
   if (model === 'quartz') {
-    if (mode === 'enjoy') return ['motorViews', 'stances', 'sound', 'fullscreen'];
-    return ['stage', 'stretch', ...(fit ? (['motorFigures'] as const) : []), 'motor', 'views', 'stances', 'motorLayers', 'clock', 'power', 'part', 'motorForce', 'uses', 'layout'];
+    if (mode === 'enjoy') return ['motorViews', 'stances', 'sound', 'fullscreen', 'trialNotice'];
+    const shown: readonly ScreenRow[] = ['stage', 'stretch', ...(fit ? (['motorFigures'] as const) : []), 'motor', 'views', 'stances', 'motorLayers', 'clock', 'power'];
+    if (mode === 'lab') return ['trial', 'pulses', ...shown, 'uses', 'part', ...(fit ? [] : (['motorForce'] as const)), 'layout'];
+    return [...shown, 'part', 'motorForce', 'uses', 'layout'];
   }
   const timing = model === 'stopwatch';
   const button: readonly ScreenRow[] = timing ? ['button'] : [];

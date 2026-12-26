@@ -19,7 +19,7 @@ import { EnjoyScreen } from './panels/EnjoyScreen';
 import { FitScreen } from './panels/FitScreen';
 import { Header } from './panels/Header';
 import { HelpDialog } from './panels/HelpDialog';
-import { LabAllScreen, LabScreen } from './panels/LabScreen';
+import { LabAllScreen, labProps, LabScreen } from './panels/LabScreen';
 import { ShareButton } from './panels/ShareButton';
 
 /** 画面の全体（docs/architecture.md 5.10・5.14・5.17）。「学ぶ」と「試す」には、「1 画面」と「全部並べる」の 2 つの配置がある。 */
@@ -30,7 +30,7 @@ export function App() {
   const [problem, setProblem] = useState<ShareProblem | null>(first.problem);
   const handle = usePlayer(() => ({ movement: sampleMovement(first.sample), opening: first.opening }));
   const [mode, setMode] = useState<Mode>(first.look.mode);
-  /** 「試す」を選べないわけを、出しているか（LAB-12・QTZ-09） */
+  /** 「試す」を選べないわけを、出しているか（LAB-12） */
   const [barred, setBarred] = useState(false);
   const [view, setView] = useState<View>(first.look.view);
   const [enjoyView, setEnjoyView] = useState<EnjoyView>('skeleton');
@@ -156,9 +156,9 @@ export function App() {
   const learn = { handle, reading, energy, look: { view, onView: setView, layers, onLayers: changeLayers, turn }, text, selected, onSelect: select };
   const fit = layout === 'fit';
   const both = { figure, onFigure: setFigure };
-  const lab = mode === 'lab' && player.kind === 'mechanical' ? { ...learn, handle: { ...handle, player } } : null;
   /** 「故障の無い時計を開く」 */
   const renew = (): void => choose(sample);
+  const lab = mode !== 'lab' ? null : labProps({ ...learn, onRenew: renew });
   return (
     <PoseContext value={watch}>
       {/* 「1 画面」は窓の高さに合わせる。欄の最小の高さ（FitScreen）に足りないときだけ、ページが伸びる。スマートフォンの幅では、中身の高さのまま並べる */}
@@ -166,7 +166,7 @@ export function App() {
         {header}
         <ControlPanel {...handle} text={text} compact={fit} />
         {lab !== null ? (
-          fit ? <LabScreen {...lab} {...both} values={labValues} onValues={setLabValues} onRenew={renew} /> : <LabAllScreen {...lab} onRenew={renew} />
+          fit ? <LabScreen {...lab} {...both} values={labValues} onValues={setLabValues} /> : <LabAllScreen {...lab} />
         ) : fit ? (
           <FitScreen {...learn} {...both} values={values} onValues={setValues} />
         ) : (

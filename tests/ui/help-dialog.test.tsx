@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { initialState } from '../../src/engine';
 import { MECHANICAL_IDS, sampleMovement } from '../../src/samples';
 import { encodeShare } from '../../src/share';
-import { HELP_TEXTS, type HelpSection, type HelpTab, type Language, LANGUAGES, TEXTS } from '../../src/text';
+import { HELP_TEXTS, type HelpSection, type HelpTab, type Language, LANGUAGES, TEXTS, textsFor } from '../../src/text';
 import type * as help from '../../src/ui/model/help';
 import { HELP_TABS, type HelpModel, helpParts, README_URLS, screenRows, topicOf } from '../../src/ui/model/help';
 import type { Layout, Mode } from '../../src/ui/model/look';
@@ -38,6 +38,8 @@ const SCREENS: readonly Screen[] = [
   { mode: 'enjoy', model: 'stopwatch', layout: 'fit' },
   { mode: 'learn', model: 'quartz', layout: 'fit' },
   { mode: 'learn', model: 'quartz', layout: 'all' },
+  { mode: 'lab', model: 'quartz', layout: 'fit' },
+  { mode: 'lab', model: 'quartz', layout: 'all' },
   { mode: 'enjoy', model: 'quartz', layout: 'fit' },
 ];
 const MODEL_NAMES = { clock: '', stopwatch: '（ストップウォッチ）', quartz: '（クオーツ）' } as const satisfies Readonly<Record<HelpModel, string>>;
@@ -115,7 +117,7 @@ describe('`?` のボタン（HLP-01）', () => {
 
   it.each(CASES)('%s: 「画面の見かた」の名前が、どれも、その画面にある', (_name, screen) => {
     const { mode, model, layout, language } = screen;
-    const t = TEXTS[language];
+    const t = textsFor(language, model === 'quartz' ? 'quartz' : 'mechanical');
     showScreen(screen);
     // 「実時間との差」は、実時間で動いている間だけ出る
     if (mode !== 'enjoy' && model !== 'stopwatch') press(t.controls.sync);

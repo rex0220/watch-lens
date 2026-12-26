@@ -23,7 +23,7 @@ export function storyOf(player: Player): Story {
   const { movement, record, previous, beat, stopped, stage, seconds, motion, skippedFrom, syncedAt, opened, started, meddled, action, reference } = player;
   // 止まっていれば stopped、動けるなら beat が、必ずある
   const next = action === 'stop' ? null : action === 'start' && movement.kind === 'mechanical' && isUnwound(movement, record.state) ? 'empty' : action;
-  const scene = sceneOf(movement, beat ?? stopped ?? 'out-of-model', stage, next);
+  const scene = sceneOf(movement, beat ?? stopped ?? 'out-of-model', stage, next, seconds);
   // 「スタート」は同時に動き出すので、次に操作するか止まるまで出しておく
   if (started !== null) return { scene, happening: happeningOf(movement, started, null, opened) };
   // 動いている間に故障を変えたら、次に操作するか止まるまで、何を変えたかを出しておく。針を合わせたことより新しい

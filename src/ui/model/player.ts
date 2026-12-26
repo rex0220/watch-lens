@@ -34,6 +34,7 @@ import {
   secondsOf,
   type State,
   type StopReason,
+  type TrialChange,
 } from '../../engine';
 import { controlShape, PRESS_SECONDS, type Touch, touchesOf, zeroing } from './control';
 
@@ -150,7 +151,7 @@ export interface PlayerOptions {
   readonly opening?: Opening | undefined;
 }
 
-/** 動いている間に、故障を変えたか、前の時計に戻したこと。previous と healthy は、変えたときのもの */
+/** 動いている間に、故障か実験の設定を変えたか、前の時計に戻したこと。previous と healthy は、変えたときのもの */
 export interface Meddled {
   readonly record: HistoryRecord;
   readonly previous: HistoryRecord | null;
@@ -274,6 +275,8 @@ interface CommonPlayer {
   wind(): void;
   /** 故障を変える（LAB-02・03）。同じつまみを、時計を動かさずに続けて動かしたら、履歴の 1 件にまとめる（LAB-09） */
   setFault(change: FaultChange): void;
+  /** クオーツの実験の設定を変える（QTZ-11）。次に始まるパルスから効く。同じつまみを、時計を動かさずに続けて動かしたら、履歴の 1 件にまとめる（QTZ-15） */
+  setTrial(change: TrialChange): void;
   /** 外した部品か、欠けた歯を、外す前の時計に戻す。all は「故障の前へ戻る」（AD-34）。戻る先が分からなければ、何もしない */
   restore(what: Restored): void;
   /** いまの位置までの、seconds 秒ぶんの記録。古い順で、最後がいまの記録。位置は動かない */
@@ -466,12 +469,14 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
       // 引き伸ばしていれば、画面の秒で数える
       const width = speed === 'stretch' ? total(widthsOf(beat, until)) : 0;
       const shown = width === 0 ? 0 : shareAt(beat, seconds, until);
-      const left = width === 0 ? Math.max(0, until - seconds) : (1 - shown) * width;
+      // クオーツのビートの中の時刻は、振動の数で数えた秒。温度で変わる、実際の長さに直す（5.21）
+      const second = beat.kind === 'quartz' ? beat.second : 1;
+      const left = width === 0 ? Math.max(0, until - seconds) * second : (1 - shown) * width;
       const used = Math.min(pending, left);
       synced.given += used;
       pending -= used;
       if (used < left) {
-        seconds = width === 0 ? Math.min(seconds + used, until) : secondsAt(beat, shown + used / width, until);
+        seconds = width === 0 ? Math.min(seconds + used / second, until) : secondsAt(beat, shown + used / width, until);
         return;
       }
       const cut = stopAhead();
@@ -838,6 +843,20 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
       // 元の値に戻って記録が無くなったら、書くことも無い
       meddled = result !== 'removed' && (motion.kind === 'run' || motion.kind === 'live') ? { record: session.current, previous: player.previous, healthy: player.reference } : null;
       if (change.type === 'remove' && change.part === 'click') turning = animated ? { from, to: ratchetTeeth(movement, session.current.state), share: 0 } : null;
+    }),
+    setTrial: guarded((change) => {
+      if (movement.kind !== 'quartz') return;
+      const at = seconds;
+      const result = session.setTrial(change, places.length > 0, at);
+      if (result === 'unchanged') return;
+      const going = motion.kind === 'run' || motion.kind === 'live';
+      if (!going) halt(); // 動いている時計は、設定を変えても動き続ける
+      skippedFrom = null;
+      // 次のパルスから効くので、ビートの中の位置と、いまの姿は変わらない（AD-44）
+      load(at);
+      if (result === 'added') places.push(at);
+      else if (result === 'removed') places.pop();
+      meddled = result !== 'removed' && going ? { record: session.current, previous: player.previous, healthy: null } : null;
     }),
     restore: guarded((what) => {
       const at = seconds;

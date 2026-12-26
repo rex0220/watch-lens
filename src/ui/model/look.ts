@@ -9,8 +9,8 @@ export type Mode = (typeof MODES)[number];
 
 /** ストップウォッチか。ボタンがあり、時刻が無い */
 export const isStopwatch = (movement: Movement): boolean => movement.kind === 'mechanical' && movement.control !== null;
-/** 「試す」に出せないモデルか。ストップウォッチ（LAB-12）と、v1.7.0 ではクオーツ（QTZ-09） */
-export const barsLab = (movement: Movement): boolean => movement.kind === 'quartz' || isStopwatch(movement);
+/** 「試す」に出せないモデルか。ストップウォッチだけ（LAB-12） */
+export const barsLab = isStopwatch;
 /** 別のモデルを選んだ後の表示。「試す」に出せないモデルなら、「学ぶ」に移る */
 export const modeAfter = (mode: Mode, movement: Movement): Mode => (mode === 'lab' && barsLab(movement) ? 'learn' : mode);
 
@@ -18,7 +18,7 @@ export const modeAfter = (mode: Mode, movement: Movement): Mode => (mode === 'la
 export interface Switching {
   /** 次の表示 */
   readonly mode: Mode;
-  /** 「試す」を選べないモデルなので、わけを出すか（LAB-12・QTZ-09） */
+  /** 「試す」を選べないモデルなので、わけを出すか（LAB-12） */
   readonly barred: boolean;
   /** 「眺める」に入る（enter）か、出る（leave）か。「学ぶ」と「試す」の間（null）では、時計に何もしない（LAB-01） */
   readonly enjoy: 'enter' | 'leave' | null;
@@ -79,7 +79,7 @@ export type Figure = (typeof FIGURES)[number];
 /** 「1 画面」で、1 つずつ出す値 */
 export const VALUES = ['part', 'force', 'energy', 'meters'] as const;
 export type Values = (typeof VALUES)[number];
-/** 「試す」の「1 画面」で、1 つずつ出す値（5.17） */
+/** 「試す」の「1 画面」で、1 つずつ出す値（5.17）。`sound` は、クオーツではパルスの記録を指す（5.21） */
 export const LAB_VALUES = ['sound', 'energy', 'part'] as const;
 export type LabValues = (typeof LAB_VALUES)[number];
 

@@ -40,7 +40,7 @@ const quartzBeatOf = (state: State): QuartzBeat => {
   return beat;
 };
 const FIRST = quartzBeatOf(initialState(movement));
-const MISSED = quartzBeatOf({ ...initialState(movement), beat: 1, elapsed: 1, quartz: { steps: 0, polarity: -1, from: 0 } });
+const MISSED = quartzBeatOf({ ...initialState(movement), beat: 1, elapsed: 1, quartz: { steps: 0, polarity: -1, from: 0, lost: 1 } });
 /** 0.125 秒は、パルスの後の待つぶん */
 const LEAD = 0.125;
 
@@ -552,7 +552,7 @@ describe('値と解説（QTZ-01・QTZ-04・GEN-04）', () => {
   /** 値の出どころ。付録 C.27 の表から写したもの。無ければ、計算か、数えた値 */
   const SOURCES: Readonly<Record<string, readonly (readonly [value: string, source: 'data' | 'estimate' | 'assumed' | null])[]>> = {
     電池: [['1.55 V', 'data'], ['28 mAh', 'data'], ['6.8 mm', 'data'], ['2.48 µA', null], ['1.3 年', null]],
-    水晶: [['32,768 Hz', null], ['25°C', 'data'], ['-0.034 ppm/°C²', 'data'], ['0.00 秒/日', null]],
+    水晶: [['32,768 Hz', null], ['25°C', 'data'], ['-0.034 ppm/°C²', 'data'], ['0.00 秒/日（25°C）', null]],
     回路: [['15', null], ['7.8 ミリ秒（水晶の 256 回ぶん）', 'data'], ['200 nA', 'assumed']],
     コイル: [['0 A', null], ['10,000', 'data'], ['3 kΩ', 'data'], ['5 H', 'data'], ['2 mN·m/A', 'assumed']],
     ステーター: [['コイルの磁力の向きから 45°', 'assumed'], ['300 nN·m', 'assumed']],
@@ -641,8 +641,8 @@ describe('値と解説（QTZ-01・QTZ-04・GEN-04）', () => {
 
   it('空振りのビートの場面は、山を越えず、秒針も進まない', () => {
     const scene = quartzScene(movement, MISSED, 2);
-    expect([scene.over, scene.secondHand]).toEqual([null, 0]);
-    expect([quartzScene(movement, FIRST, 2).over, quartzScene(movement, FIRST, 2).secondHand]).toEqual([FIRST.pulse.overAt, 6]);
+    expect(scene).toMatchObject({ tale: 'return', final: true });
+    expect([quartzScene(movement, FIRST, 1), quartzScene(movement, FIRST, 2)]).toEqual([expect.objectContaining({ tale: 'over', over: FIRST.pulse.overAt }), expect.objectContaining({ tale: 'settle', secondHand: 6 })]);
   });
 
   it('クオーツのときの辞書は、替えるところのほかは、元の辞書と同じ', () => {
@@ -656,11 +656,10 @@ describe('値と解説（QTZ-01・QTZ-04・GEN-04）', () => {
 });
 
 describe('表示（QTZ-09）', () => {
-  it('「試す」は選べず、わけを出す。「試す」からクオーツに替えると「学ぶ」', () => {
-    expect(barsLab(movement)).toBe(true);
-    expect(switchMode('learn', 'lab', movement)).toEqual({ mode: 'learn', barred: true, enjoy: null });
-    expect([modeAfter('lab', movement), modeAfter('enjoy', movement), modeAfter('learn', movement)]).toEqual(['learn', 'enjoy', 'learn']);
-    for (const language of languages) expect(textsFor(language, 'quartz').lab.barred).not.toMatch(/ストップウォッチ|stopwatch/);
+  it('「試す」も選べる。モデルを替えても、いまの表示のまま（QTZ-11）', () => {
+    expect(barsLab(movement)).toBe(false);
+    expect(switchMode('learn', 'lab', movement)).toEqual({ mode: 'lab', barred: false, enjoy: null });
+    expect([modeAfter('lab', movement), modeAfter('enjoy', movement), modeAfter('learn', movement)]).toEqual(['lab', 'enjoy', 'learn']);
   });
 });
 
@@ -679,7 +678,7 @@ describe('共有 URL の版 7（SHR-01〜03・5.21）', () => {
     const { problem, sample, opening, look: opened } = openShared(text, 'both');
     const first = fresh('both').look;
     expect([problem, sample]).toEqual([null, 'quartz-1']);
-    expect(opening).toEqual({ state: { beat, wound: 0, hands, swing: 0, elapsed, quartz: { steps: beat, polarity: beat % 2 === 0 ? 1 : -1, from } }, place: { stage, part }, clean: undefined });
+    expect(opening).toEqual({ state: { beat, wound: 0, hands, swing: 0, elapsed, quartz: { steps: beat, polarity: beat % 2 === 0 ? 1 : -1, from, lost: 0 } }, place: { stage, part }, clean: undefined });
     expect(opened).toEqual({ ...first, ...look, layers: usual === undefined ? first.layers : { ...first.layers, usual: { ...first.layers.usual, ...(usual as object) } } });
     const player = createPlayer(movement, { opening });
     expect(player.place.stage).toBe(stage);
@@ -690,7 +689,8 @@ describe('共有 URL の版 7（SHR-01〜03・5.21）', () => {
   });
 
   it.each(Object.entries(kept.refused))('断る URL: %s', (expected, list) => {
-    for (const text of list) expect([text, openShared(text, 'both').problem]).toEqual([text, expected]);
+    // 版 8 は、v1.8.0 で読めるようになった。版 7 の鍵だけでは、足りない
+    for (const text of list) expect([text, openShared(text, 'both').problem]).toEqual([text, text.startsWith('v=8') ? 'unreadable' : expected]);
   });
 
   it('でたらめに動かした時計を書いて読むと、ビットまで同じ。前からの版の機械式も、いままでどおり', () => {

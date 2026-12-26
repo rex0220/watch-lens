@@ -1,8 +1,9 @@
-import { type Push, type Pulse, pulseOf, REACH, turnAt } from './motor';
+import { type Push, type Pulse, pulseOf, REACH, RESEND, turnAt } from './motor';
 import type { QuartzMovement } from './movement/compile';
 import { fractionOfTurn } from './ratio';
 import { DAY, frozenState, isHands, type Quartz, quartzOf, type State } from './state';
 import { bodyTurns, partsTurned } from './train';
+import { changedTrial, isSameTrial, isTrial, NO_TRIAL, spentTrial, type Trial, type TrialChange, trialEffect } from './trial';
 
 // クオーツの 1 ビート・姿・値（QTZ-03〜05・08、docs/architecture.md 5.21、AD-38・40・43）。
 // 1 ビートは、水晶が 32,768 回振れる間。その中の位置は、振動の数で数えた秒で、温度による進み遅れを含まない。
@@ -24,7 +25,11 @@ export interface QuartzBeat {
   /** 段階の順に 5 つ */
   readonly segments: readonly QuartzStage[];
   readonly seconds: number;
+  /** この時計の 1 秒の、実際の長さ（秒）。ビートの中の時刻に掛けると、実際に経過する時間になる */
+  readonly second: number;
   readonly next: State;
+  /** このビートの実験の設定。変えていなければ、すべて初めの値 */
+  readonly trial: Trial;
   /** このビートのパルスの条件と結果 */
   readonly push: Push;
   readonly pulse: Pulse;
@@ -33,10 +38,8 @@ export interface QuartzBeat {
 /** パルスの始まる位置と、秒針の止まっている位置からの差（1000 分の 1 秒） */
 const PULSE_AT = 875;
 const LEAD = 1000 - PULSE_AT;
-/** パルスの始まりから、収まる段階の終わりまで（秒） */
-const SETTLE = 1 / 32;
-/** 部屋の温度（°C）。v1.7.0 では変えられない */
-const ROOM = 25;
+/** パルスの始まりから数えた、押し直す段階の終わりの振動の数。収まる段階は、送り直すパルスの始まり（RESEND）で終わる */
+const RESETTLED = RESEND * 2;
 /** 電池の容量の資料が使っている、終わりの電圧（V）。これより低ければ、持ちを出さない */
 const LEAST_VOLTAGE = 1.2;
 const YEAR = 365.25 * DAY;
@@ -62,38 +65,83 @@ export const driftAt = ({ motor: { crystal } }: QuartzMovement, celsius: number)
 /** この時計の 1 秒の、実際の長さ（秒） */
 export const secondAt = (movement: QuartzMovement, celsius: number): number => 1 / (1 + driftAt(movement, celsius) * 1e-6);
 
-/** 次のパルスの条件。向きは、ローターの止まっている向き（回った数の偶奇）と比べる */
-export const pushOf = ({ motor: { battery, rotor } }: QuartzMovement, { steps, polarity }: Quartz): Push => ({
-  voltage: battery.voltage,
-  load: rotor.load,
-  aligned: polarity === (steps % 2 === 0 ? 1 : -1),
-});
+/** いまのビートの、実験の設定 */
+export const trialOf = ({ trial }: Quartz): Trial => trial ?? NO_TRIAL;
+/** 変えた後の設定。パルスの後に変えていれば、次のビートからの設定 */
+export const shownTrial = (quartz: Quartz): Trial => quartz.next ?? trialOf(quartz);
+/** 次に始まるパルスの設定。つまみには、これを出す。seconds は、いまのビートの中の時刻。いまのビートで使った引っかかりは、もう無い */
+export const comingTrial = (quartz: Quartz, seconds: number): Trial => (seconds < pulseStart(quartz) ? shownTrial(quartz) : (quartz.next ?? spentTrial(trialOf(quartz))));
+
+/** 同じ状態の書き方を 1 通りにする。すべて初めの値の設定と、次のビートで何も変えない設定は、持たない（5.21） */
+function withTrial({ steps, polarity, from, lost }: Quartz, trial: Trial, next: Trial | undefined): Quartz {
+  return {
+    steps,
+    polarity,
+    from,
+    lost,
+    ...(isSameTrial(trial, NO_TRIAL) ? {} : { trial }),
+    ...(next === undefined || isSameTrial(next, spentTrial(trial)) ? {} : { next }),
+  };
+}
+
+/** 次のパルスの条件。設定を電圧・重さ・幅に直す。向きは、ローターの止まっている向き（回った数の偶奇）と比べる */
+export function pushOf({ motor: { battery, circuit, rotor } }: QuartzMovement, quartz: Quartz): Push {
+  const trial = trialOf(quartz);
+  const { drop, added } = trialEffect(trial);
+  return {
+    voltage: battery.voltage - drop,
+    load: rotor.load + added,
+    aligned: quartz.polarity === (quartz.steps % 2 === 0 ? 1 : -1),
+    width: trial.drive === 'wide' ? circuit.pulse : circuit.pulse / 2, // 細いパルスは、機構に書いた幅の半分
+    resend: trial.drive === 'checked' ? circuit.pulse : null,
+  };
+}
+
+/** 比べるための、ふつうのときのパルスの条件（5.21）。同じパルスの出し方で、電圧も重さも変えず、向きが合う */
+export const usualPush = ({ motor: { battery, rotor } }: QuartzMovement, { width, resend }: Push): Push => ({ voltage: battery.voltage, load: rotor.load, aligned: true, width, resend });
 
 /** 状態から 1 ビート進める。クオーツは、空振りしても数え続けるので、止まることは無い。 */
 export function quartzBeat(movement: QuartzMovement, state: State): QuartzBeat {
   const quartz = quartzOf(state);
+  const trial = trialOf(quartz);
   const push = pushOf(movement, quartz);
   const pulse = pulseOf(movement, push);
   const seconds = beatEnd(quartz);
-  const { circuit, crystal: { frequency } } = movement.motor;
-  const settled = timeOf(quartz, frequency, SETTLE * frequency);
-  const edges = [0, pulseStart(quartz), timeOf(quartz, frequency, circuit.pulse), settled, settled, seconds];
+  const second = secondAt(movement, trial.temperature);
+  const { frequency } = movement.motor.crystal;
+  const at = (count: number): number => timeOf(quartz, frequency, count);
+  // 押し直さないビートでは、押し直す段階の長さが 0 になる
+  const edges = [0, pulseStart(quartz), at(push.width), at(RESEND), at(pulse.resent ? RESETTLED : RESEND), seconds];
   const beat = state.beat + 1;
   if (!Number.isSafeInteger(beat)) throw new RangeError('数えられるビート数を超えました');
+  const { steps, polarity, lost } = quartz;
+  const after: Quartz = { steps: steps + pulse.step, polarity: trial.alternate ? (polarity === 1 ? -1 : 1) : polarity, from: 0, lost: lost + 1 - pulse.step };
   return {
     kind: 'quartz',
     start: state,
     segments: QUARTZ_PHASES.map((phase, stage) => ({ phase, from: edges[stage] ?? 0, seconds: (edges[stage + 1] ?? 0) - (edges[stage] ?? 0) })),
     seconds,
-    next: frozenState({
-      ...state,
-      beat,
-      elapsed: state.elapsed + seconds * secondAt(movement, ROOM),
-      quartz: { steps: quartz.steps + pulse.step, polarity: quartz.polarity === 1 ? -1 : 1, from: 0 },
-    }),
+    second,
+    next: frozenState({ ...state, beat, elapsed: state.elapsed + seconds * second, quartz: withTrial(after, quartz.next ?? spentTrial(trial), undefined) }),
+    trial,
     push,
     pulse,
   };
+}
+
+/**
+ * 実験の設定を変える（QTZ-11・AD-44）。次に始まるパルスから効く。seconds は、いまのビートの中の時刻で、その外なら例外。変わらなければ、同じ状態を返す。
+ * パルスの前なら、いまのビートの設定を変える。後なら、いまのビートはそのままにし、次のビートからの設定に書く。
+ */
+export function changeTrial(state: State, seconds: number, change: TrialChange): State {
+  const quartz = quartzOf(state);
+  if (!(seconds >= 0 && seconds <= beatEnd(quartz))) throw new RangeError('設定を変える位置は、いまのビートの中の時刻（秒）にしてください');
+  const trial = trialOf(quartz);
+  const early = seconds < pulseStart(quartz);
+  const now = comingTrial(quartz, seconds);
+  const next = changedTrial(now, change);
+  if (isSameTrial(next, now)) return state;
+  return frozenState({ ...state, quartz: early ? withTrial(quartz, next, undefined) : withTrial(quartz, trial, next) });
 }
 
 /** ビートの中の 1 点の姿。図に使うので、角度は度で表す。 */
@@ -132,13 +180,14 @@ export function quartzPose(movement: QuartzMovement, beat: QuartzBeat, seconds: 
   const progress = moved / 180;
   const turned = partsTurned(quartz.steps, progress);
   const vibrations = vibrationsAt(quartz, crystal.frequency, time);
+  const pushed = phase === 'drive' || (phase === 'redrive' && vibrations < RESEND + (push.resend ?? 0));
   return {
     kind: 'quartz',
     phase,
     rotor: (stator.rest + (quartz.steps % 2) * 180 + moved + 360) % 360,
     moved,
     current: current * quartz.polarity + 0,
-    driving: phase === 'drive' ? quartz.polarity : 0,
+    driving: pushed ? quartz.polarity : 0,
     count: vibrations < 0 ? crystal.frequency + vibrations : vibrations, // 0 に戻るところが、パルスの始まり
     progress,
     turned,
@@ -163,15 +212,15 @@ export function restartCount(movement: QuartzMovement, state: State, seconds: nu
   const quartz = quartzOf(state);
   if (!(seconds >= 0 && seconds <= beatEnd(quartz))) throw new RangeError('合わせる位置は、いまのビートの中の時刻（秒）にしてください');
   const base = seconds < pulseStart(quartz) ? state : quartzBeat(movement, state).next;
-  const { steps, polarity } = quartzOf(base);
+  const { steps } = quartzOf(base);
   const inside = now % 1000;
   const day = DAY * 1000;
   const hands = (now - inside - (movement.startSeconds + steps) * 1000) % day;
   return frozenState({
     ...base,
     hands: hands < 0 ? hands + day : hands,
-    elapsed: state.elapsed + seconds * secondAt(movement, ROOM),
-    quartz: { steps, polarity, from: inside - LEAD },
+    elapsed: state.elapsed + seconds * secondAt(movement, trialOf(quartz).temperature),
+    quartz: { ...quartzOf(base), from: inside - LEAD, lost: 0 }, // 針を合わせたので、遅れは 0 に戻る（P52）
   });
 }
 
@@ -198,9 +247,8 @@ export function consumptionOf({ motor: { battery, circuit } }: QuartzMovement, {
   return { battery: total, copper: energy.copper, drag: energy.drag, load: energy.load, circuit: always, left: energy.left, current, years: voltage < LEAST_VOLTAGE ? null : (battery.capacity * 3.6) / current / YEAR };
 }
 
-/** 1 日の進み（秒/日）。進みが正 */
-export const quartzRate = (movement: QuartzMovement): number => driftAt(movement, ROOM) * 1e-6 * DAY;
-export const roomTemperature = ROOM;
+/** その温度での、1 日の進み（秒/日）。進みが正 */
+export const quartzRate = (movement: QuartzMovement, celsius: number): number => driftAt(movement, celsius) * 1e-6 * DAY;
 
 /** クオーツで共有できる、経過した時間の上限（秒） */
 export const MAX_SHARED_SECONDS = 2_000_000_000;
@@ -217,8 +265,13 @@ export function restoreQuartz(state: State, most: number): State | keyof State {
   if (!isHands(hands) || hands % 1000 !== 0) return 'hands';
   if (!(elapsed >= 0 && elapsed <= MAX_SHARED_SECONDS)) return 'elapsed';
   if (quartz === undefined) return 'quartz';
-  const { steps, polarity, from } = quartz;
-  // v1.7.0 では、空振りしないので、回った数とパルスの向きは、ビート数で決まる
-  if (steps !== beat || polarity !== (beat % 2 === 0 ? 1 : -1)) return 'quartz';
-  return Number.isInteger(from) && from >= -LEAD && from < PULSE_AT ? state : 'quartz';
+  const { steps, polarity, from, lost, trial, next } = quartz;
+  if (!Number.isInteger(steps) || steps < 0 || steps > beat) return 'quartz';
+  if (!Number.isInteger(lost) || lost < 0 || lost > beat - steps) return 'quartz';
+  // 向きを入れ替えない設定で動かした後なら、どちらの向きもありうる。初めの向きだけは、決まっている
+  if ((polarity !== 1 && polarity !== -1) || (beat === 0 && polarity !== 1)) return 'quartz';
+  if (!Number.isInteger(from) || from < -LEAD || from >= PULSE_AT) return 'quartz';
+  // 同じ状態の書き方は 1 通りなので、何も変えない設定は断る
+  if (trial !== undefined && (!isTrial(trial) || isSameTrial(trial, NO_TRIAL))) return 'quartz';
+  return next === undefined || (isTrial(next) && !isSameTrial(next, spentTrial(trialOf(quartz)))) ? state : 'quartz';
 }

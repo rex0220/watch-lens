@@ -4,7 +4,7 @@ import type { HelpTexts } from './help-ja';
 
 export const helpEn: HelpTexts = {
   open: 'Help',
-  titles: { learn: 'Help (Learn)', lab: 'Help (Lab)', enjoy: 'Help (Watch)', stopwatch: 'Help (Stopwatch)', quartz: 'Help (Quartz)' },
+  titles: { learn: 'Help (Learn)', lab: 'Help (Lab)', enjoy: 'Help (Watch)', stopwatch: 'Help (Stopwatch)', quartz: 'Help (Quartz)', quartzLab: 'Help (Quartz Lab)' },
   close: 'Close',
   tabList: 'Help topics',
   tabs: { start: 'Getting started', screen: 'Reading the screen', time: 'Moving time', models: 'Models and sharing', parts: 'What the parts do', words: 'Watch terms' },
@@ -16,12 +16,14 @@ export const helpEn: HelpTexts = {
       enjoy: 'When you choose [Watch], the hands are set to the current time and the watch runs at real speed. You can also change the speed or pause it.',
       stopwatch: 'This is a mechanical stopwatch. The button at the left end of the controls changes with each press: [Start] → [Stop] → [Back to 0]. A measurement keeps running while this help is open.',
       quartz: 'This is a battery-powered quartz watch with hands. It counts the vibrations of a crystal and turns its motor just once a second. Here that one second is one beat. Try these steps in order.',
+      quartzLab: 'Change the battery, the gear train, the temperature or the way the motor is driven, and see whether the rotor still turns, whether the hands fall behind and how many years a battery would last. Try these steps in order.',
     },
     before: {
       learn: 'The steps assume a model you have just chosen. If the watch is running, press [Pause]. [Reset] takes you back to the initial state (the history is lost). If you opened a shared URL, [Reset] takes you back to the state in that URL. Instead, choose another watch under [Model] and then this one again.',
       lab: 'If the watch is running, press [Pause]. Then press [Reset] to start with no faults and no history. If you opened a shared URL, [Reset] takes you back to the state in that URL. Instead, choose another watch under [Model] and then this one again.',
       stopwatch: 'If the button at the left end does not say [Start], press it until it does (the measured time is lost).',
       quartz: 'The steps assume that you are in [Learn] and have just chosen this model. If the watch is running, press [Pause]. [Reset] takes you back to the initial state (the history is lost). If you opened a shared URL, [Reset] takes you back to the state in that URL. Instead, choose another watch under [Model] and then [Quartz] again.',
+      quartzLab: 'If the watch is running, press [Pause]. Then press [Reset] to start with the usual settings and no history. If you opened a shared URL, [Reset] takes you back to the state in that URL. Instead, choose another watch under [Model] and then [Quartz] again.',
     },
     steps: {
       learn: [
@@ -60,13 +62,23 @@ export const helpEn: HelpTexts = {
       quartz: [
         ['Press [Step]', 'The watch moves on by one second. When the circuit has counted enough vibrations, a very short current flows through the coil, the rotor makes half a turn, and the seconds hand moves by one mark. The parts that are too fast to see are stretched. If your device is set to reduce motion, you only see the result.'],
         ['Press [Next stage] a few times', 'You stop at each stage of the beat in turn: [Count], [Push], [Settle] and [Wait]. [Current stage] tells you what is happening.'],
-        ['Under [Current stage] choose [Push], then move the [Within the beat] slider slowly to the right', 'The rotor turns. In the drawing of the motor, the line under [Coil current (µA)] dips and then rises again. The dashed line is the current when the pulse has the wrong direction and the rotor does not turn.'],
+        ['Under [Current stage] choose [Push], then move the [Within the beat] slider slowly to the right', 'The rotor turns. If the drawing of the motor is not shown, choose “Motor” for the drawing. The line under [Coil current (µA)] dips and then rises again. The dashed line is the current when the pulse has the wrong direction and the rotor does not turn.'],
         ['Look at the middle of [Push] in the next beat too', 'The arrows now point the other way. The N and S poles of the rotor change places with each half turn, so the current has to change direction every time.'],
         ['Click the [Coil] in the drawing', '[Part details] or [Part] shows its number of turns, its resistance and more. “Data sheet”, “estimate” and “placeholder” tell you where each value comes from. Click it again to clear the choice.'],
         ['Look at [Power use]', 'It shows what happens to the energy the battery gives in one beat. Most of it heats the coil, and only a little turns the gear train. With [One screen], choose it above the values.'],
         ['Press [1 day] next to [Advance]', 'A whole day is calculated at once. Unlike in a mechanical watch, the force does not weaken and the [Rate] stays the same (here the battery voltage does not drop).'],
         ['Press [Real time]', 'The hands are set to the current time and the watch runs at real speed. The seconds hand moves just once a second.'],
         ['Choose [Watch] and press [♪ Sound]', 'You hear one tick a second, each time the rotor turns (or the sound stops, if it was already on). Choose [Dial and motor] to see the seconds hand and the rotor together.'],
+      ],
+      quartzLab: [
+        ['Under [Catch the train once], press [Hard]. Then press [Step] three times', 'In the first beat the caught gear train is so heavy that the rotor cannot pass the 90° peak (a missed step). In the second, the pulse has the wrong direction, so it misses again. In the third, the rotor turns. The [Pulse record] shows two × and one ●, and [Hands behind] is 2 s.'],
+        ['Under [Pulse], press [Short]', 'The pulse is now half as long. The [Average current] falls from 2.48 µA to 1.1 µA, and the [Life of a fresh battery] grows from 1.3 to 2.9 years.'],
+        ['Press [Lightly], then [Step] three times', 'With a long pulse the rotor would pass this light catch. With the short one it misses, and the hands lose another 2 s: [Hands behind] is now 4 s.'],
+        ['Press [Short + correction] and [Lightly], then [Step]', 'From the coil current, the circuit detects that the rotor did not turn, and sends a long pulse within the same second. The [Pulse record] gets a ▲, and the hands lose nothing.'],
+        ['Press [Lightly] once more and choose [Push again] under [Current stage]', 'The second pulse appears under [Coil current (µA)] in the motor drawing; if it is not shown, choose “Motor”. The dashed line is the usual current.'],
+        ['Press [Back to usual], then move the [Battery wear] slider to the right', 'The voltage drops. The rotor turns up to 9 and suddenly stops turning at 10. [Current stage] tells you what will happen next.'],
+        ['Press [Back to usual], then move the [Temperature (°C)] slider', 'The rotor turns as before; only the [Rate] changes. Away from 25°C the watch loses time, whether it is colder or warmer.'],
+        ['Press [Real time]', 'The hands are set to the current time, and [Hands behind] returns to 0 s.'],
       ],
     },
     notes: [
@@ -101,11 +113,14 @@ export const helpEn: HelpTexts = {
       stretch: ['“Shown about 170× longer than real” and the like', 'How much longer the current stage is shown than it really takes. Within each second the rotor moves for only about 0.02 s, so each stage has its own factor. With [Step] and [Step Back], [Count] runs faster than real. You can also choose [Real speed] under [Speed].'],
       motorFigures: ['[Both], [Watch], [Motor]', 'Choose which drawing to enlarge. The motor drawing is a close-up from the crystal to the rotor.'],
       motorViews: ['[Overlay], [Gear train], [Dial], [Motor], [Dial and motor]', 'Choose what to look at.'],
-      motor: ['The motor drawing', 'From top to bottom: the crystal, the circuit with its 15 divide-by-two stages, the coil and the rotor. The lamps show the count in binary: filled is 1, and outline only is 0. Hatched stages change too fast to tell. The arrows show the direction of the magnetic force from the coil. They are left out when the current is very weak. The line of the current is drawn so that up is always the direction of the pulse in this beat. In the figure for the current, the direction of the first pulse is positive. Each pulse goes the opposite way to the one before. After a pulse ends, a small current still flows for a moment, changing direction. [Watch] leaves out the values and the line of the current.'],
+      motor: ['The motor drawing', 'From top to bottom: the crystal, the circuit with its 15 divide-by-two stages, the coil and the rotor. The lamps show the count in binary: filled is 1, and outline only is 0. Hatched stages change too fast to tell. The arrows show the direction of the magnetic force from the coil. They are left out when the current is very weak. The line of the current is drawn so that up is always the direction of the pulse in this beat. In the figure for the current, the direction of the first pulse is positive. Each pulse goes the opposite way to the one before. After a pulse ends, a small current still flows for a moment, changing direction. [Watch] leaves out the values and the line of the current. The dashed line is normally the current when the pulse goes the wrong way. In a beat whose settings you changed in [Lab], or a missed one, it is the usual current instead. With correction, the time in which the circuit checks the rotor is marked below the line.'],
       motorLayers: [{ fit: '[What to show]', all: '[Motor], [Battery and circuit], [Path of force] and others' }, 'Show or hide the path of force, the names of the parts, their sizes and more in the drawing. The path has two parts: orange dotted arrows where electricity flows, and yellow dashed arrows where the gears pass on the force.'],
-      power: ['[Rate], [Battery voltage], [Average current], [Life of a fresh battery], [Beats]', 'Figures that tell you how the watch is doing. Only the frequency of the crystal decides how many seconds it gains or loses in a day.'],
+      power: ['[Rate], [Battery voltage], [Average current], [Life of a fresh battery], [Beats]', 'Figures that tell you how the watch is doing. Only the frequency of the crystal decides how many seconds it gains or loses in a day. [Experiments] and [Hands behind] also appear while settings are changed in [Lab] or the hands are behind.'],
       motorForce: [{ fit: '[Path of force]', all: '[Path of force and motion of the parts]' }, 'A table of the parts in the order the force passes through them, from the rotor to the wheel of the minute hand. Each one turns more slowly and more strongly than the one before.'],
       uses: [{ fit: '[Power use]', all: '[Where the power goes (this beat)]' }, 'The energy the battery gives during one beat, and where it goes.'],
+      trial: ['[Experiments]', 'Change the settings here. [Battery wear] lowers the voltage, [Gear train load] makes the rotor harder to turn, and [Temperature (°C)] changes the frequency of the crystal. [Pulse] is how long the voltage lasts; with [Short + correction], a long pulse is sent again only when the rotor did not turn. If [Pulse direction] is [Always the same], the rotor turns once and is then only pushed back. [Catch the train once] makes the gear train heavier for the next beat only; press it again to cancel. Everything takes effect from the next pulse. After a change, the panel compares the average current and the battery life with the usual settings, as they would be if you kept the new ones. [Back to usual] does not move the hands back to the right time.'],
+      pulses: ['[Pulse record]', 'Each mark is one beat: ● turned, × missed, ▲ turned after a second pulse. The newest is at the bottom right, and the record covers the 60 beats up to the current position. [Hands behind] is the seconds lost to missed steps since the hands were last set; [Real time] returns it to 0. If you press it after a missed step, the next pulse may still have the wrong direction, and the hands fall 1 s behind at once; press it again to set them right.'],
+      trialNotice: ['“Experiment: …”', 'Appears while there are still changed settings. Press it to go to [Lab].'],
     },
   },
   time: [
@@ -176,14 +191,14 @@ export const helpEn: HelpTexts = {
         [
           '[Quartz]',
           'A battery-powered watch with three hands at the center. It differs from a mechanical watch in four ways. The beat comes from a crystal that vibrates 32,768 times a second, not from a balance. The force does not push all the time like a mainspring: a motor pushes just once a second, and each gear along the way turns more slowly and more strongly (in a mechanical watch, faster and more weakly). Between beats, the magnet of the rotor holds everything still, not an escapement. The rate depends on the temperature of the crystal, and the error is usually far smaller than in a mechanical watch.',
-          'Look for: the magnetic force in the [Motor] drawing, which changes direction with every half turn of the rotor.',
+          'Look for: the magnetic force in the [Motor] drawing, which changes direction with every half turn of the rotor. In [Lab], see it stop turning when the battery is weak or the gear train is heavy.',
         ],
       ],
       note: 'Choose a model in the bar at the top. The dimensions and forces are placeholders of a realistic order of magnitude. The models do not reproduce real watches. [Quartz] also uses values from data sheets, and [Part details] or [Part] tells you where each value comes from.',
     },
     {
       heading: 'Showing someone else',
-      rows: [['[Copy URL]', 'Makes a link that opens the current state and view: the same position within the beat, the same faults, the watch before those faults, and the same angle and chosen part in the drawing. The language, [One screen] or [All panels], the speed and the sound stay as the other person has them. In a different window size or layout, another drawing may be shown large, and other values may be in view. The history is not included. While [Open a watch without faults] is showing, the watch before the faults is not known, so the link cannot include it.']],
+      rows: [['[Copy URL]', 'Makes a link that opens the current state and view: the same position within the beat, the same faults, the watch before those faults, the settings of the quartz experiments and how far its hands are behind, and the same angle and chosen part in the drawing. The language, [One screen] or [All panels], the speed and the sound stay as the other person has them. In a different window size or layout, another drawing may be shown large, and other values may be in view. The history is not included. While [Open a watch without faults] is showing, the watch before the faults is not known, so the link cannot include it.']],
     },
     {
       heading: 'What is lost and what is kept',
@@ -288,6 +303,7 @@ export const helpEn: HelpTexts = {
         ['[Count]', 'The circuit is counting the vibrations of the crystal. No current flows through the coil, and the rotor stands still.'],
         ['[Push]', 'A short voltage across the coil turns the rotor. This short voltage is called a pulse.'],
         ['[Settle]', 'The rotor goes a little too far and swings until it settles in its next resting position.'],
+        ['[Push again]', 'Only with correction in [Lab]: when the circuit detects that the rotor did not turn, it sends a long pulse in the same direction.'],
         ['[Wait]', 'The rotor rests until the next pulse. The circuit has been counting the next second ever since the pulse began.'],
       ],
     },
@@ -296,6 +312,7 @@ export const helpEn: HelpTexts = {
       rows: [
         ['The 90° peak', 'The point 90° from where the rotor was resting. Here the pull of the magnet changes direction: before it, the rotor is pulled back, and beyond it, the rotor is pulled on toward its next resting position.'],
         ['Missed step', 'The rotor returns without passing the peak, because the pulse had the wrong direction or was too weak. The seconds hand returns to its mark instead of moving on to the next one.'],
+        ['Correction', 'Sending a long pulse at once after a missed step. The usual pulse can then be short, so the battery lasts longer.'],
       ],
     },
     {

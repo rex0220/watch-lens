@@ -1,7 +1,8 @@
 import type { BeatEnergy, Consumption, MechanicalReading, QuartzReading, Reading } from '../../engine';
-import { toNumber } from '../../engine';
+import { quartzOf, toNumber } from '../../engine';
 import { aligned, clock, digits, duration, fixed, lap, orLess, power, signed, withUnit } from '../../text/format';
 import { faultNames } from '../model/lab';
+import { trialNames } from '../model/trial';
 import type { MechanicalPlayer, Player, QuartzPlayer } from '../model/player';
 import type { Text } from '../../text';
 import { Panel } from './Panel';
@@ -52,13 +53,17 @@ const aheadOf = ({ ahead }: Player, t: Text['meters']): readonly MeterProps[] =>
 function quartzMeters({ player, reading, text }: MetersProps<QuartzPlayer, QuartzReading>): readonly MeterProps[] {
   const t = text.meters;
   const { current, years } = reading.consumption;
+  const trial = trialNames(player, text);
+  const { lost } = quartzOf(player.record.state);
   return [
     { label: t.time, value: clock(player.clock), note: t.elapsed(duration(reading.elapsed + player.seconds)) },
-    { label: t.rate, value: t.rateText(signed(reading.dailyRate, 2)), note: t.rateMonth(signed(reading.dailyRate * 30, 1)) },
+    { label: t.rate, value: t.rateText(signed(reading.dailyRate, 2)), note: t.rateMonth(signed(reading.dailyRate * 30, 1), String(reading.temperature)) },
     { label: t.voltage, value: `${digits(reading.voltage)} V` },
     { label: t.average, value: withUnit(current, 'A'), note: t.averageNote },
     { label: t.life, value: years === null ? t.none : t.lifeText(digits(years, 2)), note: t.lifeNote },
     { label: t.beats, value: reading.beat.toLocaleString('en-US'), note: t.beatsNote('') },
+    ...(trial.length === 0 ? [] : [{ label: t.trial, value: t.faultsText(trial.length), note: trial.join(text.part.and) }]),
+    ...(lost === 0 ? [] : [{ label: t.lost, value: t.lostText(lost.toLocaleString('en-US')), note: t.lostNote }]),
     ...aheadOf(player, t),
   ];
 }
@@ -98,13 +103,20 @@ export function MetersPanel(props: MetersProps) {
 
 /** 計測の、補足を省いた小さな帯（「1 画面」）。補足は、重ねると出すほか、値の欄の「計測」にもある。 */
 export function MeterStrip(props: MetersProps) {
+  const meters = metersOf(props);
+  // クオーツの実験で針が遅れると、8 つになる。1 段に並べると、広い窓でも余りが無く、少し狭いとはみ出す
+  const crowded = props.player.kind === 'quartz' && meters.length > 7;
   return (
     <section aria-label={props.text.meters.title} className="rounded-lg border border-line bg-panel px-3 py-2">
-      <dl className="m-0 grid grid-cols-[repeat(auto-fit,minmax(min(8rem,45%),1fr))] gap-x-2 gap-y-1.5 wide:gap-x-3 wide:auto-cols-auto wide:grid-flow-col wide:grid-cols-none">
-        {metersOf(props).map(({ label, value, note }) => (
+      <dl
+        className={`m-0 grid grid-cols-[repeat(auto-fit,minmax(min(8rem,45%),1fr))] gap-x-2 gap-y-1.5 ${
+          crowded ? 'wide:min-[90rem]:auto-cols-auto wide:min-[90rem]:grid-flow-col wide:min-[90rem]:grid-cols-none' : 'wide:gap-x-3 wide:auto-cols-auto wide:grid-flow-col wide:grid-cols-none'
+        }`}
+      >
+        {meters.map(({ label, value, note }) => (
           <div key={label} title={note} className="border-l-3 border-line pl-2">
             <dt className="text-xs text-muted">{label}</dt>
-            <dd className="m-0 font-mono text-sm leading-6 tabular-nums md:whitespace-nowrap wide:text-base">{value}</dd>
+            <dd className={`m-0 font-mono text-sm leading-6 tabular-nums md:whitespace-nowrap ${crowded ? '' : 'wide:text-base'}`}>{value}</dd>
           </div>
         ))}
       </dl>

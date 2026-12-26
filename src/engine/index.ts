@@ -65,8 +65,9 @@ export {
   shareOf,
   type StopReason,
 } from './beat';
-export { type Pulse, type Push, pulseOf, REACH, runPulse, turnAt } from './motor';
-export { type Consumption, consumptionOf, driftAt, QUARTZ_PHASES, type QuartzBeat, quartzBeat, type QuartzPhase, type QuartzPose, quartzRun, type QuartzStage, restartCount, secondAt } from './quartz';
+export { type Pulse, type Push, pulseOf, REACH, RESEND, runPulse, turnAt, TURNED_CURRENT, WATCHED } from './motor';
+export { changeTrial, comingTrial, type Consumption, consumptionOf, driftAt, QUARTZ_PHASES, type QuartzBeat, quartzBeat, type QuartzPhase, type QuartzPose, quartzRate, quartzRun, type QuartzStage, restartCount, secondAt, shownTrial, trialOf, usualPush } from './quartz';
+export { type Dial, DIAL_RANGE, DIALS, type Drive, DRIVES, isSameTrial, NO_TRIAL, type Snag, SNAGS, type Trial, type TrialChange, trialEffect } from './trial';
 export {
   type Breakable,
   breakable,

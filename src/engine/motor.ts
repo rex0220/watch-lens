@@ -6,11 +6,18 @@ import type { QuartzMovement } from './movement/compile';
 /** 計算の刻み（秒）。水晶の振動の 4 分の 1 なので、パルスの始まりと終わりが、ちょうど刻みの上に来る */
 export const TICK = 2 ** -17;
 const TICKS_PER_VIBRATION = 4;
+/** 計算に使う、水晶の 1 秒の振動の数。機構の検査で、この数だけを受け付けている */
+const VIBRATIONS = 1 / (TICK * TICKS_PER_VIBRATION);
 /** パルスの始まりから、計算する長さ（秒）と、その刻みの数。揺れは、この間に収まる */
 export const REACH = 1 / 8;
 const TICKS = REACH / TICK;
 /** 輪列の重さの向きが、ローターの向きに合わせて、なめらかに入れ替わる速さ（rad/s）。仮の値（GEN-04） */
 const LOAD_SPEED = 150;
+/** 補正（QTZ-13）で、回ったかを見る時間（細いパルスの終わりからの秒）と、回ったとみなす、パルスと逆向きの電流（A）。この試作で決めた値（5.21） */
+export const WATCHED = { from: 0.003, until: 0.007 } as const;
+export const TURNED_CURRENT = 30e-6;
+/** 送り直すパルスの始まり。初めのパルスの始まりから数えた、水晶の振動の数 */
+export const RESEND = 1024;
 /** 姿を描くための列を残す、条件の数 */
 const KEPT_TRACES = 32;
 
@@ -22,6 +29,10 @@ export interface Push {
   readonly load: number;
   /** パルスの向きが、ローターの止まっている向きと合っているか */
   readonly aligned: boolean;
+  /** パルスの幅（水晶の振動の数） */
+  readonly width: number;
+  /** 補正があれば、回らなかったと見たときに送り直すパルスの幅。無ければ null */
+  readonly resend: number | null;
 }
 
 /** 1 パルスの結果。角度は度で、止まっていた向きから、回る向きに測る。時刻は、パルスの始まりからの秒。 */
@@ -40,6 +51,12 @@ export interface Pulse {
   readonly settledAt: number;
   /** 計算の終わりに、止まる向きから残っていた角度。ここをそろえる */
   readonly trimmed: number;
+  /** 初めのパルスだけの動き。cut は、電圧を切ったときの角度、farthest と nearest は、送り直すパルスの始まる前までで、いちばん進んだ角度と、いちばん戻った角度 */
+  readonly first: { readonly cut: number; readonly farthest: number; readonly nearest: number };
+  /** 補正の回路が見た、パルスと逆向きの電流のいちばん強いところ（A）。補正が無ければ null */
+  readonly seen: number | null;
+  /** 太いパルスを、送り直したか */
+  readonly resent: boolean;
 }
 
 /** パルスの間の姿。刻みごとの、回った角度（度）と、パルスの向きを正とした電流（A） */
@@ -65,19 +82,43 @@ const REASONS: Readonly<Record<Unsolvable, string>> = { unsolved: 'このパル�
 /** 1 パルスを、始まりから REACH 秒だけ計算する。divide は、刻みを何分の 1 にするか（テストで、誤差を確かめるため）。 */
 export function runPulse(movement: QuartzMovement, push: Push, divide = 1, turned = false): Solved {
   if (!Number.isInteger(divide) || divide < 1 || divide > MOST_DIVIDE) throw new RangeError(`刻みを細かくする数は、1〜${MOST_DIVIDE} の整数にしてください`);
-  const solved = solve(movement, push, divide, turned);
+  const solved = check(movement, push, divide, turned);
   if (typeof solved === 'string') throw new RangeError(REASONS[solved]);
   return solved;
 }
 
-function solve({ motor }: QuartzMovement, { voltage, load, aligned }: Push, divide: number, turned: boolean): Solved | Unsolvable {
-  const { circuit, coil, stator, rotor } = motor;
+/**
+ * 1 ビートぶんを計算する。補正があれば、コイルの電流だけを見て、回らなかったら太いパルスを送り直す（QTZ-13・AD-42）。回ったかどうかの答え（step）は使わない。
+ * 初めのパルスは、送り直しても同じなので、送り直すところまでの動きは、見分けたときと変わらない。
+ */
+function check(movement: QuartzMovement, push: Push, divide: number, turned: boolean): Solved | Unsolvable {
+  const once = solve(movement, push, divide, turned, null);
+  if (push.resend === null || typeof once === 'string') return once;
+  const seen = seenIn(once.trace, push.width);
+  if (seen > TURNED_CURRENT) return { ...once, pulse: Object.freeze({ ...once.pulse, seen }) };
+  const again = solve(movement, push, divide, turned, push.resend);
+  return typeof again === 'string' ? again : { ...again, pulse: Object.freeze({ ...again.pulse, seen, resent: true }) };
+}
+
+/** 回ったかを見る時間のうちの、パルスと逆向きの電流の、いちばん強いところ（A）。逆向きに流れなければ 0 */
+function seenIn({ current }: Pick<Trace, 'current'>, width: number): number {
+  const end = width / VIBRATIONS;
+  let seen = 0;
+  for (let at = Math.ceil((end + WATCHED.from) / TICK); at * TICK <= end + WATCHED.until; at += 1) seen = Math.max(seen, -(current[at] ?? 0));
+  return seen;
+}
+
+/** resend は、RESEND 回めの振動から送り直すパルスの幅。送り直さなければ null */
+function solve({ motor }: QuartzMovement, { voltage, load, aligned, width }: Push, divide: number, turned: boolean, resend: number | null): Solved | Unsolvable {
+  const { coil, stator, rotor } = motor;
   const { resistance, inductance, coupling } = coil;
   const { detent } = stator;
   const { inertia, drag } = rotor;
   const rest = stator.rest / DEGREES + (turned ? Math.PI : 0);
   const h = TICK / divide;
-  const pushing = circuit.pulse * TICKS_PER_VIBRATION * divide;
+  const pushing = width * TICKS_PER_VIBRATION * divide;
+  const again = RESEND * TICKS_PER_VIBRATION * divide;
+  const until = again + (resend ?? 0) * TICKS_PER_VIBRATION * divide;
   const applied = (aligned ? 1 : -1) * (turned ? -1 : 1) * voltage;
   const sense = Math.sign(applied);
   const trace: Trace = { moved: new Float64Array(TICKS + 1), current: new Float64Array(TICKS + 1) };
@@ -91,7 +132,8 @@ function solve({ motor }: QuartzMovement, { voltage, load, aligned }: Push, divi
     const weight = load * Math.tanh(w / LOAD_SPEED);
     return [w, (k * i - detent * Math.sin(2 * (a - rest)) - drag * w - weight) / inertia, (v - resistance * i - k * w) / inductance, v * i, resistance * i * i, drag * w * w, weight * w];
   };
-  let [farthest, nearest, settledTick] = [0, 0, 0];
+  let [farthest, nearest, settledTick, cut] = [0, 0, 0, 0];
+  let first: readonly [farthest: number, nearest: number] = [0, 0];
   let [overAt, strikeAt]: [number | null, number | null] = [null, null];
   const steps = TICKS * divide;
   for (let n = 0; ; n += 1) {
@@ -103,12 +145,14 @@ function solve({ motor }: QuartzMovement, { voltage, load, aligned }: Push, divi
       trace.current[at] = current * sense + 0;
       farthest = Math.max(farthest, moved);
       nearest = Math.min(nearest, moved);
+      if (n === pushing) cut = moved;
+      if (n === again) first = [farthest, nearest];
       const reached = (target: number): number => (at - 1 + (target - before) / (moved - before)) * TICK;
       if (overAt === null && moved >= 90) overAt = reached(90);
       if (strikeAt === null && moved >= 170) strikeAt = reached(170);
     }
     if (n === steps) break;
-    v = n < pushing ? applied : 0; // パルスの後は、回路がコイルの両端をつなぐ
+    v = n < pushing || (n >= again && n < until) ? applied : 0; // パルスの後は、回路がコイルの両端をつなぐ
     const a = slope(angle, speed, current);
     const b = slope(angle + (h / 2) * a[0], speed + (h / 2) * a[1], current + (h / 2) * a[2]);
     const c = slope(angle + (h / 2) * b[0], speed + (h / 2) * b[1], current + (h / 2) * b[2]);
@@ -138,6 +182,9 @@ function solve({ motor }: QuartzMovement, { voltage, load, aligned }: Push, divi
       strikeAt,
       settledAt: settledTick * TICK,
       trimmed: final - step * 180,
+      first: Object.freeze({ cut, farthest: first[0], nearest: first[1] }),
+      seen: null,
+      resent: false,
     }),
     trace,
   };
@@ -151,9 +198,9 @@ export type MotorProblem = Unsolvable | 'no-step' | 'wrong-step';
 
 /** ふつうのパルスと、向きの逆のパルスを計算してみて、この機構を動かせるかを調べる（5.21）。値の範囲だけでは、見分けられない。動かせれば null。 */
 export function motorProblem(movement: QuartzMovement): MotorProblem | null {
-  const { battery, rotor } = movement.motor;
+  const { battery, circuit, rotor } = movement.motor;
   for (const aligned of [true, false]) {
-    const solved = solve(movement, { voltage: battery.voltage, load: rotor.load, aligned }, 1, false);
+    const solved = solve(movement, { voltage: battery.voltage, load: rotor.load, aligned, width: circuit.pulse, resend: null }, 1, false, null);
     if (typeof solved === 'string') return solved === 'over-turn' && !aligned ? 'wrong-step' : solved;
     const { step, energy } = solved.pulse;
     if (!isBalanced(energy)) return 'unsolved';
@@ -174,7 +221,7 @@ function knownOf(movement: QuartzMovement): Known {
   if (found === undefined) known.set(movement, (found = { pulses: new Map(), traces: new Map() }));
   return found;
 }
-const keyOf = ({ voltage, load, aligned }: Push): string => [voltage, load, aligned].join();
+const keyOf = ({ voltage, load, aligned, width, resend }: Push): string => [voltage, load, aligned, width, resend].join();
 
 function traceOf(movement: QuartzMovement, push: Push): Trace {
   const { pulses, traces } = knownOf(movement);

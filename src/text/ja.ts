@@ -1,10 +1,12 @@
-import type { ButtonAction, Knob, Lost, Phase, Restored, StopReason } from '../engine';
+import type { ButtonAction, Dial, Drive, Knob, Lost, Phase, Restored, StopReason } from '../engine';
 
 // 画面の文（docs/architecture.md 5.7）。英語の辞書（en.ts）は、これと同じ鍵と引数を持つ。
 // 数値は、書き方をそろえるため、文字にしてから渡す。
 
 /** 目盛りの故障で変わる値（explain の Effects） */
 export type EffectKey = 'mesh' | 'train' | 'impulse' | 'unlock' | 'friction' | 'stiffness' | 'offset';
+/** パルスの記録の印（5.21）。resent は、押し直して回ったもの */
+export type PulseMark = 'turned' | 'missed' | 'resent';
 
 const STOPPED: Readonly<Record<StopReason, string>> = {
   held: 'レバーがテンプの縁を押さえているので、止まっています。',
@@ -95,10 +97,116 @@ export const ja = {
       `コイルに ${width} ミリ秒だけ電圧をかけ、ローターを押しています。${over} ミリ秒で、止まっていた向きから 90° の山を越えます。その先は、次に止まる向きへ、磁石の力でも引かれます。`,
     settle: (farthest: string, hand: string) =>
       `電池からコイルへの電圧を切りました。コイルには、まだ少しの間、電流が流れます。ローターは ${farthest}° まで行き過ぎ、揺れながら 180° に収まります。秒針は ${hand}° 進みます。`,
-    rest: 'ローターは止まりました。次のパルスは、逆の向きに流します。同じ向きのままでは、押し戻すだけで回りません。',
+    /** 計算した結果で選ぶ文（5.21 の表）。角度は、止まっていた向きから */
+    coast: (width: string, cut: string) => `コイルに ${width} ミリ秒だけ電圧をかけています。${cut}° まで回ったところで電圧が切れ、その先は、勢いで 90° の山を越えます。`,
+    short: (width: string, farthest: string) => `コイルに ${width} ミリ秒だけ電圧をかけて、ローターを押しています。けれど、力が足りず、${farthest}° までしか回りません。90° の山は越えられません。`,
+    back: (pushed: string) => `パルスの向きが、ローターの向きと合っていません。ローターは逆へ ${pushed}° 押されて、戻ります。`,
+    settleShort: (hand: string) => `電池からコイルへの電圧を切りました。コイルには、まだ少しの間、電流が流れます。ローターは、行き過ぎずに 180° で止まります。秒針は ${hand}° 進みます。`,
+    /** final は、このビートで、もう押し直さないか */
+    fall: (farthest: string, final: boolean) => `電圧を切りました。ローターは ${farthest}° までしか回らず、90° の山を越えられません。元の向きに引き戻されます${final ? '（空振り）' : ''}。`,
+    return: (pushed: string, final: boolean) => `電圧を切りました。逆へ ${pushed}° 押されたローターが、元の向きに戻ります${final ? '（空振り）' : ''}。`,
+    /** 補正の回路が見る電流。from と until はミリ秒 */
+    watched: (from: string, until: string, seen: string, limit: string, turned: boolean) =>
+      `回路は、この後の ${from}〜${until} ミリ秒の間に出る、逆向きの電流を見ます。今回は ${seen} で、${limit} を超え${turned ? 'たので、回ったと見なします' : 'ないので、回らなかったと見なします'}。`,
+    redrive: (turns: boolean) => `回路が、コイルの電流から、回らなかったと見分けました。同じ向きに、太いパルスを送り直してい${turns ? 'ます。今度は、山を越えます' : 'ますが、それでも回りません'}。`,
+    stopped: 'ローターは止まりました。',
+    swinging: 'ローターは、まだ揺れています。まもなく止まります。',
+    stayed: 'ローターは回らず、秒針は元の目盛りのままです。',
+    /** 次のパルス。初めの 2 つは回った後、後の 3 つは空振りの後 */
+    next: {
+      reversed: '次のパルスは、逆の向きに流します。同じ向きのままでは、押し戻すだけで回りません。',
+      same: '次のパルスも同じ向きなので、押し戻すだけで回りません。',
+      misaligned: '次のパルスは向きが合わないので、もう 1 回、空振りします。',
+      aligned: '次のパルスは、向きが合います。',
+      weak: '次のパルスは向きが合いますが、いまの設定では、それでも回りません。',
+    },
     /** 1 ビート終えたことと、まとめて進めたこと */
     done: (battery: string, copper: string, load: string) => `1 ビート終わりました。電池から出た ${battery} のうち、${copper} はコイルの熱になり、輪列を回したのは ${load} です。`,
-    skipped: (beats: string, battery: string, used: string) => `${beats} ビート進めました。その間に電池から出た電気は ${battery} で、新しい電池の ${used}% です。電気の使い方も日差も、変わりません。`,
+    doneMissed: (battery: string, copper: string) => `1 ビート終わりました。ローターは回らず（空振り）、秒針は進みませんでした。電池から出た ${battery} のうち、${copper} はコイルの熱になりました。`,
+    doneResent: (times: string) => `パルスを 1 回送り直したので、ふつうの ${times} 倍の電気を使いました。`,
+    lost: (seconds: string) => `針は、空振りで ${seconds} 秒遅れています。`,
+    skipped: (beats: string, battery: string, used: string) => `${beats} ビート進めました。その間に電池から出た電気は ${battery} で、新しい電池の ${used}% です。`,
+    unchanged: '電気の使い方も日差も、変わりません。',
+    skippedMissed: (count: string) => `そのうち ${count} 回は空振りでした。`,
+    skippedResent: (count: string) => `そのうち ${count} 回は、パルスを送り直しました。`,
+  },
+  /** クオーツの実験（QTZ-11〜16、5.21）。数値は、どれも文字にしてから渡す */
+  trial: {
+    title: '実験',
+    dials: { battery: '電池の減り', load: '輪列の重さ', temperature: '温度（°C）' } satisfies Record<Dial, string>,
+    drive: 'パルスの出し方',
+    drives: { wide: '太い', narrow: '細い', checked: '細い＋補正' } satisfies Record<Drive, string>,
+    alternate: 'パルスの向き',
+    alternates: { on: '1 回ごとに入れ替える', off: '入れ替えない' },
+    snag: '次に 1 回だけ引っかける',
+    snags: { light: '軽く', strong: '強く' },
+    reset: 'ふつうに戻す',
+    later: '次のパルスから効きます。',
+    /** 平均の電流と、新しい電池での持ち */
+    compare: (usual: readonly [string, string], now: readonly [string, string]) => `ふつう ${usual[0]}・${usual[1]} → いま ${now[0]}・${now[1]}`,
+    provisional: '目盛りと値の対応は、仮の値です。電池の電圧は、時間がたっても変わりません。実物では、ほぼ平らに続き、終わりに急に下がります。',
+    /** 変えてある設定の、短い名前 */
+    names: {
+      level: (name: string, level: string) => `${name} ${level}`,
+      battery: '電池の減り',
+      load: '輪列の重さ',
+      temperature: (celsius: string) => `${celsius}°C`,
+      drives: { wide: '太いパルス', narrow: '細いパルス', checked: '細いパルス＋補正' } satisfies Record<Drive, string>,
+      same: '向きを入れ替えない',
+      snags: { light: '軽い引っかかり', strong: '強い引っかかり' },
+    },
+    notice: (names: string) => `実験中: ${names}`,
+    /** 変えたことの解説（QTZ-16） */
+    told: {
+      battery: (level: string, voltage: string, usual: string) => `電池の減りを ${level} にしました。電圧は ${voltage} です（ふつうは ${usual}）。`,
+      load: (level: string, load: string, usual: string) => `輪列の重さを ${level} にしました。ローターの軸で測った重さは ${load} です（ふつうは ${usual}）。`,
+      temperature: (celsius: string, rate: string) => `温度を ${celsius}°C にしました。水晶の振動が変わり、日差は ${rate} になります。回り方は、変わりません。`,
+      warm: '25°C から離れると、寒くても暑くても遅れます。',
+      drive: {
+        wide: (width: string) => `パルスを、太く（${width} ミリ秒）しました。`,
+        narrow: (width: string) => `パルスを、細く（${width} ミリ秒）しました。`,
+        checked: (width: string) => `パルスを細く（${width} ミリ秒）し、回らなかったと見分けたら、太いパルスを送り直すようにしました。`,
+      } satisfies Record<Drive, unknown>,
+      alternate: { on: 'パルスの向きを、1 回ごとに入れ替えるようにしました。', off: 'パルスの向きを、入れ替えないようにしました。' },
+      snag: {
+        none: '引っかけるのを、取りやめました。',
+        light: (added: string) => `次の 1 ビートだけ、輪列を軽く引っかけます。ローターの軸で測った重さが、${added} 増えます。`,
+        strong: (added: string) => `次の 1 ビートだけ、輪列を強く引っかけます。ローターの軸で測った重さが、${added} 増えます。`,
+      },
+      reset: '設定を、すべてふつうに戻しました。',
+      keepsLost: (seconds: string) => `空振りで遅れた ${seconds} 秒は、残ります。「実時間」を押すと、合わせられます。`,
+      later: 'いまのビートはそのまま続け、次のパルスから効きます。',
+      /** この後どうなるか */
+      outlook: {
+        turns: '計算では、この後も 1 秒に 1 回ずつ回ります。',
+        saved: '計算では、パルスを 1 回送り直すので、針は遅れません。その後は、送り直さずに回ります。',
+        late: (count: string) => `計算では、${count} 回空振りして、針が ${count} 秒遅れます。その後は、また 1 秒に 1 回ずつ回ります。`,
+        resends: '計算では、初めの細いパルスでは回らず、毎回、太いパルスを送り直して回ります。',
+        lateResends: (count: string) => `計算では、${count} 回空振りして、針が ${count} 秒遅れます。その後は、毎回、太いパルスを送り直して回ります。`,
+        once: '計算では、あと 1 回だけ回り、その後は回りません。針は、1 秒ごとに 1 秒ずつ遅れていきます。',
+        never: '計算では、この後は回りません。針は、1 秒ごとに 1 秒ずつ遅れていきます。',
+      },
+      /** 平均の電流と、新しい電池での持ち。求められなければ null */
+      draw: (now: readonly [current: string, years: string | null], usual: readonly [current: string, years: string | null]) =>
+        `平均の電流は ${now[0]}${now[1] === null ? '' : `、新しい電池での持ちは ${now[1]}`}です（ふつうの設定では ${[usual[0], ...(usual[1] === null ? [] : [usual[1]])].join('、')}）。`,
+      /** どこを見るとよいか */
+      look: {
+        current: 'モーターの図の、コイルの電流の線に、ふつうのときの線が破線で重なります。',
+        uses: '「電気の使い道」で、コイルの熱がどう変わるかを比べられます。',
+        way: '「押す」で、ローターがどちらへ動くかを見てください。',
+      },
+    },
+  },
+  /** パルスの記録（QTZ-14） */
+  record: {
+    title: 'パルスの記録',
+    marks: { turned: '回った', missed: '空振り', resent: '押し直して回った' } satisfies Record<PulseMark, string>,
+    label: (limit: number, counts: Readonly<Record<PulseMark, number>>) => `新しいほうから ${limit} ビートまでの、パルスの記録。回った ${counts.turned}、空振り ${counts.missed}、押し直して回った ${counts.resent}`,
+    old: '古い',
+    now: '新しい',
+    resent: '押し直し',
+    resentText: (count: string) => `${count} 回`,
+    note: (limit: number) => `1 つの印が 1 ビートで、いまの位置までの ${limit} ビートを出します。押し直しの回数も、この間のものです。針の遅れは、最後に針を合わせてから、空振りで進まなかった秒数です。温度による進み遅れは入れず、日差に出します。`,
   },
   /** いまの場面。holding は歯を止めていたツメ、catching は次の歯を受けるツメ、ms はその段階の長さ */
   scene: {
@@ -291,6 +399,9 @@ export const ja = {
     waveUp: '上が、このパルスの向き',
     solid: '実線 このパルス',
     dashed: '破線 逆向きのとき（空振り）',
+    dashedUsual: '破線 ふつうのとき',
+    /** 補正の回路が、回ったかを見ている時間 */
+    watching: '見分ける',
     milliseconds: (value: string) => `${value} ms`,
     dialNote: (count: string) => `${count} Hz`,
     lampNote: '灯りは、数えた数を 2 進で表したものです。塗ったものが 1、枠だけが 0、斜線は、速すぎて見分けられない段です。',
@@ -328,6 +439,11 @@ export const ja = {
     /** 故障のあるときだけ出す */
     faults: '故障',
     faultsText: (count: number) => `あり（${count} つ）`,
+    /** 実験の設定を変えてあるときと、空振りで針が遅れているときだけ出す（5.21） */
+    trial: '実験',
+    lost: '針の遅れ',
+    lostText: (seconds: string) => `${seconds} 秒`,
+    lostNote: '針を合わせてから、空振りのぶん',
     amplitude: '振り角',
     rate: '日差',
     rateText: (value: string) => `${value} 秒/日`,
@@ -338,7 +454,7 @@ export const ja = {
     reserveText: (left: string, full: number) => `${left} / ${full} 巻き`,
     beats: 'ビート数',
     /** クオーツ */
-    rateMonth: (value: string) => `30 日で ${value} 秒。水晶の振動数から（25°C）`,
+    rateMonth: (value: string, celsius: string) => `30 日で ${value} 秒。水晶の振動数から（${celsius}°C）`,
     voltage: '電池の電圧',
     average: '平均の電流',
     averageNote: 'いまの 1 ビートから',
@@ -429,7 +545,7 @@ export const ja = {
       vibration: '振動数',
       turnover: 'いちばん速く振れる温度',
       coefficient: '温度による変わり方',
-      daily: '日差（25°C）',
+      daily: '日差',
       pulse: 'パルスの幅',
       stages: '2 で割る段の数',
       idle: 'いつも使う電流',
@@ -448,6 +564,10 @@ export const ja = {
     source: { data: (value: string) => `${value}（資料）`, estimate: (value: string) => `${value}（見積もり）`, assumed: (value: string) => `${value}（仮）` },
     restAngle: (degrees: string) => `コイルの磁力の向きから ${degrees}°`,
     pulseWidth: (ms: string, count: string) => `${ms} ミリ秒（水晶の ${count} 回ぶん）`,
+    /** その温度での日差 */
+    dailyAt: (rate: string, celsius: string) => `${rate}（${celsius}°C）`,
+    /** 実験で変えた値と、ふつうの値 */
+    changed: (value: string, usual: string) => `${value}（ふつうは ${usual}）`,
     turn: (time: string, direction: string) => `${time}（${direction}）`,
     reserve: (turns: string, time: string) => `${turns} 巻き（${time}）`,
     wheel: (teeth: number, diameter: string) => `${teeth} 歯、歯先の直径 ${diameter}`,
@@ -479,8 +599,8 @@ export const ja = {
       /** 故障の前の時計が書かれていない URL から、開いたとき */
       removedForGood: '開いた URL に、外す前の時計が書かれていないので、この部品は戻せません。「故障の無い時計を開く」で始め直します。',
       /** クオーツ */
-      battery: '持ちは、この電流が続いた場合の、新しい電池での計算です。いまの電池の残りではありません。電圧は変わらないものとし、電池の中の抵抗は入れていません。',
-      crystal: 'この振動が、時計の拍になります。25°C でちょうど合うように調整した時計とし、温度はいつも 25°C としています。',
+      battery: '持ちは、この電流が続いた場合の、新しい電池での計算です。いまの電池の残りではありません。電圧は、時間がたっても変わらないものとし、電池の中の抵抗は入れていません。電圧は「試す」で下げられます。',
+      crystal: 'この振動が、時計の拍になります。25°C でちょうど合うように調整した時計とし、そこから離れると、寒くても暑くても遅れます。温度は「試す」で変えられます。',
       circuit: '水晶の振動を 2 で割ることを 15 回くり返し、1 秒に 1 回にします。そのたびに、コイルへ流す向きを入れ替えます。',
       coil: '電流を流すと磁力が出て、ステーターを通ってローターに届きます。インダクタンスは、実物では鉄心の磁気の飽和で変わりますが、この計算では一定としています。',
       stator: 'コイルの磁力をローターへ導きます。電流の無いときは、ローターの磁石と引き合って、決まった 2 つの向きのどちらかに止めます。止まる向きが、コイルの磁力の向きから傾いているので、回る向きが決まります。',

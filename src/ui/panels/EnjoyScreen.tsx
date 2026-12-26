@@ -4,6 +4,7 @@ import { type Turn, useShown } from '../hooks/use-orbit';
 import type { PlayerHandle } from '../hooks/use-player';
 import { useTicker } from '../hooks/use-ticker';
 import { faultNames } from '../model/lab';
+import { trialNames } from '../model/trial';
 import { ENJOY_LAYERS, ENJOY_SPREAD_LAYERS, ENJOY_VIEWS, type EnjoyView } from '../model/look';
 import { type Voice, VOICES } from '../sound/voices';
 import { Button, Choices } from './Button';
@@ -21,7 +22,7 @@ interface EnjoyScreenProps extends PlayerHandle {
   readonly onView: (view: EnjoyView) => void;
   readonly turn: Turn;
   readonly text: Text;
-  /** 「試す」へ移る。故障の知らせを押したとき */
+  /** 「試す」へ移る。故障か、実験の知らせを押したとき */
   readonly onLab: () => void;
 }
 
@@ -54,7 +55,9 @@ export function EnjoyScreen({ player, act, sync, watch, view, onView, turn, text
   const { controls: t, enjoy } = text;
   const { movement, motion, behind, stopped, action, record } = player;
   const { faults } = record.state;
-  const broken = faultNames(movement, faults, text);
+  const [broken, trial] = [faultNames(movement, faults, text), trialNames(player, text)];
+  /** 故障か、実験の知らせ。どちらも無ければ null */
+  const tried = broken.length > 0 ? text.lab.notice(broken.join(text.part.and)) : trial.length > 0 ? text.trial.notice(trial.join(text.part.and)) : null;
   const busy = motion === 'run' || motion === 'live' || motion === 'skip';
   const timing = action !== null;
   // レバーが押さえて止まっているのは、ふだんのことなので、知らせない
@@ -133,9 +136,9 @@ export function EnjoyScreen({ player, act, sync, watch, view, onView, turn, text
         <span role="status" className="text-sm text-changed">
           {notice}
         </span>
-        {broken.length === 0 ? null : (
+        {tried === null ? null : (
           <button type="button" title={text.lab.open} onClick={onLab} className="rounded border border-changed px-2 py-1 text-left text-sm font-semibold text-changed hover:bg-raised">
-            {text.lab.notice(broken.join(text.part.and))}
+            {tried}
           </button>
         )}
         {paused ? <span className="text-xs text-muted">{t.timing.paused}</span> : null}

@@ -2,8 +2,9 @@ import { beatFrom, carryPlace, type Place, placeOf, type StopReason } from './be
 import { changeFault, type FaultChange, frozenChange, KNOBS, type RemovablePart } from './faults';
 import { type ButtonCause, pressButton } from './stopwatch';
 import type { Movement } from './movement/compile';
-import { restartCount } from './quartz';
-import { checkKind, clockTime, frozenState, initialState, setHands, type State, windMainspring } from './state';
+import { changeTrial, restartCount, shownTrial } from './quartz';
+import { checkKind, clockTime, frozenState, initialState, quartzOf, setHands, type State, windMainspring } from './state';
+import { DIALS, frozenTrialChange, type TrialChange } from './trial';
 
 /** 失うもの。外した部品か、欠けた歯 */
 export type Lost = RemovablePart | 'tooth';
@@ -26,6 +27,7 @@ export interface Loss {
  * その記録ができた理由。wind の teeth は、実際に巻けた歯の数。hands の clock は、合わせた時刻（0 時からの秒数）。
  * hands の place は、クオーツだけが持つ。前の記録から place まで進んだところで、回路に数え直させたこと（5.21）。
  * stop は、前の記録から place までの、途中で終わるビート（5.16）。fault の change は、変えたこと（LAB-09）。
+ * trial の change は、クオーツの実験の設定を変えたこと（QTZ-15）。
  * restore は、前の時計に戻したこと（AD-34）。この記録だけは、時計の時間が前に戻る。place は、戻った先の、ビートの中の位置。
  */
 export type Cause =
@@ -34,6 +36,7 @@ export type Cause =
   | { readonly type: 'wind'; readonly teeth: number }
   | { readonly type: 'hands'; readonly clock: number; readonly place?: Place }
   | { readonly type: 'fault'; readonly change: FaultChange }
+  | { readonly type: 'trial'; readonly change: TrialChange }
   | { readonly type: 'restore'; readonly what: Restored; readonly place: Place }
   | ButtonCause;
 
@@ -50,7 +53,7 @@ export interface HistoryRecord {
 }
 
 /**
- * 故障を変えたときの、履歴の変わり方（LAB-09）。added: 1 件足した、replaced: 同じつまみの記録を差し替えた、
+ * 故障か実験の設定を変えたときの、履歴の変わり方（LAB-09・QTZ-15）。added: 1 件足した、replaced: 同じつまみの記録を差し替えた、
  * removed: 元の値に戻ったので、その記録を除いた、unchanged: 何も変わらない。
  */
 export type FaultResult = 'added' | 'replaced' | 'removed' | 'unchanged';
@@ -91,6 +94,11 @@ export interface Session {
    * place は、いまのビートの中の位置。戻すときに、そこへ戻る。省くと、ビートの初め
    */
   setFault(change: FaultChange, merge: boolean, place?: Place): FaultResult;
+  /**
+   * クオーツの実験の設定を変える（QTZ-11・AD-44）。seconds は、いまの記録から始まるビートの中の時刻で、その外なら例外。
+   * 過去位置なら、後の記録を捨てる。merge は setFault と同じ
+   */
+  setTrial(change: TrialChange, merge: boolean, seconds: number): FaultResult;
   /**
    * 失ったものを戻す。all なら、故障をすべて無くす。履歴は消さずに、直前の時計を、新しい 1 件として足す（AD-34）。
    * ほかの故障は、かけ直す。過去位置なら、後の記録を捨てる。戻る先が分からなければ何もせず、false を返す
@@ -251,6 +259,30 @@ export function createSession(movement: Movement, options: SessionOptions = {}):
       }
       // 記録は書き換えずに、差し替える。前に渡した記録は、変わらない
       slots[head + position - oldest] = recordOf(position, made, next, { clean: before.state.faults === undefined ? clean : before.clean, losses: before.losses });
+      return 'replaced';
+    },
+    setTrial(given, merge, seconds) {
+      if (movement.kind !== 'quartz') throw new Error('この機構には、クオーツの実験はできません');
+      const change = frozenTrialChange(given);
+      const { cause, state } = record(position);
+      const made: Cause = Object.freeze({ type: 'trial', change });
+      const before = position === latest() && position > oldest ? record(position - 1) : null;
+      const dial = DIALS.find((key) => key === change.type);
+      if (!merge || before === null || dial === undefined || cause.type !== 'trial' || cause.change.type !== dial) {
+        const next = changeTrial(state, seconds, change);
+        if (next === state) return 'unchanged';
+        append(made, next);
+        return 'added';
+      }
+      // 同じつまみを続けて動かした。動かす前の記録から、求め直す
+      const next = changeTrial(before.state, seconds, change);
+      if (next === before.state) {
+        slots.pop();
+        position -= 1;
+        return 'removed';
+      }
+      if (shownTrial(quartzOf(next))[dial] === shownTrial(quartzOf(state))[dial]) return 'unchanged';
+      slots[head + position - oldest] = recordOf(position, made, next, before);
       return 'replaced';
     },
     restore(what) {

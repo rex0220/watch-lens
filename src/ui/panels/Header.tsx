@@ -18,7 +18,7 @@ interface HeaderProps {
   readonly onLanguage: (language: Language) => void;
   readonly mode: Mode;
   readonly onMode: (mode: Mode) => void;
-  /** 「試す」を選べないか（ストップウォッチとクオーツ。LAB-12・QTZ-09）。押されたら、onMode に任せる */
+  /** 「試す」を選べないか（ストップウォッチ。LAB-12）。押されたら、onMode に任せる */
   readonly barred: boolean;
   readonly sample: SampleId;
   readonly onSample: (sample: SampleId) => void;

@@ -1,4 +1,4 @@
-import { beatFrom, type Before, type Faults, type Held, isEarlier, isLevel, KNOBS, MAX_SHARED_BEATS, MAX_SHARED_SECONDS, type MissingTooth, type Movement, type Place, placeOf, restoreState, secondsOf, type State, type Train, type Zero } from '../engine';
+import { beatFrom, type Before, DRIVES, type Faults, type Held, isEarlier, isLevel, KNOBS, MAX_SHARED_BEATS, MAX_SHARED_SECONDS, type MissingTooth, type Movement, type Place, placeOf, type Quartz, restoreState, secondsOf, SNAGS, type State, type Train, type Trial, type Zero } from '../engine';
 
 // 共有 URL の `#` の後ろ（docs/architecture.md 5.9・5.16・5.17・5.19）。機構は見本の ID で、状態は、その値で表す。
 // 見え方の値の意味は、ここでは調べない。画面は、すべてを調べる `src/ui/model/shared-look.ts` だけを使う。
@@ -14,6 +14,8 @@ const ZERO = ['beat', 'progress', 'share', 'elapsed'] as const satisfies readonl
 const FAULTS = [...KNOBS, 'fork', 'click'] as const satisfies readonly (keyof Faults)[];
 const TOOTH = ['mesh', 'at'] as const satisfies readonly (keyof MissingTooth)[];
 const TRAIN = ['beat', 'progress', 'speed'] as const satisfies readonly (keyof Train)[];
+/** `trial` と `next`。パルスの出し方と引っかかりは、一覧の番号（0 から）で、向きを入れ替えるなら 1 */
+const TRIAL = ['battery', 'load', 'temperature', 'drive', 'alternate', 'snag'] as const satisfies readonly (keyof Trial)[];
 /** 図の見え方の鍵（SHR-03）。表示、大きく見る図、見え方、立体か分解か、向き、裏ぶたの側か、図に出すもの、選んだ部品、下に出す値 */
 export const LOOK_KEYS = ['mode', 'figure', 'view', 'stance', 'orbit', 'back', 'layers', 'pick', 'value'] as const;
 export type LookKey = (typeof LOOK_KEYS)[number];
@@ -25,7 +27,7 @@ interface Format {
   readonly kind: Kind;
   readonly keys: readonly string[];
 }
-/** 版ごとの、書くものと鍵の順。1 は時計、2 はストップウォッチ、3 は故障のある時計。4〜6 は、1〜3 に、見え方と、故障を入れる前の時計を足したもの。7 はクオーツで、見え方も書ける（5.21） */
+/** 版ごとの、書くものと鍵の順。1 は時計、2 はストップウォッチ、3 は故障のある時計。4〜6 は、1〜3 に、見え方と、故障を入れる前の時計を足したもの。7 はクオーツで、見え方も書ける。8 は、7 に、空振りと実験の設定を足したもの（5.21） */
 const FORMATS = {
   '1': { kind: 'clock', keys: ['v', 'm', 'beat', 'wound', 'hands', 'swing', 'elapsed', 'stage', 'part'] },
   '2': { kind: 'stopwatch', keys: ['v', 'm', 'beat', 'wound', 'swing', 'elapsed', 'pushes', 'from', 'zero', 'stage', 'part'] },
@@ -34,13 +36,14 @@ const FORMATS = {
   '5': { kind: 'stopwatch', keys: ['v', 'm', 'beat', 'wound', 'swing', 'elapsed', 'pushes', 'from', 'zero', 'stage', 'part', ...LOOK_KEYS] },
   '6': { kind: 'faulty', keys: ['v', 'm', 'beat', 'wound', 'hands', 'swing', 'elapsed', 'faults', 'tooth', 'train', 'before', 'stage', 'part', ...LOOK_KEYS] },
   '7': { kind: 'quartz', keys: ['v', 'm', 'beat', 'hands', 'elapsed', 'from', 'stage', 'part', ...LOOK_KEYS] },
+  '8': { kind: 'quartz', keys: ['v', 'm', 'beat', 'steps', 'polarity', 'lost', 'hands', 'elapsed', 'from', 'trial', 'next', 'stage', 'part', ...LOOK_KEYS] },
 } as const satisfies Readonly<Record<string, Format>>;
 type Version = keyof typeof FORMATS;
-/** 足す鍵が無いときと、あるときの版 */
-const VERSIONS = { clock: ['1', '4'], stopwatch: ['2', '5'], faulty: ['3', '6'], quartz: ['7', '7'] } as const satisfies Readonly<Record<Kind, readonly [Version, Version]>>;
+/** 足すものが無いときと、あるときの版 */
+const VERSIONS = { clock: ['1', '4'], stopwatch: ['2', '5'], faulty: ['3', '6'], quartz: ['7', '8'] } as const satisfies Readonly<Record<Kind, readonly [Version, Version]>>;
 const ALL_KEYS: ReadonlySet<string> = new Set(Object.values(FORMATS).flatMap(({ keys }) => keys));
-/** 持つときだけ書く鍵。押さえた位置、欠けた歯、輪列の位置、故障を入れる前の時計、見え方。クオーツの `from` は、数え始めた位置で、いつも書く */
-const OPTIONAL: ReadonlySet<string> = new Set(['from', 'tooth', 'train', 'before', ...LOOK_KEYS]);
+/** 持つときだけ書く鍵。押さえた位置、欠けた歯、輪列の位置、故障を入れる前の時計、実験の設定、見え方。クオーツの `from` は、数え始めた位置で、いつも書く */
+const OPTIONAL: ReadonlySet<string> = new Set(['from', 'tooth', 'train', 'before', 'trial', 'next', ...LOOK_KEYS]);
 const isOptional = (kind: Kind, key: string): boolean => OPTIONAL.has(key) && !(kind === 'quartz' && key === 'from');
 const isVersion = (value: string | undefined): value is Version => value !== undefined && Object.hasOwn(FORMATS, value);
 
@@ -62,6 +65,18 @@ export interface Shared<Id extends string = string> {
 export type ShareProblem = 'unreadable' | 'newer' | 'unknown-sample' | 'impossible';
 export type ShareResult<Id extends string> = { readonly ok: true; readonly shared: Shared<Id> } | { readonly ok: false; readonly problem: ShareProblem };
 
+/** 版 7 の時計は空振りしないので、回った数とパルスの向きは、ビート数で決まる */
+const usualQuartz = (beat: number, from: number): Quartz => ({ steps: beat, polarity: beat % 2 === 0 ? 1 : -1, from, lost: 0 });
+/** 版 7 で書いても、同じ状態と見え方で開けるか。v1.7.0 のページには、「試す」が無い */
+function isUsual({ beat, quartz }: State, { mode }: LookText): boolean {
+  if (quartz === undefined) return true;
+  const { steps, polarity, trial, next } = quartz;
+  const usual = usualQuartz(beat, quartz.from);
+  return steps === usual.steps && polarity === usual.polarity && trial === undefined && next === undefined && mode !== 'lab';
+}
+const writeTrial = (trial: Trial | undefined): string | undefined =>
+  trial === undefined ? undefined : [trial.battery, trial.load, trial.temperature, DRIVES.indexOf(trial.drive), Number(trial.alternate), SNAGS.indexOf(trial.snag)].join();
+
 /** `#` の後ろに書く文字を作る。ビート数か、クオーツの経過した時間が大きすぎて、開けるものにならなければ null。 */
 export function encodeShare({ sample, state, place, clean, look = {} }: Shared): string | null {
   const { stopwatch, faults, train, quartz } = state;
@@ -69,7 +84,7 @@ export function encodeShare({ sample, state, place, clean, look = {} }: Shared):
   if (quartz !== undefined && state.elapsed > MAX_SHARED_SECONDS) return null;
   const before = faults === undefined ? undefined : clean;
   // 足すものが無ければ、前からの版で書く。前からのページでも開ける（SHR-01）
-  const extended = before !== undefined || Object.keys(look).length > 0;
+  const extended = quartz !== undefined ? !isUsual(state, look) : before !== undefined || Object.keys(look).length > 0;
   const version = VERSIONS[quartz !== undefined ? 'quartz' : faults !== undefined ? 'faulty' : stopwatch === undefined ? 'clock' : 'stopwatch'][extended ? 1 : 0];
   // String は、読み戻すとビットまで同じ値になる、いちばん短い 10 進で書く（言語仕様）
   const values: Readonly<Record<string, string | number | undefined>> = {
@@ -83,6 +98,11 @@ export function encodeShare({ sample, state, place, clean, look = {} }: Shared):
     ...place,
     pushes: stopwatch?.pushes,
     from: quartz !== undefined ? quartz.from : stopwatch?.from == null ? undefined : HELD.map((key) => stopwatch.from?.[key]).join(),
+    steps: quartz?.steps,
+    polarity: quartz?.polarity,
+    lost: quartz?.lost,
+    trial: writeTrial(quartz?.trial),
+    next: writeTrial(quartz?.next),
     zero: stopwatch === undefined ? undefined : ZERO.map((key) => stopwatch.zero[key]).join(),
     faults: faults === undefined ? undefined : FAULTS.map((key) => Number(faults[key])).join(),
     tooth: faults?.tooth == null ? undefined : TOOTH.map((key) => faults.tooth?.[key]).join(),
@@ -104,6 +124,17 @@ export function readGroup<Key extends string>(written: string | undefined, keys:
   const values = (written ?? '').split(',').map(readNumber);
   if (values.length !== keys.length || values.some(Number.isNaN)) return null;
   return Object.fromEntries(keys.map((key, index) => [key, values[index]])) as Record<Key, number>;
+}
+
+/** 実験の設定を読む。書いてなければ undefined。選べる値だけかは、restoreState が調べる */
+function readTrial(written: string | undefined): Trial | ShareProblem | undefined {
+  if (written === undefined) return undefined;
+  const numbers = readGroup(written, TRIAL);
+  if (numbers === null) return 'unreadable';
+  const { battery, load, temperature } = numbers;
+  const [drive, snag] = [DRIVES[numbers.drive], SNAGS[numbers.snag]];
+  if (drive === undefined || snag === undefined || (numbers.alternate !== 0 && numbers.alternate !== 1)) return 'impossible';
+  return { battery, load, temperature, drive, alternate: numbers.alternate === 1, snag };
 }
 
 /** そのビートの中に、ありうる位置か。 */
@@ -169,8 +200,17 @@ export function decodeShare<Id extends string>(
   if (kind === 'quartz') {
     const from = readNumber(values.get('from'));
     if (Number.isNaN(from)) return no('unreadable');
-    // 版 7 の時計は空振りしないので、回った数とパルスの向きは、ビート数で決まる
-    given = { ...base, quartz: { steps: base.beat, polarity: base.beat % 2 === 0 ? 1 : -1, from } };
+    let quartz = usualQuartz(base.beat, from);
+    if (version === '8') {
+      const [steps, polarity, lost] = [readNumber(values.get('steps')), readNumber(values.get('polarity')), readNumber(values.get('lost'))];
+      if ([steps, polarity, lost].some(Number.isNaN)) return no('unreadable');
+      if (polarity !== 1 && polarity !== -1) return no('impossible');
+      const [trial, next] = [readTrial(values.get('trial')), readTrial(values.get('next'))];
+      if (typeof trial === 'string') return no(trial);
+      if (typeof next === 'string') return no(next);
+      quartz = { steps, polarity, from, lost, ...(trial === undefined ? {} : { trial }), ...(next === undefined ? {} : { next }) };
+    } else if (values.get('mode') === 'lab') return no('impossible'); // v1.7.0 に、クオーツの「試す」は無い
+    given = { ...base, quartz };
   }
   if (kind === 'faulty') {
     const faults = readGroup(values.get('faults'), FAULTS);

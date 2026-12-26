@@ -55,7 +55,7 @@ const movement = sampleMovement('quartz-1');
 const { motor } = movement;
 const DAY = 86_400;
 type Turn = ReturnType<typeof turnAt>;
-const USUAL: Push = { voltage: 1.55, load: 3e-8, aligned: true };
+const USUAL: Push = { voltage: 1.55, load: 3e-8, aligned: true, width: 256, resend: null };
 const MISSED: Push = { ...USUAL, aligned: false };
 
 const quartzState = (given: Partial<State> = {}, quartz: Partial<NonNullable<State['quartz']>> = {}): State => {
@@ -372,7 +372,7 @@ describe('1 ビートと姿（QTZ-03）', () => {
       expect([beats, end.bodies, end.turned, end.rotor]).toEqual([beats, begin.bodies, begin.turned, begin.rotor]);
       expect(poseAt(movement, beat, 0).rotor).toBe(beats % 2 === 0 ? 45 : 225);
       expect(apart(hand(beat.next, 'second'), hand(state, 'second') + 6)).toBeLessThan(1e-9);
-      expect([beat.push.aligned, beat.pulse.step, quartzOf(beat.next)]).toEqual([true, 1, { steps: beats + 1, polarity: beats % 2 === 0 ? -1 : 1, from: 0 }]);
+      expect([beat.push.aligned, beat.pulse.step, quartzOf(beat.next)]).toEqual([true, 1, { steps: beats + 1, polarity: beats % 2 === 0 ? -1 : 1, from: 0, lost: 0 }]);
       state = beat.next;
     }
     expect([state.beat, state.wound, state.swing, state.elapsed]).toEqual([130, 0, 0, 130]);
@@ -389,13 +389,13 @@ describe('1 ビートと姿（QTZ-03）', () => {
   it('向きの合わないパルスでは空振りし、すべての軸と針は、そのまま。次のビートで回る', () => {
     const state = quartzState({ beat: 7, elapsed: 7 }, { steps: 6, polarity: -1 });
     const beat = beatOf(state);
-    expect([beat.push.aligned, beat.pulse.step, quartzOf(beat.next)]).toEqual([false, 0, { steps: 6, polarity: 1, from: 0 }]);
+    expect([beat.push.aligned, beat.pulse.step, quartzOf(beat.next)]).toEqual([false, 0, { steps: 6, polarity: 1, from: 0, lost: 1 }]);
     const [before, after] = [pose(state, 0), pose(state, 1)];
     expect([after.bodies, after.turned, after.rotor]).toEqual([before.bodies, before.turned, before.rotor]);
     // 途中では、逆へ押されて戻る
     const swung = Math.min(...Array.from({ length: 100 }, (_, i) => pose(state, 0.875 + i / 3200).moved));
     expect(swung).toBeCloseTo(-40, 0);
-    expect(quartzOf(beatOf(beat.next).next)).toEqual({ steps: 7, polarity: -1, from: 0 });
+    expect(quartzOf(beatOf(beat.next).next)).toEqual({ steps: 7, polarity: -1, from: 0, lost: 1 });
     // 針は、回った数のぶんだけ。ビート数ではない
     expect(hand(state, 'second')).toBeCloseTo(36, 9);
     expect(clockTime(movement, state)).toBeCloseTo(36_480 + 6 + 0.125, 9);
@@ -413,7 +413,7 @@ describe('1 ビートと姿（QTZ-03）', () => {
 
 describe('状態と履歴（QTZ-03・STP-02・AD-41）', () => {
   it('状態は、中まで凍結してある。クオーツだけの値は、写してある', () => {
-    const given = { steps: 0, polarity: 1 as 1 | -1, from: 0 };
+    const given = { steps: 0, polarity: 1 as 1 | -1, from: 0, lost: 0 };
     const session = createSession(movement, { start: { ...initialState(movement), quartz: given } });
     given.steps = 9;
     given.polarity = -1;
@@ -424,7 +424,7 @@ describe('状態と履歴（QTZ-03・STP-02・AD-41）', () => {
       const { state } = session.record(at);
       expect([Object.isFrozen(state), Object.isFrozen(state.quartz)]).toEqual([true, true]);
     }
-    expect(quartzOf(session.record(0).state)).toEqual({ steps: 0, polarity: 1, from: 0 });
+    expect(quartzOf(session.record(0).state)).toEqual({ steps: 0, polarity: 1, from: 0, lost: 0 });
   });
 
   it('進んで戻ると、同じ記録に戻る。先の記録は、もう一度進むまで変わらない', () => {
@@ -502,7 +502,7 @@ describe('状態と履歴（QTZ-03・STP-02・AD-41）', () => {
   });
 
   it('外から来た値の検査: 合わない項目の名前を返す', () => {
-    const good = quartzState({ beat: 5, elapsed: 5.25, hands: 7000 }, { steps: 5, polarity: -1, from: 300 });
+    const good = quartzState({ beat: 5, elapsed: 5.25, hands: 7000 }, { steps: 5, polarity: -1, from: 300, lost: 0 });
     expect(restoreState(movement, good)).toEqual(good);
     const cases: readonly (readonly [expected: string, state: State])[] = [
       ['beat', { ...good, beat: 5.5 }],
@@ -515,11 +515,9 @@ describe('状態と履歴（QTZ-03・STP-02・AD-41）', () => {
       ['elapsed', { ...good, elapsed: -1 }],
       ['elapsed', { ...good, elapsed: 2_000_000_001 }],
       ['elapsed', { ...good, elapsed: Number.NaN }],
-      ['quartz', { ...good, quartz: { steps: 4, polarity: -1, from: 0 } }],
-      ['quartz', { ...good, quartz: { steps: 5, polarity: 1, from: 0 } }],
-      ['quartz', { ...good, quartz: { steps: 5, polarity: -1, from: 875 } }],
-      ['quartz', { ...good, quartz: { steps: 5, polarity: -1, from: -126 } }],
-      ['quartz', { ...good, quartz: { steps: 5, polarity: -1, from: 0.5 } }],
+      ['quartz', { ...good, quartz: { steps: 5, polarity: -1, from: 875, lost: 0 } }],
+      ['quartz', { ...good, quartz: { steps: 5, polarity: -1, from: -126, lost: 0 } }],
+      ['quartz', { ...good, quartz: { steps: 5, polarity: -1, from: 0.5, lost: 0 } }],
       ['stopwatch', { ...good, stopwatch: { pushes: 0, from: null, zero: { beat: 0, progress: 0, share: 0, elapsed: 0 } } }],
     ];
     for (const [expected, state] of cases) expect([expected, restoreState(movement, state)]).toEqual([expected, expected]);
@@ -527,7 +525,7 @@ describe('状態と履歴（QTZ-03・STP-02・AD-41）', () => {
     expect(restoreState(movement, without)).toBe('quartz');
     // 機械式は、クオーツの値を受け付けない
     const mechanical = sampleMovement('small-second-1');
-    expect(typeof restoreState(mechanical, { ...initialState(mechanical), quartz: { steps: 0, polarity: 1, from: 0 } })).toBe('string');
+    expect(typeof restoreState(mechanical, { ...initialState(mechanical), quartz: { steps: 0, polarity: 1, from: 0, lost: 0 } })).toBe('string');
   });
 });
 
@@ -590,7 +588,7 @@ describe('実時間に合わせる（QTZ-08・AD-43）', () => {
   it('数え直しの例: 12:34:56.789 なら、次のパルスは 0.211 秒後で、秒針は 56 秒を指している', () => {
     const now = (12 * 3600 + 34 * 60 + 56) * 1000 + 789;
     const state = restartCount(movement, initialState(movement), 0.4, now);
-    expect([quartzOf(state), state.elapsed, state.beat]).toEqual([{ steps: 0, polarity: 1, from: 664 }, 0.4, 0]);
+    expect([quartzOf(state), state.elapsed, state.beat]).toEqual([{ steps: 0, polarity: 1, from: 664, lost: 0 }, 0.4, 0]);
     const beat = beatOf(state);
     expect([beat.segments[1]!.from, beat.seconds]).toEqual([expect.closeTo(0.211, 12), expect.closeTo(0.336, 12)]);
     expect([clock(state, 0) * 1000, hand(state, 'second')]).toEqual([expect.closeTo(now, 6), expect.closeTo(56 * 6, 9)]);
