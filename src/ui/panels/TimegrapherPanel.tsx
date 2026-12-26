@@ -121,7 +121,6 @@ export function SoundValues({ player, text }: { readonly player: MechanicalPlaye
     { label: t.beatError, value: beatError === null ? meters.none : t.milliseconds(fixed(beatError * 1000, 1)) },
     { label: t.jumps, value: jumps === null || jumps.count === 0 ? t.noJumps : t.jumpsText(jumps.count.toLocaleString('en-US'), jumps.moves ? digits(jumps.seconds) : null) },
   ];
-  const chart = { listening, standard, text };
   return (
     <>
       <dl className="m-0 grid grid-cols-2 gap-x-2 gap-y-1.5 sm:grid-cols-[repeat(4,auto)]">
@@ -133,9 +132,13 @@ export function SoundValues({ player, text }: { readonly player: MechanicalPlaye
         ))}
       </dl>
       {silence === null ? null : <p className="mt-1.5 text-xs text-changed">{t.silence[silence]}</p>}
-      <DriftChart {...chart} />
-      <StrikesChart {...chart} />
-      <p className="mt-1.5 text-xs text-muted">{t.note(fixed(standard.lift, 1))}</p>
+      {standard === null ? null : (
+        <>
+          <DriftChart {...{ listening, standard, text }} />
+          <StrikesChart {...{ listening, standard, text }} />
+          <p className="mt-1.5 text-xs text-muted">{t.note(fixed(standard.lift, 1))}</p>
+        </>
+      )}
       {record.state.faults?.tooth == null ? null : <p className="mt-1.5 text-xs text-muted">{t.jumpsNote}</p>}
     </>
   );

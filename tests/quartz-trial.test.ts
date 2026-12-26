@@ -690,7 +690,8 @@ describe('共有 URL の版 8（QTZ-15・SHR-01〜03）', () => {
   });
 
   it.each(Object.entries(kept.refused))('断る URL: %s', (expected, list) => {
-    for (const text of list) expect([text, problem(text)]).toEqual([text, expected]);
+    // v1.9.0 で、9 は、機構をまるごと持つ版になった（BLD-14）
+    for (const text of list) expect([text, problem(text)]).toEqual([text, text.startsWith('v=9') ? 'unreadable' : expected]);
   });
 
   it('restoreState は、同じ理由で、形の違う設定を断る', () => {

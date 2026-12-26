@@ -37,7 +37,7 @@ const stagePanel = (player: MechanicalPlayer): string => renderToStaticMarkup(cr
 const enjoyScreen = (player: MechanicalPlayer): string => {
   vi.stubGlobal('document', { fullscreenElement: null });
   try {
-    return renderToStaticMarkup(createElement(EnjoyScreen, { ...handle(player), view: 'skeleton', onView: nothing, turn: createTurn(FRONT), onLab: nothing }));
+    return renderToStaticMarkup(createElement(EnjoyScreen, { ...handle(player), view: 'skeleton', onView: nothing, turn: createTurn(FRONT), onLab: nothing, machine: 'model' }));
   } finally {
     vi.unstubAllGlobals();
   }

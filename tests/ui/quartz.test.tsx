@@ -348,7 +348,7 @@ describe('表示・実時間・URL（QTZ-08・QTZ-09）', () => {
     visit(url);
     expect(lamps()).toHaveLength(15);
     expect(await shared()).toBe(url);
-    visit('#v=9&m=quartz-1');
+    visit('#v=12&m=quartz-1');
     expect(document.body.textContent).toContain(t.share.problems.newer);
   });
 });

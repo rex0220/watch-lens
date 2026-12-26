@@ -459,7 +459,7 @@ describe('速すぎて歯を描けないとき（UI-10・5.17）', () => {
     const player = setBy(80 * 60_000);
     const { movement } = player;
     const cannon = gearNamed(movement, 'cannon-pinion');
-    const blurred = () => [teethBlurred(movement, cannon.body, cannon.gear.teeth, player.pose, player, true), handBlurred(movement, cannon.body, player.pose, player, true)];
+    const blurred = () => [teethBlurred(movement, cannon.body, cannon.gear.teeth, player.pose, player, true), handBlurred(movement, cannon.body, 'minute', player.pose, player, true)];
     for (let i = 0; i < 30; i += 1) player.advance(1 / 60, always);
     player.pause();
     const before = drawn(player, cannon);
@@ -488,7 +488,7 @@ describe('速すぎて歯を描けないとき（UI-10・5.17）', () => {
     const center = handBody(movement, 'minute');
     expect(teethBlurred(movement, center, 10, pose, player, true)).toBe(true);
     for (const gear of gearsOf(movement.bodies[center]!).filter((each) => !slips(movement, each))) expect(teethBlurred(movement, center, gear.teeth, pose, player, slips(movement, gear))).toBe(false);
-    expect(handBlurred(movement, handBody(movement, 'second'), pose, player)).toBe(false);
+    expect(handBlurred(movement, handBody(movement, 'second'), 'second', pose, player)).toBe(false);
   });
 });
 
@@ -557,7 +557,7 @@ describe('解説（UI-04・UI-10）', () => {
 
   it('回っている間も、終わった後も、すでに合っているときも、履歴で戻ったときも、同じ文を出す。場面の文は、針が止まっているとは言わない', () => {
     for (const text of [ja, en]) {
-      const set = text.happening.hands('21:00:00');
+      const set = text.happening.hands('21:00:00', 'works', true);
       const player = used();
       player.moveTo(0.05); // 静止の間
       player.sync(21 * HOUR);
@@ -600,7 +600,7 @@ describe('解説（UI-04・UI-10）', () => {
   });
 
   it('文は、秒針も合わせることを書く。画面の名前は、画面の文字と同じ', () => {
-    const say = (text: typeof ja) => text.happening.hands('21:00:00');
+    const say = (text: typeof ja) => text.happening.hands('21:00:00', 'works', true);
     expect(say(ja)).toBe('針を 21:00:00 に合わせました。合わせるときは、筒カナが滑り、日の裏の歯車も針と一緒に回ります（「重ねる」の「分解」で見えます）。秒針も合わせますが、実物のこのしくみではできません。');
     expect(say(en)).toBe('The hands were set to 21:00:00. Setting them makes the cannon pinion slip and turns the motion work too (see “Exploded” in “Overlay”). The seconds hand is set as well, which a real watch of this kind cannot do.');
     // 文の中の画面の名前が、画面の文字と同じ

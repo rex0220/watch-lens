@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { centerDistance, compileMovement, initialState, inspect, type MechanicalMovement, parseMovement, type Ratio, ratio, toNumber } from '../src/engine';
-import { bodyWith, compiled, fixed, gear, machine, mesh, randomNumbers, rejected, sample, shuffled } from './helpers';
+import { centerDistance, compileMovement, type Diagnostic, initialState, inspect, type MechanicalMovement, parseMovement, type Ratio, ratio, toNumber } from '../src/engine';
+import { tellProblem } from '../src/text';
+import { bodyWith, compiled, fixed, gear, machine, mesh, problemsOf, randomNumbers, rejected, sample, shuffled } from './helpers';
 
 /** 噛み合いのすべてで、歯の送られる量がつり合い、向きが逆になっているか: Za·ra + Zb·rb = 0。 */
 function expectMeshed(movement: MechanicalMovement): void {
@@ -10,7 +11,6 @@ function expectMeshed(movement: MechanicalMovement): void {
     expect(BigInt(gears[0].teeth) * a.num * b.den + BigInt(gears[1].teeth) * b.num * a.den).toBe(0n);
   }
 }
-const codes = (list: readonly { code: string; where: string }[]) => list.map(({ code, where }) => `${code} ${where}`);
 /** ゼンマイ → a（60 歯） → b（10 歯） → ガンギ車。 */
 const simple = (parts: unknown[] = [], connections: unknown[] = []) =>
   machine([gear('a', 60), gear('b', 10), ...parts], [fixed('spring', 'a'), mesh('a', 'b'), fixed('b', 'escape'), ...connections]);
@@ -87,8 +87,8 @@ describe('トルク（MOV-05）', () => {
 
 describe('回らない機構（MOV-07）', () => {
   it('3 枚が互いに噛み合う輪', () => {
-    const found = rejected(simple([gear('c', 20)], [mesh('b', 'c', 0), mesh('a', 'c', 0)]));
-    expect(codes(found)).toContain('locked a, c');
+    const found = problemsOf(simple([gear('c', 20)], [mesh('b', 'c', 0), mesh('a', 'c', 0)]));
+    expect(found).toContain('locked a, c');
   });
 
   it('比の合わない 2 本の道', () => {
@@ -99,15 +99,15 @@ describe('回らない機構（MOV-07）', () => {
   });
 
   it('ガンギ車から離れたまとまりの矛盾も見つける', () => {
-    const found = rejected(
+    const found = problemsOf(
       simple([gear('x', 20), gear('y', 20), gear('z', 20)], [mesh('x', 'y', 90), mesh('x', 'z', 30), mesh('y', 'z', 330)]), // 正三角形に並べる
     );
-    expect(codes(found)).toEqual(['locked y, z', 'unreached x, y, z']);
+    expect(found).toEqual(['locked y, z', 'unreached x, y, z']);
   });
 
   it('同じ軸の中の歯車どうしの噛み合い', () => {
-    const found = rejected(simple([gear('x', 20), gear('y', 20)], [fixed('a', 'x', 'y'), mesh('x', 'y')]));
-    expect(codes(found)).toEqual(['locked x, y']);
+    const found = problemsOf(simple([gear('x', 20), gear('y', 20)], [fixed('a', 'x', 'y'), mesh('x', 'y')]));
+    expect(found).toEqual(['locked x, y']);
   });
 
   it('比と位置の合う輪は通す', () => {
@@ -142,13 +142,14 @@ describe('力の道（MOV-09）と、つながり', () => {
   });
 
   it('ゼンマイとガンギ車がつながらない', () => {
-    const found = rejected(machine([gear('a', 60), gear('b', 10)], [fixed('spring', 'a'), fixed('b', 'escape')]));
-    expect(codes(found)).toEqual(['not-driven spring, escape']);
+    const found = problemsOf(machine([gear('a', 60), gear('b', 10)], [fixed('spring', 'a'), fixed('b', 'escape')]));
+    expect(found).toEqual(['not-driven spring, escape']);
   });
 
   it('力の届かない部品は注意にして、回さない', () => {
-    const { movement, warnings } = compiled(simple([gear('x', 20), gear('y', 10)], [mesh('x', 'y')]));
-    expect(codes(warnings)).toEqual(['unreached x, y']);
+    const json = simple([gear('x', 20), gear('y', 10)], [mesh('x', 'y')]);
+    const { movement, warnings } = compiled(json);
+    expect(problemsOf(json)).toEqual(['unreached x, y']);
     expect(warnings[0]?.severity).toBe('warning');
     expect(bodyWith(movement, 'y')).toMatchObject({ rate: ratio(0), torqueRatio: null, position: null });
   });
@@ -218,7 +219,9 @@ describe('軸の位置（MOV-06・MOV-11）と名前（MOV-10）', () => {
     expect(compiled(pair(1.01)).warnings).toEqual([]);
     const [over] = rejected(pair(1.0101));
     expect(over?.code).toBe('misplaced');
-    expect(over?.message).toContain('0.00010 mm 超え'); // 0.0101 と 0.01 の違いが読める
+    // 0.0101 と 0.01 の違いが読める
+    expect(tellProblem(over!, 'ja')).toContain('0.00010 mm 超え');
+    expect(tellProblem(over!, 'en')).toContain('by 0.00010 mm more');
   });
 
   it('原点から遠くても、許すずれは変わらない', () => {
@@ -277,7 +280,7 @@ describe('軸の位置（MOV-06・MOV-11）と名前（MOV-10）', () => {
     expect([bodyWith(movement, 'a').name, bodyWith(movement, 'escape').name]).toEqual(['香箱', 'b']);
     json.connections.push({ type: 'fixed', name: '別名', parts: ['a', 'x'] });
     json.parts.push(gear('x', 8));
-    expect(codes(rejected(json))).toEqual(['two-names a, spring, x']);
+    expect(problemsOf(json)).toEqual(['two-names a, spring, x']);
   });
 });
 
@@ -300,9 +303,16 @@ describe('巻き上げ（MOV-12・5.2）', () => {
 });
 
 describe('書いた順（ENG-06）', () => {
-  const result = (json: unknown) => {
+  // 場所は書いた番号なので、書いた順で変わる。指している部品と接続で比べる
+  const spots = (json: { parts: { id: string }[]; connections: { type: string; parts: string[] }[] }, { where, ...found }: Diagnostic) => ({
+    ...found,
+    where: where.map(([list, index]) => (list === 'parts' ? json.parts[Number(index)]?.id : json.connections[Number(index)]?.parts.slice().sort())),
+  });
+  const result = (json: Parameters<typeof spots>[0]) => {
     const parsed = parseMovement(json);
-    return parsed.ok ? compileMovement(parsed.definition) : parsed;
+    if (!parsed.ok) throw new Error(JSON.stringify(parsed.diagnostics));
+    const compiled = compileMovement(parsed.definition);
+    return compiled.ok ? compiled : { ok: false, diagnostics: compiled.diagnostics.map((found) => spots(json, found)) };
   };
   const cases = {
     中三針: sample('sweep-second'),

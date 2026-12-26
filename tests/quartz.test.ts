@@ -49,11 +49,12 @@ import {
   toNumber,
   trialEffect,
   turnAt,
+  Uncomputable,
   windMainspring,
 } from '../src/engine';
 import { sampleMovement } from '../src/samples';
 import { createPlayer, type QuartzPlayer } from '../src/ui/model/player';
-import { randomNumbers, sample } from './helpers';
+import { problemsOf, randomNumbers, sample } from './helpers';
 
 // クオーツの機構・1 パルス・1 ビート・状態・値（QTZ-01〜05・08、docs/architecture.md 5.21）。画面のモデルは tests/quartz-view.test.ts。
 
@@ -83,10 +84,7 @@ const apart = (a: number, b: number, whole = 360): number => Math.abs(((((a - b)
 const problems = (change: (json: any) => void, name: Parameters<typeof sample>[0] = 'quartz'): string[] => {
   const json = sample(name);
   change(json);
-  const parsed = parseMovement(json);
-  if (!parsed.ok) return parsed.diagnostics.map(({ code, where }) => `${code} ${where}`);
-  const result = compileMovement(parsed.definition);
-  return result.ok ? [] : result.diagnostics.map(({ code, where }) => `${code} ${where}`);
+  return problemsOf(json);
 };
 
 describe('クオーツの機構（QTZ-01）', () => {
@@ -214,58 +212,54 @@ describe('モーターの検査（QTZ-02・QTZ-04）', () => {
     expect(() => beatFrom(weak, heavy.reduce((state: State, change) => changeTrial(state, 0, change), initialState(weak)))).toThrow('決まった刻みでは計算できません');
   });
 
-  it('計算できない設定にしたら、例外になり、履歴も再生の位置も、変える前のまま', () => {
+  it('計算できない設定（待っている設定を含む）にしても、履歴も再生の位置も変えずに、わけを出す（BLD-11）', () => {
     const weak = compiled(altered({ stator: { detent: 1e-7 } }));
-    const make = (): QuartzPlayer => {
-      const player = createPlayer(weak);
-      player.setAnimated(false);
-      return player;
-    };
-    const FAILS = '決まった刻みでは計算できません';
     /** 履歴と、いまのビートの組が合っているか */
     const shot = (player: QuartzPlayer) => ({ position: player.record.position, latest: player.latest, oldest: player.oldest, state: player.record.state, seconds: player.seconds, started: player.beat.start === player.record.state, motion: player.motion });
-    // 過去の位置で変える。先の記録も残る
-    const past = make();
+    const past = createPlayer(weak);
+    past.setAnimated(false);
     for (let i = 0; i < 2; i += 1) past.step();
-    past.seek(0);
+    past.seek(0); // 過去の位置で変える。先の記録も残る
     const before = shot(past);
-    expect(() => past.setTrial({ type: 'load', value: 10 })).toThrow(FAILS);
-    expect(shot(past)).toEqual(before);
+    past.setTrial({ type: 'load', value: 10 });
+    expect([shot(past), past.refused]).toEqual([before, 'pulse']);
     expect([before.latest, before.started]).toEqual([2, true]);
-    // 続けて動かした途中で当たっても、前の目盛りの記録が残る
+    // 続けて動かした途中で当たっても、前の目盛りの記録が残る。変えられたら、わけは消える
     past.setTrial({ type: 'load', value: 1 });
     const one = shot(past);
-    expect(() => past.setTrial({ type: 'load', value: 10 })).toThrow(FAILS);
-    expect(shot(past)).toEqual(one);
-    // 次のビートを待つ設定なら、いまのビートの終わりで止まる。まとめて進めても、着いた記録に合わせて止まる
-    for (const go of [(player: QuartzPlayer) => player.step(), (player: QuartzPlayer) => (player.skip(60), player.advance(1, () => true))]) {
-      const player = make();
-      player.step();
-      player.goToStage(4);
-      player.setTrial({ type: 'load', value: 10 });
-      const waiting = shot(player);
-      expect(() => go(player)).toThrow(FAILS);
-      expect(shot(player)).toMatchObject({ position: waiting.position, latest: waiting.latest, state: waiting.state, started: true, motion: 'idle' });
-      // 元に戻せば、また進む
-      player.setTrial({ type: 'load', value: 0 });
-      player.step();
-      expect(player.record.state.beat).toBe(2);
-    }
+    expect([one.latest, past.refused]).toEqual([1, null]);
+    past.setTrial({ type: 'load', value: 10 });
+    expect([shot(past), past.refused]).toEqual([one, 'pulse']);
+    // 次のビートから効く設定でも、同じ
+    past.goToStage(4);
+    const late = shot(past);
+    past.setTrial({ type: 'load', value: 10 });
+    expect([shot(past), past.refused]).toEqual([late, 'pulse']);
+    past.step(); // 前の設定のまま進む
+    expect([past.record.position, past.refused]).toEqual([one.position + 1, null]);
+    // セッションは、わけの分かる例外を投げる
+    const session = createSession(weak);
+    expect(() => session.setTrial({ type: 'load', value: 10 }, false, 0)).toThrow(Uncomputable);
+    expect([session.latest, session.current.state]).toEqual([0, initialState(weak)]);
   });
 
-  it('まとめて進める途中で、計算できないビートに当たったら、着いた記録に合わせて止まる', () => {
-    const player = createPlayer(compiled(altered({ stator: { detent: 1e-7 } })));
-    player.setAnimated(false);
-    for (let i = 0; i < 3; i += 1) player.step();
-    player.goToStage(4);
-    player.setTrial({ type: 'load', value: 10 });
-    const { position, state } = player.record;
-    player.seek(0);
-    player.skip(60);
-    expect(() => player.advance(1, () => true)).toThrow('決まった刻みでは計算できません');
-    expect([player.record.position, player.latest, player.motion]).toEqual([position, position, 'idle']);
-    expect([player.record.state, player.beat.start]).toEqual([state, state]);
-    expect(player.advance(1, () => true)).toBeUndefined(); // もう動かない
+  it('それでも計算できないビートに当たったら、終わった最後の記録で止めて、わけを出す（BLD-11）', () => {
+    const weak = compiled(altered({ stator: { detent: 1e-7 } }));
+    // 調べる所を通さずに作った、次のビートで計算できなくなる状態
+    const state = changeTrial(initialState(weak), 0.99, { type: 'load', value: 10 });
+    for (const go of [
+      (player: QuartzPlayer) => player.step(),
+      (player: QuartzPlayer) => (player.skip(60), player.advance(1, () => true)),
+      (player: QuartzPlayer) => (player.setSpeed(1), player.run(), player.advance(1.5, () => true)),
+    ]) {
+      const player = createPlayer(weak, { opening: { state, place: { stage: 0, part: 0 } } });
+      player.setAnimated(false);
+      expect(player.refused).toBeNull();
+      go(player);
+      expect([player.record.position, player.latest, player.motion, player.refused, player.beat.start === player.record.state]).toEqual([0, 0, 'idle', 'pulse', true]);
+      player.advance(1, () => true); // もう動かない。わけは残る
+      expect([player.seconds, player.refused]).toEqual([0, 'pulse']);
+    }
   });
 
   it('電池は 0.8 V から。実験でいちばん減らしても、電圧は 0 より大きい', () => {
@@ -555,7 +549,7 @@ describe('状態と履歴（QTZ-03・STP-02・AD-41）', () => {
     // どちらの種類でも使う関数
     const both: Readonly<Record<string, (each: Movement, state: State) => unknown>> = {
       clockRun, clockTime, beatFrom, restingPose, inspect,
-      clockAfter: (each, state) => clockAfter(each, state, 0),
+      clockAfter: (each, state) => clockAfter(each, state, 0, 0),
       windMainspring: (each, state) => windMainspring(each, state, 1),
       changeFault: (each, state) => changeFault(each, state, knob),
       start: (each, state) => createSession(each, { start: state }),

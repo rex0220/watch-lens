@@ -1,6 +1,7 @@
 import type { MechanicalMovement, Movement } from './movement/compile';
 import { ZERO } from './ratio';
 import { checkKind, type State } from './state';
+import { Uncomputable } from './uncomputable';
 import { worksOf } from './works';
 
 // 輪列の位置（docs/architecture.md 5.17、AD-29）。ガンギ車の側の位置 x と、香箱の側の位置 X の 2 つがあり、どちらもビートで数える。
@@ -93,8 +94,8 @@ export function beatsLeft(movement: MechanicalMovement, state: State): number {
   checkKind(movement, state);
   const { num, den } = movement.winding.teethPerBeat;
   const now = state.train?.beat ?? state.beat;
-  // 歯が欠けていると、これより早く切れる
-  const most = Number((BigInt(state.wound) * den) / num);
+  // 歯が欠けていると、これより早く切れる。数えられるビート数より先へは、動かせない
+  const most = Math.min(Number((BigInt(state.wound) * den) / num), Number.MAX_SAFE_INTEGER - 1);
   return most <= now ? 0 : lastReached(movement, state, now, most + 1) - now;
 }
 
@@ -128,7 +129,7 @@ const moved = (from: Train, amount: number, speed: number): Train => {
   const sum = from.progress + amount;
   const whole = Math.floor(sum);
   const beat = from.beat + whole;
-  if (!Number.isSafeInteger(beat)) throw new RangeError('数えられるビート数を超えました');
+  if (!Number.isSafeInteger(beat)) throw new Uncomputable('train', '輪列が速く回りすぎて、ビートを数えられません');
   return Object.freeze({ beat, progress: sum - whole, speed });
 };
 

@@ -14,14 +14,14 @@ export interface PulseRecord {
   readonly marks: readonly PulseMark[];
   /** そのうち、太いパルスを送り直したビートの数。それでも回らなかったものも数える */
   readonly resent: number;
-  /** 針の遅れ。lostAt の値 */
+  /** 針の遅れの元になる、空振りの数。lostAt の値 */
   readonly lost: number;
 }
 
 /** いまのビートの結果が決まる「待つ」に入ったか。空振りも押し直しも、ここから数える */
 const isDecided = ({ beat, stage }: QuartzPlayer): boolean => beat.segments[stage]?.phase === 'rest';
 
-/** いまの位置での、針の遅れ（秒）。最後に針を合わせてから、空振りで進めなかった秒数。遅れを出す所は、どこもこれを使う */
+/** いまの位置での、最後に針を合わせてからの空振りの数。針の遅れは、これに分針の速さを掛けた秒数（lostTexts）。遅れを出す所は、どこもこれを使う */
 export const lostAt = (player: QuartzPlayer): number => quartzOf(isDecided(player) ? player.beat.next : player.beat.start).lost;
 
 /** いまの位置までの記録。いまのビートは、結果の決まる「待つ」に入ったら加える。 */

@@ -1,14 +1,17 @@
 import type { Movement, State } from '../../engine';
 import { isSampleId, type SampleId, sampleMovement } from '../../samples';
-import { decodeShare, encodeShare, type LookText, readGroup, type ShareProblem } from '../../share';
+import { decodeOwn, decodeShare, encodeOwn, encodeShare, type LookText, type OwnRefusal, packedIn, readGroup, type Shared, type ShareProblem } from '../../share';
+import { examine } from './examine';
 import { barsLab, type Figure, FIGURES, FIRST_LAYERS, type LabValues, LAB_VALUES, type Layer, type Layers, type LayerSets, layerSide, layersIn, type Layout, type Mode, type Stance, type Values, VALUES, type View, VIEWS } from './look';
 import { bounded, FIRST_ORBITS, GAPS, type Orbit } from './orbit';
 import { type PartKey, partKeys } from './parts';
+import { unpack } from './pack';
 import type { Opening, Player } from './player';
+import { type Machine, modelMachine } from './source';
 import { type Facing, FRONT } from './turntable';
 
-// 共有 URL と、図の見え方（SHR-02・SHR-03、docs/architecture.md 5.19・AD-35）。
-// 開くときは、必ずここの openShared を通す。時計の状態も見え方も、すべての検査を終えてから返す。
+// 共有 URL と、図の見え方（SHR-02・SHR-03、docs/architecture.md 5.19・5.22・AD-35）。
+// 開くときは、必ずここの arrive を通す（見本の URL なら openShared）。機構も時計の状態も見え方も、すべての検査を終えてから返す。
 
 /** 初めに見せるモデル */
 export const FIRST_SAMPLE: SampleId = 'small-second-1';
@@ -132,16 +135,51 @@ export interface Opened {
 /** 何も書かれていないアドレスから始める。 */
 export const fresh = (figure: Figure, problem: ShareProblem | null = null): Opened => ({ sample: FIRST_SAMPLE, opening: undefined, look: firstLook(undefined, figure), problem });
 
-/** 共有 URL の `#` の後ろを開く。figure は、この窓の幅で、初めに見せる図。例外は出さない。 */
+/** 読んだ値の、時計の状態と見え方 */
+function see({ state, place, clean, look: written = {} }: Shared, movement: Movement, figure: Figure): Pick<Opened, 'opening' | 'look'> | ShareProblem {
+  const look = readLook(written, movement, state, figure);
+  return typeof look === 'string' ? look : { opening: { state, place, clean }, look };
+}
+
+/** 見本の共有 URL の `#` の後ろを開く。figure は、この窓の幅で、初めに見せる図。例外は出さない。 */
 export function openShared(text: string, figure: Figure): Opened {
   const read = decodeShare(text, isSampleId, sampleMovement);
   if (!read.ok) return fresh(figure, read.problem);
-  const { sample, state, place, clean, look: written = {} } = read.shared;
-  const look = readLook(written, sampleMovement(sample), state, figure);
-  return typeof look === 'string' ? fresh(figure, look) : { sample, opening: { state, place, clean }, look, problem: null };
+  const { sample } = read.shared;
+  const seen = see(read.shared, sampleMovement(sample), figure);
+  return typeof seen === 'string' ? fresh(figure, seen) : { sample, ...seen, problem: null };
+}
+
+/** 開いた後の、機構と、時計と見え方 */
+export interface Arrival extends Omit<Opened, 'sample'> {
+  readonly machine: Machine;
+}
+export const arrivalOf = ({ sample, ...rest }: Opened): Arrival => ({ machine: modelMachine(sample), ...rest });
+
+/** 共有 URL の `#` の後ろを開く。機構の入った URL は、展開するので、後から届く（5.22）。例外は出さない。 */
+export function arrive(text: string, figure: Figure): Arrival | Promise<Arrival> {
+  const packed = packedIn(text);
+  return packed === null ? arrivalOf(openShared(text, figure)) : arriveOwn(text, packed, figure);
+}
+async function arriveOwn(text: string, packed: string, figure: Figure): Promise<Arrival> {
+  const no = (problem: ShareProblem): Arrival => arrivalOf(fresh(figure, problem));
+  const unpacked = await unpack(packed);
+  if (!unpacked.ok) return no(unpacked.problem);
+  const { made, trouble } = examine(unpacked.text);
+  if (made === null) return no(trouble === null || trouble.why === 'large' ? 'unbuildable' : 'unreadable');
+  const { movement } = made;
+  const read = decodeOwn(text, movement);
+  const seen = read.ok ? see(read.shared, movement, figure) : read.problem;
+  return typeof seen === 'string' ? no(seen) : { machine: { source: { kind: 'shared' }, movement, json: unpacked.text, against: null, serial: 0, packed }, ...seen, problem: null };
 }
 
 /** いまの時計と見え方を、共有 URL の `#` の後ろに書く文字にする。作れなければ null。figure は、この窓の幅で、初めに見せる図 */
-export function shareText(sample: SampleId, { movement, record: { state }, place, healthy }: Player, look: SharedLook, figure: Figure, layout: Layout): string | null {
-  return encodeShare({ sample, state, place, clean: healthy ?? undefined, look: writeLook(look, movement, state, figure, layout) });
-}
+export const shareText = (sample: SampleId, player: Player, look: SharedLook, figure: Figure, layout: Layout): string | null => encodeShare({ sample, ...shown(player, look, figure, layout) });
+/** 同じく、自分の機構か共有された機構を、機構ごと書く。packed は、縮めた機構 JSON。作れなければ、そのわけ */
+export const ownText = (packed: string, player: Player, look: SharedLook, figure: Figure, layout: Layout): { readonly text: string } | OwnRefusal => encodeOwn(packed, shown(player, look, figure, layout));
+const shown = ({ movement, record: { state }, place, healthy }: Player, look: SharedLook, figure: Figure, layout: Layout): Omit<Shared, 'sample'> => ({
+  state,
+  place,
+  clean: healthy ?? undefined,
+  look: writeLook(look, movement, state, figure, layout),
+});

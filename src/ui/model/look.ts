@@ -1,10 +1,10 @@
-import { type Gear, type Movement, settingTurns } from '../../engine';
+import { type Gear, type Movement, settingOf, settingTurns } from '../../engine';
 import { bodyKey, carriesForce, isControlKey, isPowerKey, type PartKey } from './parts';
 
 // 画面の見え方（docs/architecture.md 5.6・5.14・5.17）。見本を替えても保つ。
 
 /** 表示の切り替え（LAB-01） */
-export const MODES = ['learn', 'lab', 'enjoy'] as const;
+export const MODES = ['learn', 'lab', 'build', 'enjoy'] as const;
 export type Mode = (typeof MODES)[number];
 
 /** ストップウォッチか。ボタンがあり、時刻が無い */
@@ -20,7 +20,7 @@ export interface Switching {
   readonly mode: Mode;
   /** 「試す」を選べないモデルなので、わけを出すか（LAB-12） */
   readonly barred: boolean;
-  /** 「眺める」に入る（enter）か、出る（leave）か。「学ぶ」と「試す」の間（null）では、時計に何もしない（LAB-01） */
+  /** 「眺める」に入る（enter）か、出る（leave）か。「学ぶ」と「試す」の間（null）では、時計に何もしない（LAB-01）。「作る」に入ると、画面は時計を止める（5.22） */
   readonly enjoy: 'enter' | 'leave' | null;
 }
 
@@ -86,8 +86,8 @@ export type LabValues = (typeof LAB_VALUES)[number];
 /** 歯車を描く層。力の道から分かれた歯車は、時計では日の裏、ストップウォッチでは 30 分計で、ボタンのしくみに入れる */
 export const layerOfGear = (movement: Movement, gear: Gear): Layer => (carriesForce(movement, gear) ? 'main' : movement.kind === 'quartz' || movement.control === null ? 'motion' : 'control');
 
-/** 針を合わせるとき、輪列を残して滑る歯車か（5.20）。日の裏の歯車で、二番車の軸にある筒カナから先 */
-export const slips = (movement: Movement, gear: Gear): boolean => layerOfGear(movement, gear) === 'motion';
+/** 針を合わせるとき、輪列を残して滑る歯車か（5.20・5.22）。分針の軸にある筒カナと、その先の日の裏の歯車。針だけを合わせる機構では、どれも滑らない */
+export const slips = (movement: Movement, gear: Gear): boolean => settingOf(movement)?.gears.has(gear.id) ?? false;
 /** 針だけを hands ミリ秒進めたぶん、滑る歯車が余分に回った角度（度） */
 export const settingAngle = (movement: Movement, index: number, hands: number): number => (settingTurns(movement, index, hands) % 1) * 360;
 /** 軸 index の歯車を描く角度に、足すぶん（度）。滑らない歯車では 0 */

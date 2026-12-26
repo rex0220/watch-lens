@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { beatFrom, DEFAULT_HISTORY_LIMIT, initialState, inspect, type MechanicalMovement, type MechanicalReading, toNumber } from '../src/engine';
 import { MECHANICAL_IDS, SAMPLE_IDS, sampleMovement } from '../src/samples';
-import { HELP_TEXTS, type HelpTopic, type Language, LANGUAGES, type ScreenRow, TEXTS, textsFor } from '../src/text';
+import { BUILD_TEXTS, HELP_TEXTS, type HelpTopic, type Language, LANGUAGES, type ScreenRow, TEXTS, textsFor } from '../src/text';
 import { CLOSED_HELP, HELP_TABS, type HelpModel, helpModel, helpParts, helpPlace, helpTop, README_URLS, screenRows, tabAfterKey, topicOf } from '../src/ui/model/help';
 import { LAYOUTS, MODES } from '../src/ui/model/look';
 import { partKeys, partName } from '../src/ui/model/parts';
@@ -30,6 +30,7 @@ function screenNames(language: Language): ReadonlyMap<string, ReadonlySet<string
   const entries: readonly (readonly [key: string, name: string])[] = [
     // クオーツのときだけ替わる文も、同じ鍵に入れる
     ...[text, textsFor(language, 'quartz')].flatMap((each) => stringsOf(each).map(([key, name]) => [key, bare(name)] as const)),
+    ...stringsOf(BUILD_TEXTS[language]).map(([key, name]) => [`build.${key}`, bare(name)] as const),
     ...stringsOf(HELP_TEXTS[language].tabs).map(([key, name]) => [`help.${key}`, name] as const),
     ...movements.flatMap(({ name, bodies }) => [name, ...bodies.map((body) => body.name)]).map((name) => [`name.${name}`, text.name(name)] as const),
   ];
@@ -39,9 +40,9 @@ function screenNames(language: Language): ReadonlyMap<string, ReadonlySet<string
 }
 const NAMES: Readonly<Record<Language, ReadonlyMap<string, ReadonlySet<string>>>> = { ja: screenNames('ja'), en: screenNames('en') };
 
-/** 案内の、すべての「はじめに」と「画面の見かた」の画面。「眺める」に、配置は無い */
+/** 案内の、すべての「はじめに」と「画面の見かた」の画面。「作る」と「眺める」に、配置は無い */
 const SCREENS = (['clock', 'stopwatch', 'quartz'] as const satisfies readonly HelpModel[]).flatMap((model) =>
-  MODES.filter((mode) => model !== 'stopwatch' || mode !== 'lab').flatMap((mode) => (mode === 'enjoy' ? (['fit'] as const) : LAYOUTS).map((layout) => ({ mode, model, layout }))),
+  MODES.filter((mode) => model !== 'stopwatch' || mode !== 'lab').flatMap((mode) => (mode === 'build' || mode === 'enjoy' ? (['fit'] as const) : LAYOUTS).map((layout) => ({ mode, model, layout }))),
 );
 
 describe('案内の文（HLP-06）', () => {
@@ -225,19 +226,23 @@ describe('案内の中身（HLP-02・HLP-03）', () => {
   it('「画面の見かた」の行は、表示と配置で決まる', () => {
     const drawings = 'views stances layers';
     const motor = 'motor views stances motorLayers clock power';
+    const build = 'run undo copy draft contents json ask checks figuresOf files saved';
     expect(SCREENS.map(({ mode, model, layout }) => [mode, model, layout, screenRows(mode, model, layout).join(' ')])).toEqual([
       ['learn', 'clock', 'fit', `stage figures ${drawings} clock meters part force energy layout`],
       ['learn', 'clock', 'all', `stage ${drawings} clock meters part force energy layout`],
       ['lab', 'clock', 'fit', `faults timegrapher jumps stage figures ${drawings} clock meters energy part layout`],
       ['lab', 'clock', 'all', `faults timegrapher jumps stage ${drawings} clock meters energy part force layout`],
+      ['build', 'clock', 'fit', build],
       ['enjoy', 'clock', 'fit', 'enjoyViews stances sound fullscreen notice'],
       ['learn', 'stopwatch', 'fit', `button stage figures ${drawings} timing meters part force energy layout`],
       ['learn', 'stopwatch', 'all', `button stage ${drawings} timing meters part force energy layout`],
+      ['build', 'stopwatch', 'fit', build],
       ['enjoy', 'stopwatch', 'fit', 'button enjoyViews stances sound fullscreen'],
       ['learn', 'quartz', 'fit', `stage stretch motorFigures ${motor} part motorForce uses layout`],
       ['learn', 'quartz', 'all', `stage stretch ${motor} part motorForce uses layout`],
       ['lab', 'quartz', 'fit', `trial pulses stage stretch motorFigures ${motor} uses part layout`],
       ['lab', 'quartz', 'all', `trial pulses stage stretch ${motor} uses part motorForce layout`],
+      ['build', 'quartz', 'fit', build],
       ['enjoy', 'quartz', 'fit', 'motorViews stances sound fullscreen trialNotice'],
     ]);
     // どの行も、どこかの画面で出る
@@ -245,8 +250,8 @@ describe('案内の中身（HLP-02・HLP-03）', () => {
     expect([...used].sort()).toEqual(Object.keys(HELP_TEXTS.ja.screen.rows).sort());
   });
 
-  it('「はじめに」は、ストップウォッチなら表示によらずその手順。クオーツは「試す」だけ別', () => {
-    const topics = ['learn', 'learn', 'lab', 'lab', 'enjoy', 'stopwatch', 'stopwatch', 'stopwatch', 'quartz', 'quartz', 'quartzLab', 'quartzLab', 'quartz'] satisfies HelpTopic[];
+  it('「はじめに」は、「作る」ならモデルによらずその手順。ほかは、ストップウォッチなら表示によらずその手順で、クオーツは「試す」だけ別', () => {
+    const topics = ['learn', 'learn', 'lab', 'lab', 'build', 'enjoy', 'stopwatch', 'stopwatch', 'build', 'stopwatch', 'quartz', 'quartz', 'quartzLab', 'quartzLab', 'build', 'quartz'] satisfies HelpTopic[];
     expect(SCREENS.map(({ mode, model }) => topicOf(mode, model))).toEqual(topics);
     expect(SAMPLE_IDS.map((id) => helpModel(sampleMovement(id)))).toEqual(['clock', 'clock', 'clock', 'clock', 'stopwatch', 'quartz']);
   });
@@ -314,7 +319,7 @@ describe('「見本」から「モデル」へ（HLP-08）', () => {
   });
 
   it('画面の「モデル」は、選ぶ時計だけを指す', () => {
-    const uses = ['button.notes.zero', 'controls.timing.reset', 'lab.barred', 'lab.renewNote', 'sample', 'share.problems.unknown-sample'];
+    const uses = ['button.notes.zero', 'controls.timing.reset', 'lab.renewNote', 'sample', 'share.problems.unknown-sample'];
     for (const language of languages) expect(written(TEXTS[language]).filter(([, text]) => /モデル|\bmodels?\b/i.test(text)).map(([path]) => path).sort()).toEqual(uses);
     for (const language of languages) expect(written(textsFor(language, 'quartz')).filter(([, text]) => /モデル|\bmodels?\b/i.test(text)).map(([path]) => path).sort()).toEqual(uses);
   });

@@ -1,5 +1,5 @@
-import type { QuartzReading } from '../../engine';
-import { drawText, type PulseMark, type Text } from '../../text';
+import { clockGained, type QuartzReading } from '../../engine';
+import { drawText, lostTexts, type PulseMark, type Text } from '../../text';
 import type { QuartzPlayer } from '../model/player';
 import { PER_ROW, placeOfMark, pulseRecord, RECORDED } from '../model/pulses';
 import { Panel } from './Panel';
@@ -34,7 +34,7 @@ export function PulseValues({ player, reading, text }: PulseValuesProps) {
   const [current, years] = drawText(reading.consumption, text);
   const counts = Object.fromEntries(MARKS.map((mark) => [mark, marks.filter((each) => each === mark).length])) as Record<PulseMark, number>;
   const values = [
-    { label: meters.lost, value: meters.lostText(lost.toLocaleString('en-US')) },
+    { label: meters.lost, value: meters.lostText(...lostTexts(lost, clockGained(player.movement, 1))) },
     { label: t.resent, value: t.resentText(String(resent)) },
     { label: meters.average, value: current },
     { label: meters.life, value: years },

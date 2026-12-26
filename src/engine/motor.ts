@@ -1,4 +1,5 @@
 import type { QuartzMovement } from './movement/compile';
+import { Uncomputable } from './uncomputable';
 
 // クオーツのモーターの 1 パルス（QTZ-02・QTZ-04、docs/architecture.md 5.21、AD-39）。
 // 式では解けないので、決まった刻みで積分する。計算の中の角度はラジアンで、コイルの磁力の向きから、ローターの回る向きに測る。
@@ -83,7 +84,7 @@ const REASONS: Readonly<Record<Unsolvable, string>> = { unsolved: 'このパル�
 export function runPulse(movement: QuartzMovement, push: Push, divide = 1, turned = false): Solved {
   if (!Number.isInteger(divide) || divide < 1 || divide > MOST_DIVIDE) throw new RangeError(`刻みを細かくする数は、1〜${MOST_DIVIDE} の整数にしてください`);
   const solved = check(movement, push, divide, turned);
-  if (typeof solved === 'string') throw new RangeError(REASONS[solved]);
+  if (typeof solved === 'string') throw new Uncomputable('pulse', REASONS[solved]);
   return solved;
 }
 

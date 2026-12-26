@@ -1,12 +1,22 @@
-import type { Movement } from '../engine';
+import type { Movement, Problem } from '../engine';
 import type { Condition, Draw, Effects, Happening, Jumps, Outlook, QuartzScene, Scene, Watched } from '../explain';
+import { askEn } from './ask-ai-en';
+import { askJa, type AskTexts } from './ask-ai-ja';
+import { buildEn } from './build-en';
+import { buildJa, type BuildTexts } from './build-ja';
+import { checkEn } from './check-en';
+import { type CheckTexts, checkJa } from './check-ja';
 import { en } from './en';
 import { clock, digits, fixed, lap, orLess, signed, signedWithUnit, span, withUnit } from './format';
 import { helpEn } from './help-en';
 import { type HelpTexts, helpJa } from './help-ja';
-import { type EffectKey, ja } from './ja';
+import { type EffectKey, type HandMove, ja } from './ja';
+import { OWN_TEXTS } from './own';
 import { enQuartz, jaQuartz, replaced } from './quartz';
 
+export { ASKED, type AskFacts } from './ask-ai-ja';
+export type { BuildTexts } from './build-ja';
+export type { CheckTexts } from './check-ja';
 export type { PulseMark } from './ja';
 export type { HelpRow, HelpSection, HelpTab, HelpTexts, HelpTopic, ScreenRow } from './help-ja';
 
@@ -20,9 +30,20 @@ export const isLanguage = (value: unknown): value is Language => typeof value ==
 /** ブラウザーの言語から、初めの言語を決める。日本語なら日本語、ほかは英語。 */
 export const languageFor = (preferred: string): Language => (/^ja\b/i.test(preferred) ? 'ja' : 'en');
 export const TEXTS: Readonly<Record<Language, Text>> = { ja, en };
-const QUARTZ_TEXTS: Readonly<Record<Language, Text>> = { ja: replaced(ja, jaQuartz), en: replaced(en, enQuartz) };
-/** その種類の時計を出しているときの、画面の辞書（5.21） */
-export const textsFor = (language: Language, kind: Movement['kind']): Text => (kind === 'quartz' ? QUARTZ_TEXTS : TEXTS)[language];
+type Kinds = Readonly<Record<Movement['kind'], Readonly<Record<Language, Text>>>>;
+const MODEL_TEXTS: Kinds = { mechanical: TEXTS, quartz: { ja: replaced(ja, jaQuartz), en: replaced(en, enQuartz) } };
+const ownTexts = (kind: Movement['kind']): Readonly<Record<Language, Text>> => ({ ja: replaced(MODEL_TEXTS[kind].ja, OWN_TEXTS.ja[kind]), en: replaced(MODEL_TEXTS[kind].en, OWN_TEXTS.en[kind]) });
+const OTHER_TEXTS: Kinds = { mechanical: ownTexts('mechanical'), quartz: ownTexts('quartz') };
+/** その種類の時計を出しているときの、画面の辞書（5.21）。model は、公開しているモデルか。自分の機構と共有された機構では、値にモデルの出典を付けない（5.22） */
+export const textsFor = (language: Language, kind: Movement['kind'], model = true): Text => (model ? MODEL_TEXTS : OTHER_TEXTS)[kind][language];
+/** 「作る」の画面の文（5.22） */
+export const BUILD_TEXTS: Readonly<Record<Language, BuildTexts>> = { ja: buildJa, en: buildEn };
+/** 利用者が自分の AI に渡す説明の文（5.22） */
+export const ASK_TEXTS: Readonly<Record<Language, AskTexts>> = { ja: askJa, en: askEn };
+/** 機構の検査の文（5.22） */
+export const CHECK_TEXTS: Readonly<Record<Language, CheckTexts>> = { ja: checkJa, en: checkEn };
+/** 機構の検査で見つかったことの、わけと直し方 */
+export const tellProblem = (problem: Problem, language: Language): string => (CHECK_TEXTS[language].tell[problem.code] as (found: Problem) => string)(problem);
 /** 使い方の案内（5.18） */
 export const HELP_TEXTS: Readonly<Record<Language, HelpTexts>> = { ja: helpJa, en: helpEn };
 
@@ -30,8 +51,12 @@ export const HELP_TEXTS: Readonly<Record<Language, HelpTexts>> = { ja: helpJa, e
 const tellWatched = (watched: Watched | null, t: Text['pulse']): readonly string[] =>
   watched === null ? [] : [t.watched(digits(watched.from * 1000), digits(watched.until * 1000), withUnit(watched.seen, 'A', 2), withUnit(watched.limit, 'A'), watched.seen > watched.limit)];
 
+/** 秒針の動き。無いか、動かなければ null */
+const handMove = (degrees: number | null): HandMove | null => (degrees === null || degrees === 0 ? null : { degrees: digits(Math.abs(degrees)), backwards: degrees < 0 });
+
 /** クオーツの段階の説明（5.21）。1 つの文ごとに分けて返す */
 function tellPulse(scene: QuartzScene, t: Text['pulse']): readonly string[] {
+  const hand = 'secondHand' in scene ? handMove(scene.secondHand) : null;
   const whole = (degrees: number): string => fixed(degrees, 0);
   const milliseconds = (seconds: number): string => digits(seconds * 1000, 2);
   switch (scene.tale) {
@@ -47,7 +72,7 @@ function tellPulse(scene: QuartzScene, t: Text['pulse']): readonly string[] {
       return [t.back(whole(scene.pushed))];
     case 'settle':
       return [
-        !scene.beyond ? t.settleShort(digits(scene.secondHand)) : whole(scene.farthest) === '180' ? t.settleSlight(digits(scene.secondHand)) : t.settle(whole(scene.farthest), digits(scene.secondHand)),
+        !scene.beyond ? t.settleShort(hand) : whole(scene.farthest) === '180' ? t.settleSlight(hand) : t.settle(whole(scene.farthest), hand),
         ...tellWatched(scene.watched, t),
       ];
     case 'fall':
@@ -57,14 +82,19 @@ function tellPulse(scene: QuartzScene, t: Text['pulse']): readonly string[] {
     case 'redrive':
       return [t.redrive(scene.turns)];
     case 'rest':
-      return [...(scene.swinging ? [t.swinging] : scene.turned ? [t.stopped] : []), ...(scene.turned ? [] : [t.stayed]), t.next[scene.next]];
+      return [...(scene.swinging ? [t.swinging] : scene.turned ? [t.stopped] : []), ...(scene.turned ? [] : [t.stayed(scene.second)]), t.next[scene.next]];
   }
 }
 
+/** 針の遅れの秒数と、空振りの数。分針が 1 時間に 1 回転するなら、同じ数なので、数のほうは null（5.22） */
+export const lostTexts = (lost: number, pace: number): readonly [seconds: string, count: string | null] =>
+  pace === 1 ? [lost.toLocaleString('en-US'), null] : [digits(lost * pace, 4), lost.toLocaleString('en-US')];
+
 /** この後どうなるか（QTZ-16） */
-function tellOutlook({ steady, missed, turned, resent }: Outlook, t: Text['trial']['told']['outlook']): string {
-  if (steady === 'misses') return turned === 0 ? t.never : missed === 0 ? t.once : t.onceLate(String(missed));
-  if (missed > 0) return (steady === 'turns' ? t.late : t.lateResends)(String(missed));
+function tellOutlook({ steady, missed, turned, resent }: Outlook, pace: number, t: Text['trial']['told']['outlook']): string {
+  const each = digits(pace, 4);
+  if (steady === 'misses') return turned === 0 ? t.never(each) : missed === 0 ? t.once(each) : t.onceLate(String(missed), each);
+  if (missed > 0) return (steady === 'turns' ? t.late : t.lateResends)(String(missed), lostTexts(missed, pace)[0]);
   return steady === 'resends' ? t.resends : resent > 0 ? t.saved : t.turns;
 }
 
@@ -77,7 +107,7 @@ export const drawText = (draw: Draw, text: Text): readonly [current: string, yea
 };
 
 /** 実験の設定を変えたことと、この後どうなるかと、どこを見るとよいか（QTZ-16）。 */
-function tellTrial({ change, later, voltage, load, snag, width, rate, outlook, usual, plain, lost }: Extract<Happening, { kind: 'trial' }>, text: Text): readonly string[] {
+function tellTrial({ change, later, voltage, load, snag, width, rate, turnover, outlook, usual, plain, lost, pace }: Extract<Happening, { kind: 'trial' }>, text: Text): readonly string[] {
   const { told: t } = text.trial;
   const volts = (value: number): string => `${fixed(value, 2)} V`;
   const torque = (value: number): string => withUnit(value, 'N·m');
@@ -88,7 +118,7 @@ function tellTrial({ change, later, voltage, load, snag, width, rate, outlook, u
       case 'load':
         return [t.load(String(change.value), torque(load), torque(usual.load))];
       case 'temperature':
-        return [t.temperature(String(change.value), text.meters.rateText(signed(rate, 2))), ...(rate === 0 ? [] : [t.warm])];
+        return [t.temperature(String(change.value), text.meters.rateText(signed(rate, 2))), ...(rate === 0 && turnover !== null ? [] : [t.warm(turnover === null ? null : digits(turnover))])];
       case 'drive':
         return [t.drive[change.value](digits(width * 1000, 2))];
       case 'alternate':
@@ -96,7 +126,7 @@ function tellTrial({ change, later, voltage, load, snag, width, rate, outlook, u
       case 'snag':
         return [change.value === 'none' ? t.snag.none : t.snag[change.value](torque(snag))];
       case 'reset':
-        return [t.reset, ...(lost === 0 ? [] : [t.keepsLost(lost.toLocaleString('en-US'))])];
+        return [t.reset, ...(lost === 0 ? [] : [t.keepsLost(...lostTexts(lost, pace))])];
     }
   };
   const begins = later ? [t.later] : [];
@@ -105,7 +135,7 @@ function tellTrial({ change, later, voltage, load, snag, width, rate, outlook, u
   const compared = plain || outlook.steady === 'misses' ? [] : [t.draw(drawTexts(outlook.draw, text), drawTexts(usual.draw, text))];
   const changed = load !== usual.load || voltage !== usual.voltage || snag !== 0;
   const look = change.type === 'alternate' ? (change.value ? [] : [t.look.way]) : change.type === 'drive' ? [t.look.uses] : change.type !== 'reset' && changed ? [t.look.current] : [];
-  return [...what(), ...begins, tellOutlook(outlook, t.outlook), ...compared, ...look];
+  return [...what(), ...begins, tellOutlook(outlook, pace, t.outlook), ...compared, ...look];
 }
 
 /** いまの場面の説明。 */
@@ -181,8 +211,9 @@ export function tellHappening(happening: Happening, text: Text): readonly string
   switch (happening.kind) {
     case 'beat': {
       const { kick, impulse, unlock, friction, change } = happening.energy;
+      const hand = handMove(happening.secondHand);
       const energy = happening.free ? t.freeBeat(withUnit(friction, 'J')) : t.beat(withUnit(impulse, 'J'), withUnit(unlock, 'J'), withUnit(friction, 'J'), signedWithUnit(change, 'J'));
-      return [energy, ...(kick === 0 ? [] : [t.kicked(withUnit(kick, 'J'))]), ...(happening.secondHand === null ? [] : [t.secondHand(digits(happening.secondHand))]), ...jumped(happening.jumps)];
+      return [energy, ...(kick === 0 ? [] : [t.kicked(withUnit(kick, 'J'))]), ...(hand === null ? [] : [t.secondHand(hand)]), ...jumped(happening.jumps)];
     }
     case 'skip': {
       const { beats, before, after, weakened } = happening;
@@ -206,7 +237,7 @@ export function tellHappening(happening: Happening, text: Text): readonly string
       return [t.wind(teeth, digits(happening.turns), [turns(remaining[0]), turns(remaining[1])], [withUnit(before, 'N·m'), withUnit(after, 'N·m')])];
     }
     case 'hands':
-      return [t.hands(clock(happening.clock))];
+      return [t.hands(clock(happening.clock), happening.turning, happening.second)];
     case 'start': {
       const { launch } = happening;
       if (launch === null) return [t.startEmpty];
@@ -224,11 +255,12 @@ export function tellHappening(happening: Happening, text: Text): readonly string
     case 'pulse': {
       const { pulse } = text;
       const [battery, copper, load] = [withUnit(happening.battery, 'J'), withUnit(happening.copper, 'J'), withUnit(happening.load, 'J')];
+      const hand = handMove(happening.secondHand);
       return [
-        happening.missed ? pulse.doneMissed(battery, copper) : pulse.done(battery, copper, load),
-        ...(happening.secondHand === 0 ? [] : [t.secondHand(digits(happening.secondHand))]),
+        happening.missed ? pulse.doneMissed(battery, copper, happening.second) : pulse.done(battery, copper, load),
+        ...(hand === null ? [] : [t.secondHand(hand)]),
         ...(happening.resent === null ? [] : [pulse.doneResent(digits(happening.resent, 2))]),
-        ...(happening.missed ? [pulse.lost(happening.lost.toLocaleString('en-US'))] : []),
+        ...(happening.missed ? [pulse.lost(...lostTexts(happening.lost, happening.pace))] : []),
       ];
     }
     case 'pulses': {
@@ -239,7 +271,7 @@ export function tellHappening(happening: Happening, text: Text): readonly string
         pulse.skipped(count(happening.beats), withUnit(happening.battery, 'J'), digits(happening.used * 100, 2)),
         ...(missed === 0 && resent === 0 && steady ? [pulse.unchanged] : []),
         ...(resent === 0 ? [] : [pulse.skippedResent(count(resent))]),
-        ...(missed === 0 ? [] : [pulse.skippedMissed(count(missed)), pulse.lost(count(happening.lost))]),
+        ...(missed === 0 ? [] : [pulse.skippedMissed(count(missed)), pulse.lost(...lostTexts(happening.lost, happening.pace))]),
       ];
     }
     case 'trial':

@@ -9,12 +9,13 @@ import { App } from '../src/ui/App';
 import { createTurn, type Turn } from '../src/ui/hooks/use-orbit';
 import { missingTooth, toothPhases } from '../src/ui/model/geometry';
 import { brokenGear, comparison, effectOf, faultNames, gearToBreak, jumpsSoFar, whirlOf } from '../src/ui/model/lab';
-import { ENJOY_LAYERS, INITIAL_LAYERS, type Layers, modeAfter, switchMode } from '../src/ui/model/look';
+import { ENJOY_LAYERS, INITIAL_LAYERS, type Layers, modeAfter, MODES, switchMode } from '../src/ui/model/look';
 import { forceRoute } from '../src/ui/model/marks';
 import { partDetails } from '../src/ui/model/part-details';
 import { partRows } from '../src/ui/model/part-rows';
 import { bodyKey, isRemoved, type PartKey, shownName } from '../src/ui/model/parts';
 import { createPlayer, type MechanicalPlayer } from '../src/ui/model/player';
+import { modelMachine } from '../src/ui/model/source';
 import { soundsIn } from '../src/ui/model/sounds';
 import { stackOf } from '../src/ui/model/stack';
 import { storyOf } from '../src/ui/model/story';
@@ -72,7 +73,7 @@ const handle = (player: MechanicalPlayer) => ({ player, act: nothing, sync: noth
 describe('表示の切り替え（LAB-01・LAB-12）', () => {
   it('モデルを替えても、表示は変えない。ストップウォッチだけは「試す」に出さない', () => {
     const stopwatch = sampleMovement('stopwatch-1');
-    for (const mode of ['learn', 'lab', 'enjoy'] as const) {
+    for (const mode of MODES) {
       expect([mode, modeAfter(mode, small)]).toEqual([mode, mode]);
       expect(modeAfter(mode, stopwatch)).toBe(mode === 'lab' ? 'learn' : mode);
     }
@@ -80,9 +81,8 @@ describe('表示の切り替え（LAB-01・LAB-12）', () => {
 
   it('ボタンを押すと、「眺める」に入るときと出るときだけ、時計に何かをする。ストップウォッチの「試す」は、移らずにわけを出す', () => {
     const stopwatch = sampleMovement('stopwatch-1');
-    const modes = ['learn', 'lab', 'enjoy'] as const;
-    for (const from of modes) {
-      for (const to of modes) {
+    for (const from of MODES) {
+      for (const to of MODES) {
         const enjoy = from === to ? null : to === 'enjoy' ? 'enter' : from === 'enjoy' ? 'leave' : null;
         expect([from, to, switchMode(from, to, small)]).toEqual([from, to, { mode: to, barred: false, enjoy }]);
         expect([from, to, switchMode(from, to, stopwatch)]).toEqual([from, to, to === 'lab' ? { mode: from, barred: true, enjoy: null } : { mode: to, barred: false, enjoy }]);
@@ -103,7 +103,7 @@ describe('表示の切り替え（LAB-01・LAB-12）', () => {
       const { record, place } = make(sampleMovement(id), ...changes);
       return `#${encodeShare({ sample: id, state: record.state, place })}`;
     };
-    const pressed = (written: string): string => /aria-pressed="true"[^>]*>(学ぶ|試す|眺める)</.exec(written)?.[1] ?? '';
+    const pressed = (written: string): string => /aria-pressed="true"[^>]*>(学ぶ|試す|作る|眺める)</.exec(written)?.[1] ?? '';
     const lab = (written: string): string => /<button(?:(?!<button).)*>試す/.exec(written)![0];
     for (const [hash, mode, barred] of [['', '学ぶ', false], [urlOf('small-second-1'), '学ぶ', false], [urlOf('small-second-1', knob('magnet', 3), FORK), '試す', false], [urlOf('stopwatch-1'), '学ぶ', true]] as const) {
       const written = page(hash);
@@ -114,7 +114,7 @@ describe('表示の切り替え（LAB-01・LAB-12）', () => {
   });
 
   it('ストップウォッチでは「試す」を押せないことと、わけが分かる', () => {
-    const shared = { text: ja, language: 'ja' as const, onLanguage: nothing, mode: 'learn' as const, onMode: nothing, sample: 'small-second-1' as MechanicalId, onSample: nothing, locked: false, onHelp: nothing, children: null };
+    const shared = { text: ja, language: 'ja' as const, onLanguage: nothing, mode: 'learn' as const, onMode: nothing, machine: modelMachine('small-second-1'), others: [], onMachine: nothing, locked: false, onHelp: nothing, children: null };
     const lab = (barred: boolean): string => /<button(?:(?!<button).)*>試す/.exec(html(Header, { ...shared, barred }))![0];
     expect(lab(true)).toContain('aria-disabled="true"');
     expect(lab(true)).toContain(ja.lab.barred);
@@ -138,7 +138,7 @@ describe('故障の名前と、効き目（LAB-02・LAB-11）', () => {
     const enjoy = (player: MechanicalPlayer): string => {
       vi.stubGlobal('document', { fullscreenElement: null });
       try {
-        return html(EnjoyScreen, { ...handle(player), view: 'skeleton', onView: nothing, turn: createTurn(FRONT), onLab: nothing });
+        return html(EnjoyScreen, { ...handle(player), view: 'skeleton', onView: nothing, turn: createTurn(FRONT), onLab: nothing, machine: 'model' });
       } finally {
         vi.unstubAllGlobals();
       }
@@ -495,7 +495,7 @@ describe('速く回る歯車（LAB-05・5.17）', () => {
       }
     }
     const hand = bodyNamed(small, '四番車'); // 秒針の軸
-    expect([1, 0.02].map((tempo) => handBlurred(small, hand, pose, { tempo, interval: 1 / 60, settingSpeed: 0 }))).toEqual([true, false]);
+    expect([1, 0.02].map((tempo) => handBlurred(small, hand, 'second', pose, { tempo, interval: 1 / 60, settingSpeed: 0 }))).toEqual([true, false]);
   });
 
   it('描画が遅くても、歯を描いている歯車は、1 回の描画で歯の半分より多く回っていない', () => {

@@ -1,7 +1,8 @@
 import { type Push, type Pulse, pulseOf, REACH, RESEND, turnAt } from './motor';
 import type { QuartzMovement } from './movement/compile';
-import { fractionOfTurn } from './ratio';
-import { DAY, frozenState, isHands, type Quartz, quartzOf, type State } from './state';
+import { isPaced, paceOf } from './hands';
+import { fractionOfTurn, multiply, ratio, subtract } from './ratio';
+import { clockAfter, DAY, frozenState, isHands, type Quartz, quartzOf, type State } from './state';
 import { bodyTurns, partsTurned } from './train';
 import { changedTrial, isSameTrial, isTrial, NO_TRIAL, spentTrial, type Trial, type TrialChange, trialEffect } from './trial';
 
@@ -202,11 +203,31 @@ export function quartzPose(movement: QuartzMovement, beat: QuartzBeat, seconds: 
   };
 }
 
-/** 動き始めてから、時計の進んだ時間（秒）。seconds は、状態から始まるビートの中の時刻。パルスの始まりで 1 秒進んだとみなすので、図の秒針より少し早い（5.21）。 */
+/** 動き始めてから、時計の動いた時間（秒）。seconds は、状態から始まるビートの中の時刻。パルスの始まりで 1 歩動いたとみなすので、図の秒針より少し早い（5.21）。時計の時刻は、この pace 倍だけ進む */
 export function quartzRun(movement: QuartzMovement, state: State, seconds: number): number {
   const quartz = quartzOf(state);
   const since = seconds - pulseStart(quartz);
   return quartz.steps + (since < 0 ? 1 + since : pulseOf(movement, pushOf(movement, quartz)).step + since);
+}
+
+/** 時計の時刻（0 時からの秒数、0 以上 86,400 未満）。seconds は、quartzRun と同じ */
+export function quartzClock(movement: QuartzMovement, state: State, seconds: number): number {
+  const quartz = quartzOf(state);
+  // 空振りしたビートでは、パルスの始まりで、1 歩ぶん戻る
+  const within = seconds < pulseStart(quartz) ? seconds : seconds + pulseOf(movement, pushOf(movement, quartz)).step - 1;
+  return clockAfter(movement, state, quartzRun(movement, state, seconds), within);
+}
+
+/** 針を合わせて、いまの時刻が now（0 時からのミリ秒）になるような、針を進める時間（ミリ秒の整数）。steps は回った数、inside は、秒の中のミリ秒 */
+function handsFor(movement: QuartzMovement, steps: number, inside: number, now: number): number {
+  const day = DAY * 1000;
+  if (isPaced(movement)) {
+    const hands = (now - inside - (movement.startSeconds + steps) * 1000) % day;
+    return hands < 0 ? hands + day : hands;
+  }
+  // 歩いた数にも、数え始めの半端にも、分針の速さの倍率が掛かる。大きな比でも桁が残るように、分数のまま 1 日の余りをとる
+  const away = subtract(ratio(now - movement.startSeconds * 1000), multiply(paceOf(movement), ratio(BigInt(steps) * 1000n + BigInt(inside))));
+  return Math.round(fractionOfTurn(multiply(away, ratio(1, day))) * day) % day;
 }
 
 /**
@@ -220,11 +241,9 @@ export function restartCount(movement: QuartzMovement, state: State, seconds: nu
   const base = seconds < pulseStart(quartz) ? state : quartzBeat(movement, state).next;
   const { steps } = quartzOf(base);
   const inside = now % 1000;
-  const day = DAY * 1000;
-  const hands = (now - inside - (movement.startSeconds + steps) * 1000) % day;
   return frozenState({
     ...base,
-    hands: hands < 0 ? hands + day : hands,
+    hands: handsFor(movement, steps, inside, now),
     elapsed: state.elapsed + seconds * secondAt(movement, trialOf(quartz).temperature),
     quartz: { ...quartzOf(base), from: inside - LEAD, lost: 0 }, // 針を合わせたので、遅れは 0 に戻る（P52）
   });
@@ -260,7 +279,7 @@ export const quartzRate = (movement: QuartzMovement, celsius: number): number =>
 export const MAX_SHARED_SECONDS = 2_000_000_000;
 
 /** 外から来た値を検査する（SHR-02）。合わなければ、合わない項目の名前を返す。「実時間」を何度も押せるので、経過時間とビート数の食い違いは調べない。 */
-export function restoreQuartz(state: State, most: number): State | keyof State {
+export function restoreQuartz(movement: QuartzMovement, state: State, most: number): State | keyof State {
   const { beat, wound, hands, swing, elapsed, stopwatch, faults, train, quartz } = state;
   if (!Number.isInteger(beat) || beat < 0 || beat > most) return 'beat';
   if (wound !== 0) return 'wound';
@@ -268,7 +287,7 @@ export function restoreQuartz(state: State, most: number): State | keyof State {
   if (stopwatch !== undefined) return 'stopwatch';
   if (faults !== undefined) return 'faults';
   if (train !== undefined) return 'train';
-  if (!isHands(hands) || hands % 1000 !== 0) return 'hands';
+  if (!isHands(hands) || (isPaced(movement) && hands % 1000 !== 0)) return 'hands';
   if (!(elapsed >= 0 && elapsed <= MAX_SHARED_SECONDS)) return 'elapsed';
   if (quartz === undefined) return 'quartz';
   const { steps, polarity, from, lost, trial, next } = quartz;

@@ -10,10 +10,21 @@ export function recall(key: string): string | null {
   }
 }
 
-export function remember(key: string, value: string): void {
+/** 覚えられたか。覚えられなくても、画面は動く */
+export function remember(key: string, value: string): boolean {
   try {
     localStorage.setItem(PREFIX + key, value);
+    return true;
   } catch {
-    // 覚えられなくても、画面は動く
+    return false;
   }
+}
+
+/** ほかのタブが、その設定を書いたら知らせる。消したときは知らせない。戻り値は、やめる関数 */
+export function onWritten(key: string, tell: () => void): () => void {
+  const listen = ({ key: changed, newValue }: StorageEvent): void => {
+    if (changed === PREFIX + key && newValue !== null) tell();
+  };
+  addEventListener('storage', listen);
+  return () => removeEventListener('storage', listen);
 }

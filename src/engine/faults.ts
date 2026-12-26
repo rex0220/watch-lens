@@ -52,11 +52,11 @@ export interface Breakable {
   readonly link: number;
 }
 
-/** 歯を欠くことのできる歯車。力の道の噛み合いの順（香箱から）。 */
+/** 歯を欠くことのできる歯車。力の道の噛み合いの順（香箱から）。歯が 1 枚だけの歯車は、欠くと歯が無くなるので入れない（5.22） */
 export const breakable = (movement: MechanicalMovement): readonly Breakable[] =>
   movement.path.slice(1).flatMap((_, mesh) => {
     const driver = driverAt(movement, mesh);
-    return driver === null ? [] : [{ mesh, ...driver }];
+    return driver === null || driver.teeth === 1 ? [] : [{ mesh, ...driver }];
   });
 
 /** 変えることを写して凍結する。履歴に残しても、後から変わらない。 */
@@ -89,6 +89,7 @@ export function changeFault(movement: Movement, state: State, change: FaultChang
       if (now.tooth !== null) return state; // 1 度に 1 枚だけ
       const driver = driverAt(movement, change.mesh);
       if (driver === null) throw new RangeError('力の道に、その噛み合いはありません');
+      if (driver.teeth === 1) throw new RangeError('歯が 1 枚だけの歯車は、欠くことができません');
       // すぐに 1 回目が見られるように、次の次の歯とする
       return frozenState({ ...state, faults: { ...now, tooth: { mesh: change.mesh, at: Number(teethPassed(movement, state, driver)) + 2 } } });
     }

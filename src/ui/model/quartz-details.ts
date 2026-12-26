@@ -59,7 +59,7 @@ export function quartzDetails({ movement, pose, beat }: QuartzPlayer, reading: Q
           coefficient: data(`${digits(crystal.coefficient)} ppm/°C²`),
           daily: t.dailyAt(meters.rateText(signed(reading.dailyRate, 2)), String(reading.temperature)),
         },
-        note: join(t.notes.crystal),
+        note: join(t.notes.crystal(crystal.coefficient === 0 ? null : digits(crystal.turnover))),
       };
     case 'circuit':
       return {

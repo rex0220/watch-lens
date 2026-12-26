@@ -5,11 +5,13 @@ import {
   type ButtonAction,
   carryPlace,
   type Cause,
-  clockAfter,
+  clockGained,
   clockRun,
+  clockTime,
   createSession,
   DAY,
   type FaultChange,
+  type FaultResult,
   type HistoryRecord,
   type Measured,
   measure,
@@ -27,6 +29,7 @@ import {
   type QuartzMovement,
   type QuartzPhase,
   type QuartzPose,
+  quartzClock,
   quartzRun,
   ratchetTeeth,
   restingPose,
@@ -35,6 +38,8 @@ import {
   type State,
   type StopReason,
   type TrialChange,
+  Uncomputable,
+  type UncomputableReason,
 } from '../../engine';
 import { controlShape, PRESS_SECONDS, type Touch, touchesOf, zeroing } from './control';
 
@@ -231,6 +236,8 @@ interface CommonPlayer {
   readonly progress: number | null;
   /** 巻けなかった直後か。満巻きか、コハゼが無い */
   readonly windRefused: boolean;
+  /** 計算できないので、設定を変えなかったか、そこで止めたわけ。次の操作をするまで出す（5.22）。無ければ null */
+  readonly refused: UncomputableReason | null;
   /** 見せている 1 秒で、ビートの中を何秒進めているか。動いていなければ 0。まとめて進めている間も、途中の姿は見せないので 0 */
   readonly tempo: number;
   /** コハゼを外したので、角穴車がほどける向きに回っているところか */
@@ -319,10 +326,11 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
   /** Pause で止めたままか。次の操作をするまで */
   let paused = false;
   let windRefused = false;
+  let refused: UncomputableReason | null = null;
   let animated = true;
   /** 渡されたが、まだ進めていない時間（秒）。1 回で計算しきれなければ、次に回す */
   let pending = 0;
-  /** 実時間に合わせたときの時計の進んだ時間と、それから進めた時間（秒）。この 2 つから、時計の進みを求める（5.4） */
+  /** 実時間に合わせたときの、時計の動いた時間（runNow）と、それから進めた時間（秒）。この 2 つから、時計の進みを求める（5.4） */
   let synced = { run: 0, given: 0, at: 0 };
   /** 巻く動きと、コハゼを外してほどける動き。from と to は巻いた歯の数、share は動きの進み具合（0〜1） */
   let turning: { readonly from: number; readonly to: number; readonly share: number } | null = null;
@@ -376,6 +384,7 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
     paused = false;
     pending = 0;
     windRefused = false;
+    refused = null;
     stopping = false;
     started = null;
     meddled = null;
@@ -496,11 +505,34 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
   };
 
   const isBehind = (): boolean => motion.kind === 'live' && pending > 0;
+  /** 計算できないビートに当たったら、最後の記録で止めて、わけを残す。設定を変える前に調べているので、起きないはず（5.22） */
+  const safely = (work: () => void): void => {
+    try {
+      work();
+    } catch (error) {
+      if (!(error instanceof Uncomputable)) throw error;
+      halt();
+      load(0);
+      refused = error.why;
+    }
+  };
+  /** 故障か設定を変える。変えた後を計算できなければ、何も変えずに、わけを残す */
+  const attempt = (change: () => FaultResult): FaultResult => {
+    try {
+      const result = change();
+      refused = null;
+      return result;
+    } catch (error) {
+      if (!(error instanceof Uncomputable)) throw error;
+      refused = error.why;
+      return 'unchanged';
+    }
+  };
   /** 追い付いている途中では、何もしない操作にする（5.4） */
   const guarded =
     <Args extends unknown[]>(operate: (...args: Args) => void) =>
     (...args: Args): void => {
-      if (!isBehind()) operate(...args);
+      if (!isBehind()) safely(() => operate(...args));
     };
   /** 動かし始める。「眺める」のストップウォッチは、実際の速さなら、外の時計の差で進める（SWT-06） */
   const play = (): void => {
@@ -525,7 +557,7 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
   /** いまのビートの、過ぎた時間の割合（0〜1） */
   const passed = (): number => (beat === null ? 0 : seconds / beat.seconds);
   const poseNow = (): Pose => (beat === null ? restingPose(movement, session.current.state) : poseAt(movement, beat, seconds));
-  /** 動き始めてから、時計の進んだ時間（秒）。歯の飛んだぶんも入れる（5.17） */
+  /** 動き始めてから、時計の動いた時間（秒）。歯の飛んだぶんも入れる（5.17）。時計の時刻は、この pace 倍だけ進む（5.22） */
   const runNow = (): number => (movement.kind === 'quartz' ? quartzRun(movement, session.current.state, seconds) : clockRun(movement, session.current.state, passed(), poseNow().turned));
   /** Step と Step Back で、見せる位置（0〜1）の 1 秒に進む量。途中から始まるビートと、途中で止まるビートは、見せる幅のぶんだけ短い */
   const stride = (long: Readonly<Record<Movement['kind'], number>>): number => 1 / (long[movement.kind] * (beat === null ? 1 : Math.max(total(widthsOf(beat, until)), 0.01)));
@@ -584,7 +616,8 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
       return beat === null ? { stage: 0, part: 0 } : placeOf(beat, seconds);
     },
     get clock() {
-      return clockAfter(movement, session.current.state, runNow());
+      const { state } = session.current;
+      return movement.kind === 'quartz' ? quartzClock(movement, state, seconds) : clockTime(movement, state, passed(), poseNow().turned);
     },
     get speed() {
       return speed;
@@ -607,13 +640,16 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
     },
     get ahead() {
       if (motion.kind !== 'live' || control !== null) return null;
-      return runNow() - synced.run - synced.given;
+      return clockGained(movement, runNow() - synced.run) - synced.given;
     },
     get progress() {
       return motion.kind === 'skip' ? 1 - motion.left / motion.total : null;
     },
     get windRefused() {
       return windRefused;
+    },
+    get refused() {
+      return refused;
     },
     get tempo() {
       if (motion.kind === 'run' || motion.kind === 'live') return speed === 'stretch' ? tempoOf({ mechanical: 1, quartz: 1 }) : speed;
@@ -825,7 +861,7 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
       const before = beat;
       const from = player.woundShown;
       // places があるのは、前の操作の後で、時計を（ビートの中でも）動かしていないとき
-      const result = session.setFault(change, places.length > 0, player.place);
+      const result = attempt(() => session.setFault(change, places.length > 0, player.place));
       if (result === 'unchanged') return;
       const { kind } = motion;
       if (kind !== 'run' && kind !== 'live') halt(); // 動いている時計は、故障が入っても動き続ける
@@ -851,7 +887,7 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
     setTrial: guarded((change) => {
       if (movement.kind !== 'quartz') return;
       const at = seconds;
-      const result = session.setTrial(change, places.length > 0, at);
+      const result = attempt(() => session.setTrial(change, places.length > 0, at));
       if (result === 'unchanged') return;
       const going = motion.kind === 'run' || motion.kind === 'live';
       if (!going) halt(); // 動いている時計は、設定を変えても動き続ける
@@ -983,45 +1019,47 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
       }
       if (motion.kind === 'idle') return;
       if (elapsed > 0) places = []; // 時計を進めたら、操作だけを取り消すことはできない
-      if (motion.kind === 'step' || motion.kind === 'back') {
-        const share: number = motion.share + elapsed * (motion.kind === 'step' ? stride(STEP_SECONDS) : -stride(BACK_SECONDS));
-        if (motion.kind === 'step' && share >= 1) {
+      safely(() => {
+        if (motion.kind === 'step' || motion.kind === 'back') {
+          const share: number = motion.share + elapsed * (motion.kind === 'step' ? stride(STEP_SECONDS) : -stride(BACK_SECONDS));
+          if (motion.kind === 'step' && share >= 1) {
+            motion = IDLE;
+            finishBeat();
+          } else {
+            motion = motion.kind === 'back' && share <= 0 ? IDLE : { kind: motion.kind, share };
+            if (beat !== null) seconds = secondsAt(beat, share, until);
+          }
+        } else if (motion.kind === 'skip') {
+          const { total: whole } = motion;
+          let { left } = motion;
           motion = IDLE;
-          finishBeat();
-        } else {
-          motion = motion.kind === 'back' && share <= 0 ? IDLE : { kind: motion.kind, share };
-          if (beat !== null) seconds = secondsAt(beat, share, until);
-        }
-      } else if (motion.kind === 'skip') {
-        const { total: whole } = motion;
-        let { left } = motion;
-        motion = IDLE;
-        try {
-          do {
-            for (let i = 0; i < CHUNK && left > 0; i += 1) {
-              const { beat: before } = session.current.state;
-              if (restoreAhead() || session.step() !== null) left = 0; // 時計を戻した記録の手前か、止まったところで終わる
-              else {
-                const { cause, state } = session.current;
-                left -= state.beat - before;
-                if (cause.type !== 'beat') skippedThrough?.push(state);
+          try {
+            do {
+              for (let i = 0; i < CHUNK && left > 0; i += 1) {
+                const { beat: before } = session.current.state;
+                if (restoreAhead() || session.step() !== null) left = 0; // 時計を戻した記録の手前か、止まったところで終わる
+                else {
+                  const { cause, state } = session.current;
+                  left -= state.beat - before;
+                  if (cause.type !== 'beat') skippedThrough?.push(state);
+                }
               }
-            }
-          } while (left > 0 && keepGoing());
-        } finally {
-          load(0); // 計算できないビートに当たって例外になっても、着いた記録に合わせて止まる
+            } while (left > 0 && keepGoing());
+          } finally {
+            load(0); // 計算できないビートに当たって例外になっても、着いた記録に合わせて止まる
+          }
+          if (left > 0) motion = { kind: 'skip', left, total: whole };
+        } else {
+          const queued = stopping;
+          if (!queued) pending += speed === 'stretch' ? elapsed : elapsed * speed;
+          const from = session.current.state.elapsed + seconds;
+          consume(motion.kind === 'live' ? keepGoing : () => true);
+          // 追い付いている間は、過ぎた時間より多く進む
+          if (speed !== 'stretch') interval = Math.max(interval, (session.current.state.elapsed + seconds - from) / speed);
+          // 追い付いた。途中でゼンマイが切れていれば、切れた折り返しで止める
+          if (queued && pending === 0 && player.action === 'stop') push('stop');
         }
-        if (left > 0) motion = { kind: 'skip', left, total: whole };
-      } else {
-        const queued = stopping;
-        if (!queued) pending += speed === 'stretch' ? elapsed : elapsed * speed;
-        const from = session.current.state.elapsed + seconds;
-        consume(motion.kind === 'live' ? keepGoing : () => true);
-        // 追い付いている間は、過ぎた時間より多く進む
-        if (speed !== 'stretch') interval = Math.max(interval, (session.current.state.elapsed + seconds - from) / speed);
-        // 追い付いた。途中でゼンマイが切れていれば、切れた折り返しで止める
-        if (queued && pending === 0 && player.action === 'stop') push('stop');
-      }
+      });
     },
   };
   return player as Player;

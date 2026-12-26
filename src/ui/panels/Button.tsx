@@ -54,6 +54,8 @@ interface SegmentsProps<T> {
   readonly toggle?: boolean;
   /** 広い窓で、行を低くするか。何段も重ねる欄で使う */
   readonly low?: boolean;
+  /** スマートフォンの幅で、文字の左右を詰めるか。題の欄を、1 段でも低くする */
+  readonly slim?: boolean;
   readonly disabled?: boolean;
   readonly onChoose: (key: T) => void;
 }
@@ -79,7 +81,7 @@ function Pick<T extends string>({ label, choices, current, disabled = false, onC
 }
 
 /** 区切り線でつないだ、1 列のボタン。 */
-export function Segments<T extends string | number>({ label, choices, current, toggle = false, low = false, disabled = false, onChoose }: SegmentsProps<T>) {
+export function Segments<T extends string | number>({ label, choices, current, toggle = false, low = false, slim = false, disabled = false, onChoose }: SegmentsProps<T>) {
   return (
     <div role="group" aria-label={label} className="flex max-w-full flex-wrap overflow-hidden rounded border border-line">
       {choices.map(({ key, label: text, fullName, hint, lang, disabled: off = false, barred }) => (
@@ -94,7 +96,7 @@ export function Segments<T extends string | number>({ label, choices, current, t
           aria-pressed={toggle ? key === current : undefined}
           aria-current={toggle || current === undefined ? undefined : key === current ? 'step' : 'false'}
           onClick={() => onChoose(key)}
-          className={`border-line px-2.5 ${low ? 'py-1 md:py-0.5' : 'py-1'} text-sm font-semibold whitespace-nowrap not-first:border-l focus-visible:-outline-offset-2 disabled:cursor-not-allowed disabled:text-faint ${
+          className={`border-line px-2.5 ${slim ? 'max-[26rem]:px-1.5' : ''} ${low ? 'py-1 md:py-0.5' : 'py-1'} text-sm font-semibold whitespace-nowrap not-first:border-l focus-visible:-outline-offset-2 disabled:cursor-not-allowed disabled:text-faint ${
             key === current ? 'bg-here/20 text-here underline underline-offset-4' : barred === undefined ? 'text-muted enabled:hover:bg-raised/60' : 'cursor-not-allowed text-faint'
           }`}
         >

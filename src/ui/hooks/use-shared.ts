@@ -1,41 +1,85 @@
-import { useCallback, useEffect } from 'react';
-import type { SampleId } from '../../samples';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { OwnRefusal } from '../../share';
 import type { Figure, Layout } from '../model/look';
+import { pack } from '../model/pack';
 import type { Player } from '../model/player';
-import { fresh, type Opened, openShared, type SharedLook, shareText } from '../model/shared-look';
+import { type Arrival, arrivalOf, arrive, fresh, ownText, type SharedLook, shareText } from '../model/shared-look';
+import { compactOf, type Machine } from '../model/source';
 
-// 共有 URL と、アドレスの `#` の後ろ（docs/architecture.md 5.9・5.19）。
+// 共有 URL と、アドレスの `#` の後ろ（docs/architecture.md 5.9・5.19・5.22）。
 
 /** この窓の幅で、「1 画面」に初めに見せる図。狭い窓では、並べると小さすぎる */
 const firstFigure = (): Figure => (matchMedia('(min-width: 48rem)').matches ? 'both' : 'watch');
+/** 何も書かれていないアドレスの、初めの画面 */
+const plain = (): Arrival => arrivalOf(fresh(firstFigure()));
 
-/** アドレスの `#` の後ろを読む。何も書かれていなければ null。 */
-function readAddress(): Opened | null {
+/** ページを開いたときと、開いた後に `#` の後ろが変わったときの、機構と、時計と見え方。機構の入った URL なら、展開した後に届く */
+export function readAddress(): Arrival | Promise<Arrival> {
   const text = location.hash.replace(/^#/, '');
-  return text === '' ? null : openShared(text, firstFigure());
+  return text === '' ? plain() : arrive(text, firstFigure());
+}
+/** すぐに読めるもの。機構の入った URL は、main.tsx が、読み終えてから App に渡す */
+export function firstArrival(): Arrival {
+  const read = readAddress();
+  return read instanceof Promise ? plain() : read;
 }
 
-/** ページを開いたときと、開いた後に `#` の後ろが変わったときの、時計と見え方。何も書かれていなければ、初めの画面 */
-export const firstOpened = (): Opened => readAddress() ?? fresh(firstFigure());
-
-/** いまの状態と見え方の URL。作れなければ null。 */
-export function addressOf(sample: SampleId, player: Player, look: SharedLook, layout: Layout): string | null {
-  const text = shareText(sample, player, look, firstFigure(), layout);
-  return text === null ? null : `${location.href.split('#')[0]}#${text}`;
+/** URL を作れないわけ。preparing: 機構を縮めているところ、cannot-pack: 縮められないブラウザー */
+export type AddressRefusal = OwnRefusal | 'preparing' | 'cannot-pack';
+/** いまの状態と見え方の URL。packed は、縮めた機構（usePacked）。モデルなら使わない。作れなければ、そのわけ */
+export function addressOf({ source }: Machine, packed: Packed, player: Player, look: SharedLook, layout: Layout): { readonly address: string } | AddressRefusal {
+  const figure = firstFigure();
+  const address = (text: string): { readonly address: string } => ({ address: `${location.href.split('#')[0]}#${text}` });
+  if (source.kind === 'model') {
+    const text = shareText(source.id, player, look, figure, layout);
+    return text === null ? 'too-far' : address(text);
+  }
+  if (packed.state !== 'ready') return packed.state;
+  const made = ownText(packed.text, player, look, figure, layout);
+  return typeof made === 'string' ? made : address(made.text);
 }
 
-/** ほかの見本を選んだら、前に開いた URL の値を、アドレスから消す。読み込み直したときに、前の状態へ戻らないようにする。 */
-export function clearAddress(): void {
-  if (location.hash !== '') history.replaceState(null, '', location.pathname + location.search);
+/** 縮めた機構。コピーは、押したその場で終えないと、断るブラウザーがあるので、動かし始めたときに縮めておく */
+export type Packed = { readonly state: 'preparing' | 'cannot-pack' } | { readonly state: 'ready'; readonly text: string };
+const PREPARING: Packed = { state: 'preparing' };
+export function usePacked(machine: Machine): Packed {
+  const [done, setDone] = useState<{ readonly machine: Machine; readonly packed: Packed } | null>(null);
+  useEffect(() => {
+    if (machine.source.kind === 'model' || machine.packed !== null) return;
+    let wanted = true;
+    void pack(compactOf(machine)).then((text) => {
+      if (wanted) setDone({ machine, packed: text === null ? { state: 'cannot-pack' } : { state: 'ready', text } });
+    });
+    return () => {
+      wanted = false;
+    };
+  }, [machine]);
+  if (machine.packed !== null) return { state: 'ready', text: machine.packed };
+  return done?.machine === machine ? done.packed : PREPARING;
 }
 
-/** 開いた後に `#` の後ろが変わったら、知らせる。無くなったとき（ブラウザーの「戻る」など）も。 */
-export function useAddressChange(onChange: (opened: Opened) => void): void {
+/**
+ * 開いた後に `#` の後ろが変わったら、知らせる。無くなったとき（ブラウザーの「戻る」など）も。
+ * 戻り値は、ほかの機構を選んだときに呼ぶ関数。前に開いた URL の値をアドレスから消し（読み込み直したときに、前の状態へ戻らないように）、まだ届いていない機構は待たない。
+ */
+export function useAddressChange(onChange: (arrival: Arrival) => void): () => void {
+  /** 読み込みの番号。いちばん新しいものの結果だけを使う。アドレスの文字では、A → B → A と移ったときに見分けられない */
+  const asked = useRef(0);
   const listen = useCallback((): void => {
-    onChange(firstOpened());
+    const turn = (asked.current += 1);
+    const read = readAddress();
+    if (!(read instanceof Promise)) onChange(read);
+    else
+      void read.then((arrival) => {
+        if (turn === asked.current) onChange(arrival);
+      });
   }, [onChange]);
   useEffect(() => {
     addEventListener('hashchange', listen);
     return () => removeEventListener('hashchange', listen);
   }, [listen]);
+  return useCallback((): void => {
+    asked.current += 1;
+    if (location.hash !== '') history.replaceState(null, '', location.pathname + location.search);
+  }, []);
 }

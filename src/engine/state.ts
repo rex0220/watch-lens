@@ -1,8 +1,9 @@
 import { radians } from './angle';
 import type { Faults } from './faults';
+import { handBody, isPaced, paceOf, settingOf } from './hands';
 import type { MechanicalMovement, Movement } from './movement/compile';
 import type { HandKind } from './movement/types';
-import { type Ratio, ratio, toNumber, ZERO } from './ratio';
+import { add, fractionOfTurn, multiply, type Ratio, ratio, toNumber, ZERO } from './ratio';
 import { jumpsAt, PARTS, reaches, teethUsed, type Train, turnedAt } from './train';
 import { frozenTrial, type Trial } from './trial';
 import { keptFaults, worksOf } from './works';
@@ -187,33 +188,39 @@ export function setHands(state: State, milliseconds: number): State {
   return frozenState({ ...state, hands: milliseconds });
 }
 
-/** 分針の軸の番号。無ければ -1 */
-const minuteBody = ({ bodies }: Movement): number => bodies.findIndex(({ parts }) => parts.some((part) => part.type === 'hand' && part.kind === 'minute'));
-
 /**
  * 針を milliseconds だけ進めたときに、軸 index の日の裏の歯車が、輪列とは別に回る量（回転、時計回りが正）。
  * 分針の軸に摩擦ではまっている筒カナが、軸の上で滑って 1 時間に 1 回転し、その先へは輪列の送りと同じ比で伝わる（5.20）。
- * 図に使うので、合わせる途中の、整数でない値も受け取る。
+ * 図に使うので、合わせる途中の、整数でない値も受け取る。針と一緒に回らない軸と、針だけを合わせる機構（5.22）では 0。
  */
 export function settingTurns(movement: Movement, index: number, milliseconds: number): number {
-  const [rate, minute] = [movement.bodies[index]?.rate, movement.bodies[minuteBody(movement)]?.rate];
-  if (rate === undefined || minute === undefined || minute.num === 0n) return 0;
+  const minuteBody = handBody(movement, 'minute');
+  const [rate, minute] = [movement.bodies[index]?.rate, movement.bodies[minuteBody]?.rate];
+  const setting = settingOf(movement);
+  if (setting === null || rate === undefined || minute === undefined || !(index === minuteBody || setting.bodies.has(index))) return 0;
   return ((milliseconds / 3_600_000) * toNumber(rate)) / toNumber(minute);
 }
+
+/** 歯が飛んだぶん、余分に動いた時間（秒）。pace は掛けていない。飛ぶのが分針より先（ガンギ車の側）でなければ 0 */
+function jumpedRun(movement: MechanicalMovement, state: State, turned: bigint): Ratio {
+  const { gap } = worksOf(movement, state.faults);
+  if (gap === null || gap.springSide[handBody(movement, 'minute')] !== true) return ZERO;
+  return ratio(jumpsAt(movement, state, turned) * gap.den * 3600n, gap.num * BigInt(movement.beatsPerHour));
+}
+/** 動いた時間 run（秒）の間に、時計の時刻の進む量（秒）。分針が 1 時間に 1 回転するなら、同じ（AD-47） */
+export const clockGained = (movement: Movement, run: number): number => (isPaced(movement) ? run : run * toNumber(paceOf(movement)));
 
 /** 歯が飛んだぶん、分針の余分に進んだ時間（秒）。飛ぶのが分針より先（ガンギ車の側）でなければ 0（LAB-08）。 */
 export function clockJumped(movement: MechanicalMovement, state: State, turned = turnedAt(state)): number {
   checkKind(movement, state);
-  const { gap } = worksOf(movement, state.faults);
-  if (gap === null || gap.springSide[minuteBody(movement)] !== true) return 0;
-  return toNumber(ratio(jumpsAt(movement, state, turned) * gap.den * 3600n, gap.num * BigInt(movement.beatsPerHour)));
+  return toNumber(multiply(jumpedRun(movement, state, turned), paceOf(movement)));
 }
 
 /** 歯の欠けた歯車の、飛び方（LAB-06・LAB-08）。 */
 export interface Jumping {
   /** 歯の欠けた歯車の付いた軸 */
   readonly body: number;
-  /** 1 回に飛ぶ量と、次に飛ぶまでの間隔。針の時間（秒）で表す */
+  /** 1 回に飛ぶ量（分針の読みの秒数）と、次に飛ぶまでの間隔（公称の振動数での秒数） */
   readonly seconds: number;
   readonly every: number;
   /** 飛ぶ針。香箱の側に針が無ければ、空 */
@@ -226,11 +233,11 @@ export function jumpingOf(movement: MechanicalMovement, { faults }: Pick<State, 
   if (gap === null) return null;
   const seconds = (Number(gap.den) / Number(gap.num)) * (3600 / movement.beatsPerHour);
   const hands = movement.bodies.flatMap(({ index, parts }) => (gap.springSide[index] === true ? parts.flatMap((part) => (part.type === 'hand' ? [part.kind] : [])) : []));
-  return { body: gap.body, seconds, every: seconds * Number(gap.teeth - 1n), hands };
+  return { body: gap.body, seconds: clockGained(movement, seconds), every: seconds * Number(gap.teeth - 1n), hands };
 }
 
 /**
- * 動き始めてから、時計の進んだ時間（秒）。share は、いまのビートの過ぎた割合（0〜1）、turned は、図の輪列の位置（`Pose` の turned）。
+ * 動き始めてから、時計の動いた時間（秒）。歯の飛んだぶんを含む。時計の時刻は、この pace 倍だけ進む（clockAfter）。share は、いまのビートの過ぎた割合（0〜1）、turned は、図の輪列の位置（`Pose` の turned）。
  * なめらかに進む値で、衝撃と落下の間だけ動く図の針とは、半ビートほどずれる（5.3）。歯が飛ぶと、そこで一度に進む。
  */
 export function clockRun(movement: Movement, state: State, share = 0, turned = turnedAt(state)): number {
@@ -242,18 +249,35 @@ export function clockRun(movement: Movement, state: State, share = 0, turned = t
   }
   const { beatsPerHour } = movement;
   const run = state.train === undefined ? ((state.beat + share) * 3600) / beatsPerHour : toNumber({ num: turned * 3600n, den: PARTS * BigInt(beatsPerHour) });
-  return run + clockJumped(movement, state, turned);
+  return run + toNumber(jumpedRun(movement, state, turned));
 }
 
-/** 動き始めてから run 秒だけ進んだときの、時計の時刻（0 時からの秒数、0 以上 86,400 未満）。 */
-export function clockAfter(movement: Movement, state: State, run: number): number {
+/** 記録の初めまでに、時計の動いた時間（秒）。ちょうどの値 */
+function runBefore(movement: Movement, state: State): Ratio {
+  if (movement.kind === 'quartz') {
+    const { steps, from } = quartzOf(state);
+    return ratio(steps * 1000 + 125 + from, 1000);
+  }
+  const turned = turnedAt(state);
+  return add(ratio(turned * 3600n, PARTS * BigInt(movement.beatsPerHour)), jumpedRun(movement, state, turned));
+}
+/**
+ * 動き始めてから run 秒だけ動いたときの、時計の時刻（0 時からの秒数、0 以上 86,400 未満）。within は、run のうち、いまの記録から始まるビートの中のぶん。
+ * 分針の速さが違えば、記録の初めまでを分数のまま pace 倍して、1 日の余りをとってから小数に直す。先に小数で掛けると、大きな比では余りの桁が残らない（AD-47）。
+ */
+export function clockAfter(movement: Movement, state: State, run: number, within: number): number {
   checkKind(movement, state);
-  return (movement.startSeconds + state.hands / 1000 + run) % DAY;
+  if (isPaced(movement)) return (movement.startSeconds + state.hands / 1000 + run) % DAY;
+  const days = multiply(add(ratio(movement.startSeconds * 1000 + state.hands, 1000), multiply(paceOf(movement), runBefore(movement, state))), ratio(1, DAY));
+  // 空振りしたビートの途中では、within が負になる
+  return (((fractionOfTurn(days) * DAY + clockGained(movement, within)) % DAY) + DAY) % DAY;
 }
 
 /** 時計の時刻（0 時からの秒数、0 以上 86,400 未満）。share と turned は、clockRun と同じ。 */
 export function clockTime(movement: Movement, state: State, share = 0, turned = turnedAt(state)): number {
-  return clockAfter(movement, state, clockRun(movement, state, share, turned));
+  const run = clockRun(movement, state, share, turned);
+  // 記録の初めでは、ちょうど 0 になる
+  return clockAfter(movement, state, run, run - clockRun(movement, state));
 }
 
 /** 角穴車の位置（巻いた歯の数）。コハゼが無ければ、ゼンマイがほどけ切ったところ（使った歯の数）まで戻っている。図に使うので、整数とは限らない。 */

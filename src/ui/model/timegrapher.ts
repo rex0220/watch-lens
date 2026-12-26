@@ -20,9 +20,10 @@ export interface Standard {
   readonly first: number;
 }
 
-export function standardOf(movement: MechanicalMovement): Standard {
+/** 満巻きでも動き出さない機構では、決められないので null */
+export function standardOf(movement: MechanicalMovement): Standard | null {
   const beat = beatFrom(movement, initialState(movement));
-  if (typeof beat === 'string') throw new Error('動かない見本です');
+  if (typeof beat === 'string') return null;
   const angleAt = (at: string): number => beat.segments.find(({ phase }) => phase === at)?.angle ?? 0;
   const [from, , to] = STRIKES;
   return { nominal: 3600 / movement.beatsPerHour, lift: (Math.abs(angleAt(to) - angleAt(from)) * 180) / Math.PI, first: soundsIn(beat)[0]?.at ?? 0 };
@@ -80,6 +81,8 @@ export type Silence =
   /** 故障を変えたか、巻いたばかり */
   | 'changed'
   | 'stopped'
+  /** 満巻きでも動き出さない機構で、器械に入れる値が決まらない */
+  | 'no-standard'
   /** アンクルか、コハゼを外した */
   | 'no-fork'
   | 'no-click';
@@ -114,10 +117,13 @@ export function measureTicks(heard: Pick<Listening, 'ticks' | 'changed'>, { nomi
   return { rate: ((2 * nominal) / (z - x) - 1) * 86_400, beatError: Math.abs(y - x - (z - y)) / 2, amplitude, silence: null };
 }
 
+const UNKNOWN = { rate: null, beatError: null, amplitude: null } as const;
+
 /** いまの時計の音から、3 つの値を求める。音がしていなければ、わけだけを返す。 */
-export function measureSounds({ record: { state }, stopped }: Player, listening: Listening, standard: Standard): Measurement {
+export function measureSounds({ record: { state }, stopped }: Player, listening: Listening, standard: Standard | null): Measurement {
+  if (standard === null) return { ...UNKNOWN, silence: 'no-standard' };
   const quiet: Silence | null = state.faults?.fork === true ? 'no-fork' : state.faults?.click === true ? 'no-click' : stopped === null ? null : 'stopped';
-  return quiet === null ? measureTicks(listening, standard) : { rate: null, beatError: null, amplitude: null, silence: quiet };
+  return quiet === null ? measureTicks(listening, standard) : { ...UNKNOWN, silence: quiet };
 }
 
 export interface Dot {

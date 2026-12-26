@@ -27,9 +27,12 @@ function valueOf(text: string): number | null {
 }
 const near = (a: number, b: number): boolean => Math.abs(a - b) <= Math.max(1e-12, 1e-7 * Math.max(Math.abs(a), Math.abs(b)));
 
+/** v1.6.0 の後で、わけがあって変えた文。歯の飛ぶ間隔は、公称の振動数での値なので、v1.9.0 で「約」を付けた（5.22） */
+const renewed = (then: string): string => then.replace(/（([\d.]+ (?:秒|分|時間|日)ごと)）/, '（約 $1）').replace(/ \((every [\d.]+ (?:s|min|h|days))\)/, ' (about $1)');
+
 /** 違う所を並べる。exact なら、ビットまで同じでなければ違うとする */
 function differences(now: unknown, then: unknown, exact: boolean, at = ''): string[] {
-  if (Object.is(now, then)) return [];
+  if (Object.is(now, then) || (typeof then === 'string' && now === renewed(then))) return [];
   if (typeof now === 'object' && typeof then === 'object' && now !== null && then !== null) {
     const keys = [...new Set([...Object.keys(now), ...Object.keys(then)])];
     return keys.flatMap((key) => differences((now as Record<string, unknown>)[key], (then as Record<string, unknown>)[key], exact, `${at}/${key}`));

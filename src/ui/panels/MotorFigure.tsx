@@ -3,7 +3,7 @@ import { type Pose, type QuartzBeat, type QuartzMovement, RESEND, TURNED_CURRENT
 import type { Text } from '../../text';
 import { digits, fixed } from '../../text/format';
 import { usePose } from '../hooks/use-player';
-import { CLOSEUP, closeupStator, comparedWave, type Lamp, lampsAt, magnetAngle, PLOT, plotAt, plotPath, STAGES, turned, waveOf } from '../model/motor';
+import { CLOSEUP, closeupStator, comparedWave, dashedPath, type Lamp, lampsAt, magnetAngle, PLOT, plotAt, plotPath, STAGES, turned, waveOf } from '../model/motor';
 import { bodyKey, type PartKey } from '../model/parts';
 import type { Player } from '../model/player';
 import { FIGURE_LABEL } from './EscapementFigure';
@@ -132,7 +132,7 @@ function CurrentLines({ movement, beat, text }: CurrentLinesProps) {
   const { against, reach } = comparedWave(movement, beat);
   const [solid, dashed] = useMemo(() => {
     const compared = comparedWave(movement, { push, pulse });
-    return [push, compared.dashed].map((each) => plotPath(waveOf(movement, each, compared.reach), compared.reach));
+    return [plotPath(waveOf(movement, push, compared.reach), compared.reach), dashedPath(movement, compared)];
   }, [movement, push, pulse]);
   const xOf = (at: number): number => plotAt({ at, current: 0 }, reach)[0];
   const width = push.width / frequency;
@@ -163,13 +163,13 @@ function CurrentLines({ movement, beat, text }: CurrentLinesProps) {
           </text>
         </g>
       )}
-      <path data-wave="dashed" d={dashed} fill="none" stroke="var(--color-motion)" strokeWidth={1.2} strokeDasharray="3 2.4" />
+      {dashed === null ? null : <path data-wave="dashed" d={dashed} fill="none" stroke="var(--color-motion)" strokeWidth={1.2} strokeDasharray="3 2.4" />}
       <path data-wave="solid" d={solid} fill="none" stroke="var(--color-coil)" strokeWidth={1.9} strokeLinejoin="round" />
       <text x={legend} y={top + 6} textAnchor="end" fill="var(--color-coil)" {...FIGURE_LABEL}>
         {t.solid}
       </text>
       <text x={legend} y={top + 19} textAnchor="end" fill="var(--color-motion)" {...FIGURE_LABEL}>
-        {against === 'usual' ? t.dashedUsual : t.dashed}
+        {dashed === null ? t.noDashed : against === 'usual' ? t.dashedUsual : t.dashed}
       </text>
       <text {...tick} {...(push.resend === null ? { x: end, textAnchor: 'middle' as const } : { x: left - 4 })}>
         {t.milliseconds(digits(width * 1000, 2))}

@@ -259,10 +259,11 @@ describe('他人の作った見え方の検査（SHR-02）', () => {
     }
   });
 
-  it('知らない版は「新しい版」。長さは 1,000 文字まで', () => {
-    expect([problem('v=9&anything=1'), problem(swap(text, 'v', '9'))]).toEqual(['newer', 'newer']);
-    const padded = (length: number): string => 'v=9&x='.padEnd(length, 'a');
-    expect([problem(padded(1000)), problem(padded(1001))]).toEqual(['newer', 'unreadable']);
+  it('知らない版は「新しい版」で、長さは 16,000 文字まで。モデルの版は 1,000 文字まで', () => {
+    expect([problem('v=12&anything=1'), problem(swap(text, 'v', '12'))]).toEqual(['newer', 'newer']);
+    const padded = (length: number): string => 'v=12&x='.padEnd(length, 'a');
+    expect([problem(padded(16_000)), problem(padded(16_001))]).toEqual(['newer', 'unreadable']);
+    expect(problem(`${text}${'&x=1'.repeat(250)}`)).toBe('unreadable');
   });
 });
 

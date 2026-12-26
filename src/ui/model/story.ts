@@ -1,5 +1,5 @@
 import { type HistoryRecord, isUnwound, type Movement, restingPose } from '../../engine';
-import { type Happening, happeningOf, pulsedMany, type Scene, sceneOf, skipped } from '../../explain';
+import { type Happening, happeningOf, handsSet, pulsedMany, type Scene, sceneOf, skipped } from '../../explain';
 import { controlShape, touchesOf, turnOf } from './control';
 import type { Player } from './player';
 import { lostAt } from './pulses';
@@ -36,7 +36,7 @@ function tell(player: Player): Story {
   // 動いている間に故障を変えたら、次に操作するか止まるまで、何を変えたかを出しておく。針を合わせたことより新しい
   if (meddled !== null) return { scene, happening: happeningOf(movement, meddled.record, meddled.previous, opened, meddled.healthy, record.state) };
   // 実時間で動いている間は、針だけを合わせたことを出しておく
-  if (syncedAt !== null) return { scene, happening: { kind: 'hands', clock: syncedAt } };
+  if (syncedAt !== null) return { scene, happening: handsSet(movement, syncedAt) };
   if (motion !== 'idle' && motion !== 'step') return { scene, happening: null };
   if (skippedThrough !== null) return { scene, happening: movement.kind === 'quartz' ? pulsedMany(movement, skippedThrough, record.state) : skipped(movement, skippedThrough[0] ?? record.state, record.state) };
   // 「1 ビート終えた」は、終えたところでだけ書く。次のビートを進み始めたら、段階の説明に譲る

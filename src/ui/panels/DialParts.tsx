@@ -82,7 +82,7 @@ export function Hand({ hand, movement, solid }: HandProps) {
     <Moving place={({ bodies }, { record, handsShown }) => `translate(${center[0]} ${center[1]}) rotate(${handAngle(movement, kind, slipping ? handsShown : record.state.hands, bodies[body] ?? 0)})`}>
       <g data-hand={kind} fill={color}>
         {/* 速く回りすぎて針が止まって見えないように、通るところを薄い円で描く */}
-        <Whirling blurred={(pose, player) => handBlurred(movement, body, pose, player, slipping)} instead={<circle r={hand.length} stroke="none" fillOpacity={0.22} />}>
+        <Whirling blurred={(pose, player) => handBlurred(movement, body, kind, pose, player, slipping)} instead={<circle r={hand.length} stroke="none" fillOpacity={0.22} />}>
           <path d={handPath(hand)} />
         </Whirling>
         <circle r={Math.max(1.4, width * 1.5)} />

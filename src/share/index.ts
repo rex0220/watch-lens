@@ -1,10 +1,12 @@
 import { beatFrom, type Before, DRIVES, type Faults, type Held, isEarlier, isLevel, KNOBS, MAX_SHARED_BEATS, MAX_SHARED_SECONDS, type MissingTooth, type Movement, type Place, placeOf, type Quartz, restoreState, secondsOf, SNAGS, type State, type Train, type Trial, type Zero } from '../engine';
 
-// 共有 URL の `#` の後ろ（docs/architecture.md 5.9・5.16・5.17・5.19）。機構は見本の ID で、状態は、その値で表す。
+// 共有 URL の `#` の後ろ（docs/architecture.md 5.9・5.16・5.17・5.19・5.22）。機構は見本の ID か、縮めた機構 JSON で、状態は、その値で表す。
 // 見え方の値の意味は、ここでは調べない。画面は、すべてを調べる `src/ui/model/shared-look.ts` だけを使う。
 
-/** これより長い文字は読まない */
-const MAX_LENGTH = 1000;
+/** これより長い文字は読まない。機構の入ったもの（版 9〜11）は、OWN まで */
+const MAX_LENGTH = { model: 1000, own: 16_000 } as const;
+/** 機構の入った URL の、`m` の値。見本の ID に、この名前は無い */
+const OWN = 'own';
 const NUMBERS = ['beat', 'wound', 'hands', 'swing', 'elapsed', 'stage', 'part'] as const;
 type NumberKey = (typeof NUMBERS)[number];
 /** `,` でつないで書く値と、その順 */
@@ -27,7 +29,7 @@ interface Format {
   readonly kind: Kind;
   readonly keys: readonly string[];
 }
-/** 版ごとの、書くものと鍵の順。1 は時計、2 はストップウォッチ、3 は故障のある時計。4〜6 は、1〜3 に、見え方と、故障を入れる前の時計を足したもの。7 はクオーツで、見え方も書ける。8 は、7 に、空振りと実験の設定を足したもの（5.21） */
+/** 版ごとの、書くものと鍵の順。1 は時計、2 はストップウォッチ、3 は故障のある時計。4〜6 は、1〜3 に、見え方と、故障を入れる前の時計を足したもの。7 はクオーツで、見え方も書ける。8 は、7 に、空振りと実験の設定を足したもの（5.21）。9〜11 は、4・6・8 に、機構（`w`）を足したもの（5.22） */
 const FORMATS = {
   '1': { kind: 'clock', keys: ['v', 'm', 'beat', 'wound', 'hands', 'swing', 'elapsed', 'stage', 'part'] },
   '2': { kind: 'stopwatch', keys: ['v', 'm', 'beat', 'wound', 'swing', 'elapsed', 'pushes', 'from', 'zero', 'stage', 'part'] },
@@ -37,10 +39,16 @@ const FORMATS = {
   '6': { kind: 'faulty', keys: ['v', 'm', 'beat', 'wound', 'hands', 'swing', 'elapsed', 'faults', 'tooth', 'train', 'before', 'stage', 'part', ...LOOK_KEYS] },
   '7': { kind: 'quartz', keys: ['v', 'm', 'beat', 'hands', 'elapsed', 'from', 'stage', 'part', ...LOOK_KEYS] },
   '8': { kind: 'quartz', keys: ['v', 'm', 'beat', 'steps', 'polarity', 'lost', 'hands', 'elapsed', 'from', 'trial', 'next', 'stage', 'part', ...LOOK_KEYS] },
+  '9': { kind: 'clock', keys: ['v', 'm', 'w', 'beat', 'wound', 'hands', 'swing', 'elapsed', 'stage', 'part', ...LOOK_KEYS] },
+  '10': { kind: 'faulty', keys: ['v', 'm', 'w', 'beat', 'wound', 'hands', 'swing', 'elapsed', 'faults', 'tooth', 'train', 'before', 'stage', 'part', ...LOOK_KEYS] },
+  '11': { kind: 'quartz', keys: ['v', 'm', 'w', 'beat', 'steps', 'polarity', 'lost', 'hands', 'elapsed', 'from', 'trial', 'next', 'stage', 'part', ...LOOK_KEYS] },
 } as const satisfies Readonly<Record<string, Format>>;
 type Version = keyof typeof FORMATS;
 /** 足すものが無いときと、あるときの版 */
 const VERSIONS = { clock: ['1', '4'], stopwatch: ['2', '5'], faulty: ['3', '6'], quartz: ['7', '8'] } as const satisfies Readonly<Record<Kind, readonly [Version, Version]>>;
+/** 機構の入ったものの版。短い版は無い */
+const OWN_VERSIONS = { clock: '9', faulty: '10', quartz: '11' } as const satisfies Readonly<Record<Exclude<Kind, 'stopwatch'>, Version>>;
+const isOwn = (version: Version): boolean => Object.values<Version>(OWN_VERSIONS).includes(version);
 const ALL_KEYS: ReadonlySet<string> = new Set(Object.values(FORMATS).flatMap(({ keys }) => keys));
 /** 持つときだけ書く鍵。押さえた位置、欠けた歯、輪列の位置、故障を入れる前の時計、実験の設定、見え方。クオーツの `from` は、数え始めた位置で、いつも書く */
 const OPTIONAL: ReadonlySet<string> = new Set(['from', 'tooth', 'train', 'before', 'trial', 'next', ...LOOK_KEYS]);
@@ -60,9 +68,9 @@ export interface Shared<Id extends string = string> {
 
 /**
  * 開けない理由。unreadable: 形が違う、newer: 知らない版、unknown-sample: 知らない見本、
- * impossible: この機構ではありえない状態。
+ * impossible: この機構ではありえない状態、unbuildable: 入っている機構が、検査を通らない、cannot-unpack: 展開できないブラウザー。
  */
-export type ShareProblem = 'unreadable' | 'newer' | 'unknown-sample' | 'impossible';
+export type ShareProblem = 'unreadable' | 'newer' | 'unknown-sample' | 'impossible' | 'unbuildable' | 'cannot-unpack';
 export type ShareResult<Id extends string> = { readonly ok: true; readonly shared: Shared<Id> } | { readonly ok: false; readonly problem: ShareProblem };
 
 /** 版 7 の時計は空振りしないので、回った数とパルスの向きは、ビート数で決まる */
@@ -77,19 +85,38 @@ function isUsual({ beat, quartz }: State, { mode }: LookText): boolean {
 const writeTrial = (trial: Trial | undefined): string | undefined =>
   trial === undefined ? undefined : [trial.battery, trial.load, trial.temperature, DRIVES.indexOf(trial.drive), Number(trial.alternate), SNAGS.indexOf(trial.snag)].join();
 
+/** ビート数か、クオーツの経過した時間が大きすぎて、開けるものにならないか */
+const isTooFar = ({ beat, elapsed, stopwatch, train, quartz }: State): boolean =>
+  beat > MAX_SHARED_BEATS || (stopwatch !== undefined && stopwatch.pushes > MAX_SHARED_BEATS) || (train !== undefined && train.beat > MAX_SHARED_BEATS) || (quartz !== undefined && elapsed > MAX_SHARED_SECONDS);
+
 /** `#` の後ろに書く文字を作る。ビート数か、クオーツの経過した時間が大きすぎて、開けるものにならなければ null。 */
-export function encodeShare({ sample, state, place, clean, look = {} }: Shared): string | null {
-  const { stopwatch, faults, train, quartz } = state;
-  if (state.beat > MAX_SHARED_BEATS || (stopwatch !== undefined && stopwatch.pushes > MAX_SHARED_BEATS) || (train !== undefined && train.beat > MAX_SHARED_BEATS)) return null;
-  if (quartz !== undefined && state.elapsed > MAX_SHARED_SECONDS) return null;
-  const before = faults === undefined ? undefined : clean;
+export function encodeShare(shared: Shared): string | null {
+  const { state, clean, look = {} } = shared;
+  const { stopwatch, faults, quartz } = state;
+  if (isTooFar(state)) return null;
   // 足すものが無ければ、前からの版で書く。前からのページでも開ける（SHR-01）
-  const extended = quartz !== undefined ? !isUsual(state, look) : before !== undefined || Object.keys(look).length > 0;
-  const version = VERSIONS[quartz !== undefined ? 'quartz' : faults !== undefined ? 'faulty' : stopwatch === undefined ? 'clock' : 'stopwatch'][extended ? 1 : 0];
+  const extended = quartz !== undefined ? !isUsual(state, look) : (faults !== undefined && clean !== undefined) || Object.keys(look).length > 0;
+  return written(shared, VERSIONS[quartz !== undefined ? 'quartz' : faults !== undefined ? 'faulty' : stopwatch === undefined ? 'clock' : 'stopwatch'][extended ? 1 : 0]);
+}
+
+/** 機構の入ったものを作れないわけ。too-far: 動かしすぎた、too-large: 機構が大きくて、URL に収まらない（P60） */
+export type OwnRefusal = 'too-far' | 'too-large';
+/** 同じく、機構を入れて書く。packed は、縮めた機構 JSON（`w`） */
+export function encodeOwn(packed: string, shared: Omit<Shared, 'sample'>): { readonly text: string } | OwnRefusal {
+  const { state } = shared;
+  if (isTooFar(state)) return 'too-far';
+  const text = written({ ...shared, sample: OWN }, OWN_VERSIONS[state.quartz !== undefined ? 'quartz' : state.faults !== undefined ? 'faulty' : 'clock'], packed);
+  return text.length > MAX_LENGTH.own ? 'too-large' : { text };
+}
+
+function written({ sample, state, place, clean, look = {} }: Shared, version: Version, packed?: string): string {
+  const { stopwatch, faults, train, quartz } = state;
+  const before = faults === undefined ? undefined : clean;
   // String は、読み戻すとビットまで同じ値になる、いちばん短い 10 進で書く（言語仕様）
   const values: Readonly<Record<string, string | number | undefined>> = {
     v: version,
     m: sample,
+    w: packed,
     beat: state.beat,
     wound: state.wound,
     hands: state.hands,
@@ -160,30 +187,47 @@ function readBefore(movement: Movement, now: State, written: string | undefined)
   return { state, place: { stage, part } };
 }
 
-/**
- * 共有 URL の `#` の後ろを読む。他人が作ったものとして検査する（SHR-02）。例外は出さない。
- * 見え方は、鍵の過不足だけを調べ、値は文字のまま返す。
- */
-export function decodeShare<Id extends string>(
-  text: string,
-  isSample: (value: string) => value is Id,
-  movementOf: (id: Id) => Movement,
-): ShareResult<Id> {
-  const no = (problem: ShareProblem): ShareResult<Id> => ({ ok: false, problem });
-  if (text.length > MAX_LENGTH) return no('unreadable');
+/** 鍵ごとの値と、その版。形が違えば、そのわけ */
+function readKeys(text: string): { readonly values: ReadonlyMap<string, string>; readonly version: Version } | ShareProblem {
+  if (text.length > MAX_LENGTH.own) return 'unreadable';
   const values = new Map<string, string>();
   for (const item of text.split('&')) {
     const at = item.indexOf('=');
     const key = item.slice(0, Math.max(at, 0));
     // 同じ鍵が 2 つあると、どちらの値か決まらない。知らない鍵は、知らない版のものかもしれないので、後で見る
-    if (values.has(key) && ALL_KEYS.has(key)) return no('unreadable');
+    if (values.has(key) && ALL_KEYS.has(key)) return 'unreadable';
     values.set(key, item.slice(at + 1));
   }
   // 版が違えば、ほかの鍵の意味も分からないので、先に見る
   const version = values.get('v');
-  if (!isVersion(version)) return no(version !== undefined && /^[1-9]\d{0,3}$/.test(version) ? 'newer' : 'unreadable');
+  if (!isVersion(version)) return version !== undefined && /^[1-9]\d{0,3}$/.test(version) ? 'newer' : 'unreadable';
   const { kind, keys }: Format = FORMATS[version];
-  if ([...values.keys()].some((key) => !keys.includes(key)) || keys.some((key) => !isOptional(kind, key) && !values.has(key))) return no('unreadable');
+  if ((!isOwn(version) && text.length > MAX_LENGTH.model) || [...values.keys()].some((key) => !keys.includes(key)) || keys.some((key) => !isOptional(kind, key) && !values.has(key))) return 'unreadable';
+  return { values, version };
+}
+
+/** 機構の入った URL なら、縮めた機構（`w`）。展開してから、decodeOwn で、状態と見え方を読む。見本の URL か、読めないものなら null で、decodeShare がわけを返す */
+export function packedIn(text: string): string | null {
+  const read = readKeys(text);
+  return typeof read === 'string' || !isOwn(read.version) ? null : (read.values.get('w') ?? null);
+}
+
+/**
+ * 共有 URL の `#` の後ろを読む。他人が作ったものとして検査する（SHR-02）。例外は出さない。
+ * 見え方は、鍵の過不足だけを調べ、値は文字のまま返す。
+ */
+export const decodeShare = <Id extends string>(text: string, isSample: (value: string) => value is Id, movementOf: (id: Id) => Movement): ShareResult<Id> =>
+  decode(text, false, (m) => (isSample(m) ? { sample: m, movement: movementOf(m) } : null));
+/** 機構の入ったものを読む。movement は、`w` を展開して、検査を通ったもの */
+export const decodeOwn = (text: string, movement: Movement): ShareResult<typeof OWN> => decode(text, true, (m) => (m === OWN ? { sample: OWN, movement } : null));
+
+function decode<Id extends string>(text: string, own: boolean, find: (m: string) => { readonly sample: Id; readonly movement: Movement } | null): ShareResult<Id> {
+  const no = (problem: ShareProblem): ShareResult<Id> => ({ ok: false, problem });
+  const read = readKeys(text);
+  if (typeof read === 'string') return no(read);
+  const { values, version } = read;
+  if (isOwn(version) !== own) return no('unreadable');
+  const { kind, keys }: Format = FORMATS[version];
 
   // ストップウォッチでは、針を合わせないので hands を、クオーツでは wound と swing を書かない
   const numbers = Object.fromEntries(NUMBERS.map((key) => [key, keys.includes(key) ? readNumber(values.get(key)) : 0])) as Record<NumberKey, number>;
@@ -201,7 +245,7 @@ export function decodeShare<Id extends string>(
     const from = readNumber(values.get('from'));
     if (Number.isNaN(from)) return no('unreadable');
     let quartz = usualQuartz(base.beat, from);
-    if (version === '8') {
+    if (version !== '7') {
       const [steps, polarity, lost] = [readNumber(values.get('steps')), readNumber(values.get('polarity')), readNumber(values.get('lost'))];
       if ([steps, polarity, lost].some(Number.isNaN)) return no('unreadable');
       if (polarity !== 1 && polarity !== -1) return no('impossible');
@@ -222,9 +266,9 @@ export function decodeShare<Id extends string>(
     given = { ...base, faults: { ...levels, tooth, fork: fork === 1, click: click === 1 }, ...(train === null ? {} : { train }) };
   }
 
-  const sample = values.get('m') ?? '';
-  if (!isSample(sample)) return no('unknown-sample');
-  const movement = movementOf(sample);
+  const found = find(values.get('m') ?? '');
+  if (found === null) return no(own ? 'unreadable' : 'unknown-sample');
+  const { sample, movement } = found;
   const state = restoreState(movement, given);
   if (typeof state === 'string') return no('impossible');
   if (!isPlace(movement, state, { stage, part })) return no('impossible');

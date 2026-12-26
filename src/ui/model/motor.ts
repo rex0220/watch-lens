@@ -1,4 +1,4 @@
-import { type Push, type QuartzBeat, type QuartzMovement, type QuartzPose, REACH, turnAt, usualPush } from '../../engine';
+import { type Push, type QuartzBeat, type QuartzMovement, type QuartzPose, REACH, turnAt, usualPush, whenComputable } from '../../engine';
 import { bodyCenter, type Point, SCALE } from './geometry';
 import type { PowerKey } from './parts';
 
@@ -162,3 +162,5 @@ export function comparedWave(movement: QuartzMovement, { push, pulse }: Pick<Qua
   const reach = pulse.resent ? WAVE * 2 : WAVE;
   return same ? { dashed: { ...push, aligned: false, resend: null }, against: 'reversed', reach } : { dashed: usual, against: 'usual', reach };
 }
+/** 比べる線の形。その条件のパルスを計算できない機構では、線を省くので null（5.22） */
+export const dashedPath = (movement: QuartzMovement, { dashed, reach }: Compared): string | null => whenComputable(() => plotPath(waveOf(movement, dashed, reach), reach));

@@ -4,6 +4,7 @@ import { type QuartzBeat, quartzBeat, type QuartzPhase, type QuartzPose, quartzP
 import { fractionOfTurn } from './ratio';
 import { checkKind, frozenState, type Held, isUnwound, springTorque, type State } from './state';
 import { bodyTurns, partsTurned, type Spin, spinAt, spinFrom, turnedAt } from './train';
+import { whenComputable } from './uncomputable';
 import { type Works, worksOf } from './works';
 
 // 1 ビートの計算（docs/architecture.md 4.4・4.5）。ここには、機械式（テンプの折り返しから折り返しまで）を書く。クオーツは quartz.ts。
@@ -127,6 +128,13 @@ export function beatFrom(movement: MechanicalMovement, state: State): Mechanical
 export function beatFrom(movement: QuartzMovement, state: State): QuartzBeat;
 export function beatFrom(movement: Movement, state: State): Beat | StopReason;
 export function beatFrom(movement: Movement, state: State): Beat | StopReason {
+  if (state.train === undefined || movement.kind === 'quartz') return solveBeat(movement, state);
+  // 自由に回る輪列が速すぎて、ビートを数えられなければ、扱えない動きとして止める
+  return whenComputable(() => solveBeat(movement, state)) ?? 'out-of-model';
+}
+
+/** beatFrom と同じ。計算できなければ、わけが分かるように、Uncomputable を投げる（5.22 の `rehearse` のため） */
+export function solveBeat(movement: Movement, state: State): Beat | StopReason {
   checkKind(movement, state);
   if (movement.kind === 'quartz') return quartzBeat(movement, state);
   const { stopwatch } = state;

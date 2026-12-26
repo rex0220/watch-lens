@@ -690,7 +690,7 @@ describe('共有 URL の版 7（SHR-01〜03・5.21）', () => {
 
   it.each(Object.entries(kept.refused))('断る URL: %s', (expected, list) => {
     // 版 8 は、v1.8.0 で読めるようになった。版 7 の鍵だけでは、足りない
-    for (const text of list) expect([text, openShared(text, 'both').problem]).toEqual([text, text.startsWith('v=8') ? 'unreadable' : expected]);
+    for (const text of list) expect([text, openShared(text, 'both').problem]).toEqual([text, /^v=[89]/.test(text) ? 'unreadable' : expected]);
   });
 
   it('でたらめに動かした時計を書いて読むと、ビットまで同じ。前からの版の機械式も、いままでどおり', () => {

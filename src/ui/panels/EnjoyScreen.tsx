@@ -22,6 +22,8 @@ interface EnjoyScreenProps extends PlayerHandle {
   readonly onView: (view: EnjoyView) => void;
   readonly turn: Turn;
   readonly text: Text;
+  /** 図の `key`。機構が替わったら、図の中で覚えているものを、初めに戻す（5.22）。全画面のままにするので、画面の全体は作り直さない */
+  readonly machine: string;
   /** 「試す」へ移る。故障か、実験の知らせを押したとき */
   readonly onLab: () => void;
 }
@@ -44,7 +46,7 @@ function useFullscreen(): boolean {
 }
 
 /** 「眺める」（UI-11）: 解説と数値を隠し、時計を画面いっぱいに出す。 */
-export function EnjoyScreen({ player, act, sync, watch, view, onView, turn, text, onLab }: EnjoyScreenProps) {
+export function EnjoyScreen({ player, act, sync, watch, view, onView, turn, text, machine, onLab }: EnjoyScreenProps) {
   const sound = useTicker(true, watch);
   const full = useFullscreen();
   const [turning, setTurning] = useState(false);
@@ -61,7 +63,7 @@ export function EnjoyScreen({ player, act, sync, watch, view, onView, turn, text
   const busy = motion === 'run' || motion === 'live' || motion === 'skip';
   const timing = action !== null;
   // レバーが押さえて止まっているのは、ふだんのことなので、知らせない
-  const notice = behind ? t.catching : player.windRefused ? (faults?.click === true ? t.windNoClick : t.windRefused) : stopped === null || stopped === 'held' ? '' : text.scene.stopped[stopped];
+  const notice = behind ? t.catching : player.windRefused ? (faults?.click === true ? t.windNoClick : t.windRefused) : player.refused !== null ? t.refused[player.refused] : stopped === null || stopped === 'held' ? '' : text.scene.stopped[stopped];
   /** 計っている間の Pause は、テンプを止めない。「ストップ」との違いを書く（SWT-06） */
   const paused = player.paused && notice === '';
   // 止まっていた時計は、巻いたら、合わせ直して動かす（5.4）。ストップウォッチは、計っていれば、巻いたときからまた計る（5.16）
@@ -151,7 +153,7 @@ export function EnjoyScreen({ player, act, sync, watch, view, onView, turn, text
         </section>
       ) : null}
       {/* つまみを開いて高さが足りなくなったら、図をつぶさずに、ページを送る */}
-      <main aria-label={enjoy.label} className={`relative flex-1 py-2 ${solid && turning ? 'min-h-52' : 'min-h-0'}`}>
+      <main key={machine} aria-label={enjoy.label} className={`relative flex-1 py-2 ${solid && turning ? 'min-h-52' : 'min-h-0'}`}>
         {view === 'both' ? (
           <FigurePair watch={<WatchFigure {...shared} view="dial" layers={ENJOY_LAYERS} powered={false} />} closeup={<CloseupFigure {...shared} plain />} />
         ) : view === 'escapement' ? (

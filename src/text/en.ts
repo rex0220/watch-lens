@@ -1,4 +1,6 @@
+import type { Turning } from '../explain';
 import type { Text } from './index';
+import type { HandMove } from './ja';
 
 /** 機構 JSON の `name` に使っている名前の、英語の対応表。表に無い名前は、そのまま出す（5.7） */
 const NAMES: Readonly<Record<string, string>> = {
@@ -24,6 +26,14 @@ const NAMES: Readonly<Record<string, string>> = {
   五番車: 'Fifth wheel',
 };
 
+const moving = (hand: HandMove | null): string => (hand === null ? '' : `, moving the second hand ${hand.degrees}°${hand.backwards ? ' backwards' : ''}`);
+
+const TURNING_EN: Readonly<Record<Turning, string>> = {
+  works: 'Setting them makes the cannon pinion slip and turns the motion work too (see “Exploded” in “Overlay”).',
+  cannon: 'Setting them makes the cannon pinion slip and turn with the hands.',
+  hands: 'In this movement only the hands are set; no gear turns. A hand whose gear ratio does not match the minute hand stays wrong.',
+};
+
 export const en: Text = {
   lang: 'en',
   title: 'Watch Lens — a watch, one beat at a time',
@@ -38,9 +48,10 @@ export const en: Text = {
     days: (value) => `${value} days`,
   },
   sample: 'Model',
-  sampleKinds: { mechanical: 'Mechanical', quartz: 'Quartz' },
+  sampleKinds: { mechanical: 'Mechanical', quartz: 'Quartz', own: 'My movement', shared: 'Shared movement' },
+  machine: { own: (name) => `${name} (my movement)`, shared: (name) => `${name} (shared movement)` },
   mode: 'Mode',
-  modes: { learn: 'Learn', lab: 'Lab', enjoy: 'Watch' },
+  modes: { learn: 'Learn', lab: 'Lab', build: 'Build', enjoy: 'Watch' },
   layout: 'Layout',
   layouts: { fit: 'One screen', all: 'All panels' },
   controls: {
@@ -60,6 +71,10 @@ export const en: Text = {
     catching: 'Catching up… (Pause to stop)',
     windRefused: 'It cannot be wound further: less than one tooth of the ratchet wheel is left before it is fully wound. It can be wound again as it runs down.',
     windNoClick: 'It cannot be wound without the click: the ratchet wheel would turn back as soon as you let go.',
+    refused: {
+      pulse: 'The motor of this movement cannot be calculated with that setting. The watch stays where it could be calculated.',
+      train: 'The gear train of this movement would spin too fast to be calculated. The watch stays where it could be calculated.',
+    },
     skipping: (percent) => `Calculating… ${percent}% (Pause to stop)`,
     history: 'History',
     historyText: (at, oldest, latest) => `Record ${at} (${oldest}–${latest})`,
@@ -94,13 +109,13 @@ export const en: Text = {
     drive: (width, over) =>
       `A ${width} ms pulse across the coil is pushing the rotor. After ${over} ms it passes the peak, 90° from where it rested. Beyond that, the magnet also pulls it toward the next resting position.`,
     settle: (farthest, hand) =>
-      `The battery is now disconnected from the coil, but current keeps flowing in it for a moment. The rotor swings past to ${farthest}° and settles at 180°, moving the second hand ${hand}°.`,
+      `The battery is now disconnected from the coil, but current keeps flowing in it for a moment. The rotor swings past to ${farthest}° and settles at 180°${moving(hand)}.`,
     coast: (width, cut) => `A ${width} ms pulse is pushing the rotor. The voltage ends when the rotor has reached ${cut}°, and momentum carries it over the 90° peak.`,
     coastNear: (width) => `A ${width} ms pulse is pushing the rotor. The voltage ends just before the 90° peak, and momentum carries the rotor over it.`,
     short: (width, farthest) => `A ${width} ms pulse is pushing the rotor, but not hard enough: it gets only as far as ${farthest}°, short of the 90° peak.`,
     back: (pushed) => `This pulse has the wrong direction for the rotor. It pushes the rotor back by ${pushed}°, and then the rotor returns.`,
-    settleSlight: (hand) => `The battery is now disconnected from the coil, but current keeps flowing in it for a moment. The rotor swings slightly past 180° and settles there, moving the second hand ${hand}°.`,
-    settleShort: (hand) => `The battery is now disconnected from the coil, but current keeps flowing in it for a moment. The rotor comes to rest at 180° without swinging past it, moving the second hand ${hand}°.`,
+    settleSlight: (hand) => `The battery is now disconnected from the coil, but current keeps flowing in it for a moment. The rotor swings slightly past 180° and settles there${moving(hand)}.`,
+    settleShort: (hand) => `The battery is now disconnected from the coil, but current keeps flowing in it for a moment. The rotor comes to rest at 180° without swinging past it${moving(hand)}.`,
     fall: (farthest, final) => `The pulse is over. The rotor reached only ${farthest}°, short of the 90° peak, and is pulled back to where it started${final ? ': a missed step' : ''}.`,
     return: (pushed, final) => `The pulse is over. The rotor, pushed back by ${pushed}°, returns to where it started${final ? ': a missed step' : ''}.`,
     watched: (from, until, seen, limit, turned) =>
@@ -108,7 +123,7 @@ export const en: Text = {
     redrive: (turns) => `From the coil current, the circuit has detected that the rotor did not turn. It is sending a longer pulse in the same direction, ${turns ? 'and this time the rotor passes the peak' : 'but the rotor still does not turn'}.`,
     stopped: 'The rotor is at rest.',
     swinging: 'The rotor is still swinging and will soon come to rest.',
-    stayed: 'The rotor did not turn, so the second hand stays on the same mark.',
+    stayed: (second) => `The rotor did not turn, so ${second ? 'the second hand stays on the same mark' : 'the hands stay where they were'}.`,
     next: {
       reversed: 'The next pulse will flow the other way: in the same direction it would only push the rotor back.',
       same: 'The next pulse will flow the same way, so it will only push the rotor back.',
@@ -117,9 +132,9 @@ export const en: Text = {
       weak: 'The next pulse will have the right direction, but with these settings the rotor will still not turn.',
     },
     done: (battery, copper, load) => `One beat is done. Of the ${battery} drawn from the battery, ${copper} turned into heat in the coil and ${load} drove the gear train.`,
-    doneMissed: (battery, copper) => `One beat is done. The rotor did not turn (a missed step), so the second hand did not move. Of the ${battery} drawn from the battery, ${copper} turned into heat in the coil.`,
+    doneMissed: (battery, copper, second) => `One beat is done. The rotor did not turn (a missed step), so the ${second ? 'second hand' : 'hands'} did not move. Of the ${battery} drawn from the battery, ${copper} turned into heat in the coil.`,
     doneResent: (times) => `The pulse was sent again once, so the beat used ${times}× the energy of a single short pulse at the usual voltage and load.`,
-    lost: (seconds) => `Missed steps have put the hands ${seconds} s behind.`,
+    lost: (seconds, count = null) => `${count === null ? 'Missed steps have' : count === '1' ? '1 missed step has' : `${count} missed steps have`} put the hands ${seconds} s behind.`,
     skipped: (beats, battery, used) => `Advanced ${beats} beats. They drew ${battery} from the battery, ${used}% of a fresh one.`,
     unchanged: 'Neither the use of power nor the rate changes.',
     skippedMissed: (count) => `Missed steps: ${count}.`,
@@ -152,7 +167,7 @@ export const en: Text = {
       battery: (level, voltage, usual) => `Battery wear set to ${level}. The voltage is ${voltage} (usually ${usual}).`,
       load: (level, load, usual) => `Gear train load set to ${level}. Measured at the rotor it is ${load} (usually ${usual}).`,
       temperature: (celsius, rate) => `Temperature set to ${celsius}°C. The crystal vibrates at a slightly different speed, and the rate becomes ${rate}. The rotor turns as before.`,
-      warm: 'Away from 25°C the watch loses time, whether it is colder or warmer.',
+      warm: (turnover) => (turnover === null ? 'This crystal does not change with temperature.' : `Away from ${turnover}°C the watch loses time, whether it is colder or warmer.`),
       drive: {
         wide: (width) => `The pulse is now long (${width} ms).`,
         narrow: (width) => `The pulse is now short (${width} ms).`,
@@ -165,17 +180,17 @@ export const en: Text = {
         strong: (added) => `The gear train will be caught hard for the next beat only. That adds ${added}, measured at the rotor.`,
       },
       reset: 'All settings are back to usual.',
-      keepsLost: (seconds) => `The hands stay ${seconds} s behind from missed steps. “Real time” sets them again.`,
+      keepsLost: (seconds, count = null) => `The hands stay ${seconds} s behind from ${count === null ? '' : `${count} `}missed step${count === '1' ? '' : 's'}. “Real time” sets them again.`,
       later: 'The current beat goes on unchanged; this takes effect from the next beat.',
       outlook: {
         turns: 'By the calculation, the rotor keeps turning once a second.',
         saved: 'By the calculation, one pulse is sent again, so the hands lose nothing. After that the rotor turns without help.',
-        late: (count) => `By the calculation, the rotor misses ${count} step${count === '1' ? '' : 's'}, so the hands fall ${count} s behind. After that it turns once a second again.`,
+        late: (count, seconds) => `By the calculation, the rotor misses ${count} step${count === '1' ? '' : 's'}, so the hands fall ${seconds} s behind. After that it turns once a second again.`,
         resends: 'By the calculation, the short pulse never turns the rotor, so the circuit sends a long one every time.',
-        lateResends: (count) => `By the calculation, the rotor misses ${count} step${count === '1' ? '' : 's'}, so the hands fall ${count} s behind. After that the circuit sends a long pulse every time.`,
-        once: 'By the calculation, the rotor turns only once more. The hands then fall behind by one second every second.',
-        onceLate: (count) => `By the calculation, the rotor misses ${count} step${count === '1' ? '' : 's'}, then turns only once more. The hands then fall behind by one second every second.`,
-        never: 'By the calculation, the rotor no longer turns. The hands fall behind by one second every second.',
+        lateResends: (count, seconds) => `By the calculation, the rotor misses ${count} step${count === '1' ? '' : 's'}, so the hands fall ${seconds} s behind. After that the circuit sends a long pulse every time.`,
+        once: (each) => `By the calculation, the rotor turns only once more. The hands then fall behind by ${each === '1' ? 'one second' : `${each} seconds`} every second.`,
+        onceLate: (count, each) => `By the calculation, the rotor misses ${count} step${count === '1' ? '' : 's'}, then turns only once more. The hands then fall behind by ${each === '1' ? 'one second' : `${each} seconds`} every second.`,
+        never: (each) => `By the calculation, the rotor no longer turns. The hands fall behind by ${each === '1' ? 'one second' : `${each} seconds`} every second.`,
       },
       draw: (now, usual) => `The average current is ${now[0]}${now[1] === null ? '' : `, and a fresh battery would last ${now[1]}`} (usually ${[usual[0], ...(usual[1] === null ? [] : [usual[1]])].join(', ')}).`,
       look: {
@@ -231,7 +246,7 @@ export const en: Text = {
     beat: (gained, unlock, friction, change) => `One beat is complete. The balance received ${gained} from the impulse, spent ${unlock} on unlocking and lost ${friction} to friction (net ${change}).`,
     kicked: (energy) => `At the start of this beat the lever gave the balance ${energy}.`,
     freeBeat: (friction) => `The balance has reached the next turning point. There was no impulse, and it lost ${friction} to friction.`,
-    secondHand: (degrees) => `The seconds hand moved ${degrees}°.`,
+    secondHand: ({ degrees, backwards }) => `The seconds hand moved ${degrees}°${backwards ? ' backwards' : ''}.`,
     jumped: (count, seconds) =>
       `The gap of the missing tooth came around ${count === '1' ? 'once' : `${count} times`}, and ${seconds === null ? 'the mainspring unwound a little extra (no hand jumped)' : `the hands gained ${seconds} s`}.`,
     skip: (beats, reserve, amplitude) =>
@@ -240,8 +255,7 @@ export const en: Text = {
     weakened: 'The mainspring is weaker, so the balance receives less work in each beat, and its amplitude has dropped.',
     wind: (teeth, turns, reserve, torque) =>
       `The ratchet wheel turned by ${teeth} ${teeth === 1 ? 'tooth' : 'teeth'} (${turns} ${turns === '1' ? 'turn' : 'turns'}) and wound the mainspring from ${reserve[0]} to ${reserve[1]} turns. Its torque went from ${torque[0]} to ${torque[1]}. No time passed. The click rests in the teeth of the ratchet wheel and keeps the mainspring from unwinding backwards.`,
-    hands: (time) =>
-      `The hands were set to ${time}. Setting them makes the cannon pinion slip and turns the motion work too (see “Exploded” in “Overlay”). The seconds hand is set as well, which a real watch of this kind cannot do.`,
+    hands: (time, turning, second) => `The hands were set to ${time}. ${TURNING_EN[turning]}${second ? ' The seconds hand is set as well, which a real watch of this kind cannot do.' : ''}`,
     start: (angle, energy, first) =>
       `As the lever moved away, it flicked the balance, which had been held at ${angle}°. The balance received ${energy}, and its first amplitude is ${first}° (the strength of the flick is a placeholder).`,
     softened: 'The flick was made weaker, because at full strength the balance would swing too far.',
@@ -287,7 +301,7 @@ export const en: Text = {
       removed: (name) => `“${name}” is back to 0.`,
       still: 'The watch has stopped, so neither the amplitude nor the rate changes now.',
       noImpulse: 'The balance gets no impulse, so there is no rate to show.',
-      tooth: (gear, every) => `One tooth was broken off the ${gear.toLowerCase()}. Each time the gap comes around${every === null ? '' : ` (every ${every})`}, the barrel side jumps by one tooth.`,
+      tooth: (gear, every) => `One tooth was broken off the ${gear.toLowerCase()}. Each time the gap comes around${every === null ? '' : ` (about every ${every})`}, the barrel side jumps by one tooth.`,
       jumpingHands: (hands, seconds) => `These hands jump ahead by ${seconds} s each time: ${hands}.`,
       unheard: 'The ticking does not change, so the timegrapher cannot show it. Look at “Hand jumps” and the time on the watch.',
       noHands: 'No hand jumps, but the mainspring unwinds a little extra, so the watch runs for a shorter time.',
@@ -377,6 +391,7 @@ export const en: Text = {
     solid: 'Solid: this pulse',
     dashed: 'Dashed: reversed (a miss)',
     dashedUsual: 'Dashed: usual',
+    noDashed: 'Usual: cannot be computed',
     watching: 'check',
     milliseconds: (value) => `${value} ms`,
     dialNote: (count) => `${count} Hz`,
@@ -414,12 +429,15 @@ export const en: Text = {
     faultsText: (count) => `Yes (${count})`,
     trial: 'Experiments',
     lost: 'Hands behind',
-    lostText: (seconds) => `${seconds} s`,
+    lostText: (seconds, count = null) => `${seconds} s${count === null ? '' : ` (${count} step${count === '1' ? '' : 's'})`}`,
     lostNote: 'from missed steps since the hands were set',
     amplitude: 'Amplitude',
     rate: 'Rate',
     rateText: (value) => `${value} s/day`,
     rateNote: 'from the length of this beat',
+    gears: 'Drift from gear ratios',
+    gearsTimes: (times) => `${times}× speed`,
+    gearsNote: 'of the minute hand, with a perfect balance',
     ratePairNote: 'from the mean length of this beat and the next',
     reserve: 'Mainspring',
     reserveText: (left, full) => `${left} / ${full} turns`,
@@ -556,7 +574,8 @@ export const en: Text = {
       removed: (button) => `This part was removed. “${button}” takes the watch back to before that.`,
       removedForGood: 'This part cannot be restored, because the URL you opened does not say what the watch was like before. Start again with “Open a watch without faults”.',
       battery: 'The life is calculated for a fresh battery if this current continued. It is not what is left in this one. The voltage does not change with time, and the resistance inside the battery is left out. You can lower the voltage in the Lab.',
-      crystal: 'Its vibration is the beat of the watch. The watch is taken to be adjusted to be exact at 25°C; colder or warmer, it loses time. You can change the temperature in the Lab.',
+      crystal: (turnover) =>
+        `Its vibration is the beat of the watch. ${turnover === null ? 'Its change with temperature is 0, so the rate is the same at any temperature.' : `The watch is taken to be adjusted to be exact at ${turnover}°C; colder or warmer, it loses time.`} You can change the temperature in the Lab.`,
       circuit: 'It divides the vibrations of the crystal by two, 15 times over, down to once a second. Each time, it normally reverses the direction of the current through the coil; in the Lab you can stop it from doing so.',
       coil: 'A current creates a magnetic field, which the stator guides to the rotor. In a real watch the inductance changes as the iron core saturates; this calculation keeps it constant.',
       stator: 'It guides the field of the coil to the rotor. With no current, it holds the magnet of the rotor in one of two directions. These are tilted from the coil field, which decides the direction the rotor turns.',
@@ -606,7 +625,7 @@ export const en: Text = {
     level: (name, level) => `${name} ${level}`,
     valueText: (level, effect) => `${level}, ${effect}`,
     withoutPart: (name) => `${name} (removed)`,
-    barred: 'Faults can be tried on the watch models only, not on the stopwatch.',
+    barred: 'Faults can be tried on watches only, not on the stopwatch.',
     notice: (faults) => `Faults: ${faults}`,
     open: 'Open in Lab',
     whirl: (list) => `Turning too fast to draw the teeth (actual turns per second): ${list}`,
@@ -628,6 +647,7 @@ export const en: Text = {
       start: 'Waiting for the sounds of three beats.',
       changed: 'A fault was just changed, or the watch was just taken back or wound. The values appear after the sounds of three beats.',
       stopped: 'The watch has stopped, so there is no sound.',
+      'no-standard': 'This movement does not start even when fully wound. The value the instrument needs (how far the balance swings between the sounds) is therefore unknown, and nothing can be measured.',
       'no-fork': 'Without the pallet fork there is no sound.',
       'no-click': 'Nothing drives the gear train, so there is no sound.',
     },
@@ -660,12 +680,17 @@ export const en: Text = {
     manual: 'The URL could not be copied. Select it in this field and copy it.',
     field: 'URL for the current state and view',
     tooFar: 'No URL can be made beyond one billion beats.',
+    preparing: 'Preparing the URL…',
+    tooLarge: 'This movement is too large to fit in a URL. Export it to a file in “Build” instead.',
+    cannotPack: 'This browser cannot make a URL that contains a movement. Export it to a file in “Build” instead.',
     close: 'Close',
     problems: {
       unreadable: 'The shared URL could not be read; it was cut off or changed. Showing the initial state.',
       newer: 'The shared URL was made by a newer version of this page. Reload the page. Showing the initial state.',
       'unknown-sample': 'This page does not have the model in the shared URL. Showing the initial state.',
       impossible: 'The values in the shared URL cannot occur in this watch. Showing the initial state.',
+      unbuildable: 'The movement in the shared URL does not pass the checks. Showing the initial state.',
+      'cannot-unpack': 'This browser cannot open a URL that contains a movement. Showing the initial state.',
     },
   },
   footer: 'Dimensions and physical values are placeholders of a realistic order of magnitude, not measurements of a real watch. The drawing of the escapement is schematic.',

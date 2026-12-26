@@ -65,7 +65,7 @@ function gearFacts(movement: Movement, key: PartKey, text: Text): readonly GearF
       const [other, end] = [gears[1 - side], ends[1 - side]];
       if (side < 0 || other === undefined || end === undefined) return [];
       const name = t.partner(text.name(movement.bodies[end]?.name ?? ''), other.teeth);
-      return [{ ...base(gear), key: `${gear.id}/${other.id}`, partner: { name, ratio: ratioText(gear.teeth, other.teeth), distance: `${digits(distance)} mm` } }];
+      return [{ ...base(gear), key: JSON.stringify([gear.id, other.id]), partner: { name, ratio: ratioText(gear.teeth, other.teeth), distance: `${digits(distance)} mm` } }];
     });
     return links.length > 0 ? links : [{ ...base(gear), partner: null }];
   });

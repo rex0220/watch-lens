@@ -3,6 +3,12 @@
 /** 有効桁 n 桁。0 が続くだけの桁は書かない。 */
 export const digits = (value: number, n = 3): string => Number(value.toPrecision(n)).toLocaleString('en-US', { maximumFractionDigits: 12 });
 
+/** 機構に書かれた ID や名前を、文の中に入れるときの形。制御文字と、文字の向きを変える文字を除き、長いものは 40 文字で切る。 */
+export function shown(written: string): string {
+  const plain = [...written.replace(/[\p{Cc}\p{Zl}\p{Zp}\p{Cs}\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu, '')];
+  return plain.length > 40 ? `${plain.slice(0, 40).join('')}…` : plain.join('');
+}
+
 /** 小数 n 桁。「-0.0」とは書かない。 */
 export function fixed(value: number, n: number): string {
   const text = value.toFixed(n);
@@ -79,6 +85,14 @@ export function span(seconds: number, units: Readonly<Record<'seconds' | 'minute
   if (seconds < 60) return units.seconds(digits(seconds));
   if (seconds < 3600) return units.minutes(digits(seconds / 60));
   return seconds <= 72 * 3600 ? units.hours(digits(seconds / 3600)) : units.days(digits(seconds / 86_400));
+}
+
+/** 時間の長さを、時・分・秒に分けて書く（1168 → 19 分 28 秒）。秒は小数 n 桁までで、0 のところは書かない。units は、単位を付ける言葉。 */
+export function longSpan(seconds: number, units: Readonly<Record<'seconds' | 'minutes' | 'hours', (value: string) => string>>, n = 0): string {
+  const whole = Number(seconds.toFixed(n));
+  const values = [Math.floor(whole / 3600), Math.floor((whole % 3600) / 60), Number((whole % 60).toFixed(n))] as const;
+  if (whole < 60 || values[0] >= 1e6) return whole < 60 ? units.seconds(String(whole)) : units.hours(digits(seconds / 3600));
+  return (['hours', 'minutes', 'seconds'] as const).flatMap((unit, i) => (values[i] === 0 ? [] : [units[unit](String(values[i]))])).join(' ');
 }
 
 /** 0 時からの秒数を、時:分:秒 に直す。1 日を超えたら、次の日の時刻にする。 */

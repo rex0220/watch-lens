@@ -1,4 +1,4 @@
-import { compileMovement, type MechanicalMovement, type Movement, parseMovement, type QuartzMovement } from '../engine';
+import { compileMovement, type Diagnostic, type MechanicalMovement, type Movement, parseMovement, type QuartzMovement } from '../engine';
 import eightDay1 from './eight-day-1.json';
 import lowBeat1 from './low-beat-1.json';
 import quartz1 from './quartz-1.json';
@@ -30,6 +30,9 @@ export type MovementFor<Id extends SampleId> = Id extends (typeof QUARTZ_IDS)[nu
 
 export const isSampleId = (value: string): value is SampleId => Object.hasOwn(SOURCES, value);
 
+/** 見本の機構 JSON。「作る」で写すときに使う。書き換えない */
+export const sampleJson = (id: SampleId): unknown => SOURCES[id];
+
 const compiled = new Map<SampleId, Movement>();
 
 /** 見本の機構。計算は、初めて使うときに 1 回だけ行う。 */
@@ -37,8 +40,8 @@ export function sampleMovement<Id extends SampleId>(id: Id): MovementFor<Id> {
   const known = compiled.get(id);
   if (known !== undefined) return known as MovementFor<Id>; // 種類が ID のとおりであることは、テストが確かめる
   // 見本はテストで確かめてあるので、診断が出るのは、見本を書き間違えたときだけ
-  const fail = (diagnostics: readonly { readonly where: string; readonly message: string }[]): never => {
-    throw new Error([id, ...diagnostics.map(({ where, message }) => `${where}: ${message}`)].join('\n'));
+  const fail = (diagnostics: readonly Diagnostic[]): never => {
+    throw new Error([id, ...diagnostics.map((diagnostic) => JSON.stringify(diagnostic))].join('\n'));
   };
   const parsed = parseMovement(SOURCES[id]);
   if (!parsed.ok) return fail(parsed.diagnostics);

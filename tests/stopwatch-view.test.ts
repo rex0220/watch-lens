@@ -376,7 +376,7 @@ describe('ボタンの後の解説（SWT-02・SWT-03・SWT-09）', () => {
     player.step();
     expect(told(player)).toContain(ja.happening.kicked(withUnit(kick, 'J')));
     expect(told(player, en)).toHaveLength(told(player).length);
-    expect(told(player)).toContain(ja.happening.secondHand(digits(1.2)));
+    expect(told(player)).toContain(ja.happening.secondHand({ degrees: digits(1.2), backwards: false }));
     player.step();
     expect(told(player).some((text) => text.includes('はじかれて'))).toBe(false);
   });

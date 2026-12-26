@@ -1,5 +1,6 @@
 import { degrees } from './angle';
 import { beatFrom, heldProgress, type MechanicalBeat, type StopReason } from './beat';
+import { DIAL_SECONDS } from './hands';
 import type { MechanicalMovement, Movement, QuartzMovement } from './movement/compile';
 import type { HandKind } from './movement/types';
 import { type Consumption, consumptionOf, quartzBeat, quartzRate } from './quartz';
@@ -75,9 +76,6 @@ export interface MechanicalReading extends CommonReading {
     readonly efficiency: number;
   };
 }
-
-/** 時計の針が 1 周する秒数 */
-export const DIAL_SECONDS: Readonly<Record<HandKind, number>> = { hour: 43_200, minute: 3_600, second: 60 };
 
 /** この機構の針が 1 周する秒数。ストップウォッチの分針は、歯車の比で決まる（5.16）。 */
 export function dialSeconds(movement: Movement, kind: HandKind): number {

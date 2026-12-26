@@ -1,18 +1,21 @@
-import { useCallback, useRef, useState } from 'react';
+import { Fragment, useCallback, useRef, useState } from 'react';
 import { energyOf, inspect } from '../engine';
-import { type SampleId, sampleMovement } from '../samples';
+import type { SampleId } from '../samples';
 import type { ShareProblem } from '../share';
 import { type HelpTab, textsFor } from '../text';
 import { useLanguage } from './hooks/use-language';
 import { useTurn } from './hooks/use-orbit';
+import { useDraft } from './hooks/use-draft';
 import { PoseContext, usePlayer } from './hooks/use-player';
-import { addressOf, clearAddress, firstOpened, useAddressChange } from './hooks/use-shared';
+import { addressOf, firstArrival, useAddressChange, usePacked } from './hooks/use-shared';
 import { useLayout } from './hooks/use-layout';
 import { CLOSED_HELP, helpModel, helpPlace, helpTop, type HelpView } from './model/help';
 import { barsLab, type EnjoyView, type Figure, isStopwatch, type LabValues, type Layers, type LayerSets, layerSide, LAYOUTS, type Mode, modeAfter, revealing, switchMode, type Values, type View } from './model/look';
 import type { PartKey } from './model/parts';
-import type { Opened } from './model/shared-look';
+import type { Arrival } from './model/shared-look';
+import { isModel, type Machine, machineKey, modelMachine, sourceKey } from './model/source';
 import { AllScreen } from './panels/AllScreen';
+import { BuildScreen, type Running } from './panels/BuildScreen';
 import { Segments } from './panels/Button';
 import { ControlPanel } from './panels/ControlPanel';
 import { EnjoyScreen } from './panels/EnjoyScreen';
@@ -22,13 +25,22 @@ import { HelpDialog } from './panels/HelpDialog';
 import { LabAllScreen, labProps, LabScreen } from './panels/LabScreen';
 import { ShareButton } from './panels/ShareButton';
 
-/** 画面の全体（docs/architecture.md 5.10・5.14・5.17）。「学ぶ」と「試す」には、「1 画面」と「全部並べる」の 2 つの配置がある。 */
-export function App() {
+/** 一覧に加える、自分の機構と共有された機構。どちらも、いちばん新しいもの 1 つ */
+type Others = Readonly<Partial<Record<'own' | 'shared', Machine>>>;
+const withMachine = (others: Others, machine: Machine): Others => (machine.source.kind === 'model' ? others : { ...others, [machine.source.kind]: machine });
+
+/** 画面の全体（docs/architecture.md 5.10・5.14・5.17・5.22）。「学ぶ」と「試す」には、「1 画面」と「全部並べる」の 2 つの配置がある。given は、機構の入った URL から始めるときに、読み終えたもの */
+export function App({ given }: { readonly given?: Arrival }) {
   const [language, setLanguage] = useLanguage();
-  const [first] = useState(firstOpened);
-  const [sample, setSample] = useState<SampleId>(first.sample);
+  const [first] = useState(() => given ?? firstArrival());
+  const [machine, setMachine] = useState<Machine>(first.machine);
+  const [others, setOthers] = useState<Others>(() => withMachine({}, first.machine));
+  /** 動かした機構を数える番号。中身の替わった機構を見分ける（5.22） */
+  const serial = useRef(0);
   const [problem, setProblem] = useState<ShareProblem | null>(first.problem);
-  const handle = usePlayer(() => ({ movement: sampleMovement(first.sample), opening: first.opening }));
+  const handle = usePlayer(() => ({ movement: first.machine.movement, opening: first.opening }));
+  const draft = useDraft();
+  const packed = usePacked(machine);
   const [mode, setMode] = useState<Mode>(first.look.mode);
   /** 「試す」を選べないわけを、出しているか（LAB-12） */
   const [barred, setBarred] = useState(false);
@@ -45,7 +57,14 @@ export function App() {
   const helpButton = useRef<HTMLButtonElement>(null);
   const { player, act, watch, open, sync } = handle;
   const { movement } = player;
-  const text = textsFor(language, movement.kind);
+  const text = textsFor(language, movement.kind, isModel(machine.source));
+  /** 機構を替える。前の機構の、選んだ部品と知らせは残さない */
+  const enter = useCallback((next: Machine): void => {
+    setMachine(next);
+    setOthers((before) => withMachine(before, next));
+    setProblem(null);
+    setSelected(null);
+  }, []);
 
   // もう一度押したら、選ぶのをやめる
   const select = useCallback(
@@ -58,24 +77,10 @@ export function App() {
     },
     [movement, turn],
   );
-  const choose = (id: SampleId): void => {
-    if (player.behind) return; // 追い付いている間は、Pause だけを受け付ける（5.4）
-    clearAddress();
-    turn.drop();
-    const next = sampleMovement(id);
-    const after = modeAfter(mode, next);
-    setMode(after);
-    setBarred(after !== mode); // 「試す」から移ったら、わけを出す
-    setSample(id);
-    setProblem(null);
-    setSelected(null);
-    // 実時間で動いている時計と、「眺める」のストップウォッチから時計に替えたら、針を合わせて動かす。ストップウォッチには、時刻が無い（5.5・5.16）
-    open(next, { live: isStopwatch(movement) ? mode === 'enjoy' : player.motion === 'live' });
-  };
   // 開いた後に `#` の後ろが変わったときも、ページを開いたときと同じ時計と見え方にする。前の見え方も、動かし方も残さない（5.19）
   const change = useCallback(
-    ({ sample: id, opening, look, problem: why }: Opened): void => {
-      setSample(id);
+    ({ machine: arrived, opening, look, problem: why }: Arrival): void => {
+      enter({ ...arrived, serial: (serial.current += 1) });
       setProblem(why);
       setBarred(false);
       setMode(look.mode);
@@ -87,15 +92,42 @@ export function App() {
       setLabValues(look.labValues);
       turn.drop();
       turn.act((table) => table.face(look.facing));
-      open(sampleMovement(id), { opening, timed: false });
+      open(arrived.movement, { opening, timed: false });
     },
-    [open, turn],
+    [enter, open, turn],
   );
-  useAddressChange(change);
+  const leaveAddress = useAddressChange(change);
+  /** 一覧で選んだ機構。同じ機構を選び直したときも、初めの状態から開く */
+  const choose = (key: string): void => {
+    if (player.behind) return; // 追い付いている間は、Pause だけを受け付ける（5.4）
+    const next = key === 'own' || key === 'shared' ? others[key] : modelMachine(key as SampleId);
+    if (next === undefined) return;
+    leaveAddress();
+    turn.drop();
+    const after = modeAfter(mode, next.movement);
+    setMode(after);
+    setBarred(after !== mode); // 「試す」から移ったら、わけを出す
+    enter(next);
+    // 実時間で動いている時計と、「眺める」のストップウォッチから時計に替えたら、針を合わせて動かす。ストップウォッチには、時刻が無い（5.5・5.16）
+    open(next.movement, { live: isStopwatch(movement) ? mode === 'enjoy' : player.motion === 'live' });
+  };
+  /** 「この機構を動かす」（BLD-08）。初めの状態から「学ぶ」で開く。前の機構の履歴・故障・実験・選んだ部品は残さない */
+  const run = ({ movement: made, json, against }: Running): void => {
+    leaveAddress();
+    turn.drop();
+    setMode('learn');
+    setBarred(false);
+    enter({ source: { kind: 'own' }, movement: made, json, against, serial: (serial.current += 1), packed: null });
+    open(made, { timed: false });
+  };
   const changeMode = (next: Mode): void => {
     const { enjoy, ...shown } = switchMode(mode, next, movement);
     setBarred(shown.barred);
     setMode(shown.mode);
+    if (next === 'build' && mode !== 'build') {
+      draft.enter(machine);
+      act((p) => p.pause()); // 追い付いている途中なら、そこで打ち切る
+    }
     if (enjoy === null) return;
     act((p) => p.setTimed(enjoy === 'enter'));
     if (enjoy === 'enter') sync();
@@ -111,10 +143,15 @@ export function App() {
 
   const header = (
     <>
-      <Header onHelp={() => setHelp((before) => ({ ...before, open: true }))} helpButton={helpButton} text={text} language={language} onLanguage={setLanguage} mode={mode} onMode={changeMode} barred={barsLab(movement)} sample={sample} onSample={choose} locked={player.behind}>
-        {mode === 'enjoy' ? null : (
+      <Header onHelp={() => setHelp((before) => ({ ...before, open: true }))} helpButton={helpButton} text={text} language={language} onLanguage={setLanguage} mode={mode} onMode={changeMode} barred={barsLab(movement)} machine={machine} others={(['own', 'shared'] as const).flatMap((kind) => others[kind] ?? [])} onMachine={choose} locked={player.behind}>
+        {mode === 'enjoy' || mode === 'build' ? null : (
           <>
-            <ShareButton player={player} addressNow={() => addressOf(sample, player, { mode, figure, view, facing: turn.table.facing, layers, selected, values, labValues }, layout)} text={text} />
+            <ShareButton
+              player={player}
+              preparing={!isModel(machine.source) && packed.state === 'preparing'}
+              addressNow={() => addressOf(machine, packed, player, { mode, figure, view, facing: turn.table.facing, layers, selected, values, labValues }, layout)}
+              text={text}
+            />
             <Segments toggle label={text.layout} current={layout} choices={LAYOUTS.map((key) => ({ key, label: text.layouts[key] }))} onChoose={setLayout} />
           </>
         )}
@@ -134,7 +171,7 @@ export function App() {
       )}
     </>
   );
-  const place = helpPlace(sample, mode, layout, language, help.tab);
+  const place = helpPlace(sourceKey(machine.source), mode, layout, language, help.tab);
   const guide = help.open ? (
     <HelpDialog mode={mode} model={helpModel(movement)} layout={layout} language={language} tab={help.tab} place={place} startTop={helpTop(help, place)} onTab={changeTab} onClose={closeHelp} />
   ) : null;
@@ -143,10 +180,21 @@ export function App() {
       <PoseContext value={watch}>
         <div className="flex h-dvh flex-col px-3 pt-3">
           {header}
-          <EnjoyScreen {...handle} view={enjoyView} onView={setEnjoyView} turn={turn} text={text} onLab={() => changeMode('lab')} />
+          <EnjoyScreen {...handle} view={enjoyView} onView={setEnjoyView} turn={turn} text={text} machine={machineKey(machine)} onLab={() => changeMode('lab')} />
         </div>
         {guide}
       </PoseContext>
+    );
+  }
+  if (mode === 'build') {
+    return (
+      <>
+        <div className="flex flex-col px-3 pt-3 md:min-h-dvh">
+          {header}
+          <BuildScreen draft={draft} machine={machine} turn={turn} language={language} onRun={run} />
+        </div>
+        {guide}
+      </>
     );
   }
 
@@ -157,7 +205,7 @@ export function App() {
   const fit = layout === 'fit';
   const both = { figure, onFigure: setFigure };
   /** 「故障の無い時計を開く」 */
-  const renew = (): void => choose(sample);
+  const renew = (): void => choose(sourceKey(machine.source));
   const lab = mode !== 'lab' ? null : labProps({ ...learn, onRenew: renew });
   return (
     <PoseContext value={watch}>
@@ -165,13 +213,16 @@ export function App() {
       <div className={fit ? 'flex flex-col px-3 pt-3 md:min-h-dvh' : 'mx-auto max-w-[87.5rem] p-3'}>
         {header}
         <ControlPanel {...handle} text={text} compact={fit} />
-        {lab !== null ? (
-          fit ? <LabScreen {...lab} {...both} values={labValues} onValues={setLabValues} /> : <LabAllScreen {...lab} />
-        ) : fit ? (
-          <FitScreen {...learn} {...both} values={values} onValues={setValues} />
-        ) : (
-          <AllScreen {...learn} />
-        )}
+        {/* 中身の替わった機構では、部品の番号に頼るもの（故障の欄で選んだ歯車、拡大図の前のビートなど）を、まとめて初めに戻す */}
+        <Fragment key={machineKey(machine)}>
+          {lab !== null ? (
+            fit ? <LabScreen {...lab} {...both} values={labValues} onValues={setLabValues} /> : <LabAllScreen {...lab} />
+          ) : fit ? (
+            <FitScreen {...learn} {...both} values={values} onValues={setValues} />
+          ) : (
+            <AllScreen {...learn} />
+          )}
+        </Fragment>
         <footer className={fit ? 'py-1.5 text-xs text-muted' : 'mt-3 text-sm text-muted'}>{text.footer}</footer>
       </div>
       {guide}

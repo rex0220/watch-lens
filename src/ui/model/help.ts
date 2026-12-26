@@ -1,5 +1,4 @@
 import type { Movement } from '../../engine';
-import type { SampleId } from '../../samples';
 import type { HelpTab, HelpTopic, Language, ScreenRow } from '../../text';
 import { isStopwatch, type Layout, type Mode } from './look';
 
@@ -12,14 +11,15 @@ export const HELP_TABS = ['start', 'screen', 'time', 'models', 'parts', 'words']
 export type HelpModel = 'clock' | 'stopwatch' | 'quartz';
 export const helpModel = (movement: Movement): HelpModel => (movement.kind === 'quartz' ? 'quartz' : isStopwatch(movement) ? 'stopwatch' : 'clock');
 
-/** 「はじめに」と題に、どの文を出すか。ストップウォッチは表示によらず、クオーツは「試す」だけ別にする */
-export const topicOf = (mode: Mode, model: HelpModel): HelpTopic => (model === 'clock' ? mode : model === 'quartz' && mode === 'lab' ? 'quartzLab' : model);
+/** 「はじめに」と題に、どの文を出すか。「作る」はモデルによらない。ほかは、ストップウォッチは表示によらず、クオーツは「試す」だけ別にする */
+export const topicOf = (mode: Mode, model: HelpModel): HelpTopic => (mode === 'build' || model === 'clock' ? mode : model === 'quartz' && mode === 'lab' ? 'quartzLab' : model);
 
 const DRAWING = ['views', 'stances', 'layers'] as const satisfies readonly ScreenRow[];
 
 /** 「画面の見かた」に出す行。いまの表示と配置の画面にあるものだけを、並べる順で返す（5.18 の表） */
 export function screenRows(mode: Mode, model: HelpModel, layout: Layout): readonly ScreenRow[] {
   const fit = layout === 'fit';
+  if (mode === 'build') return ['run', 'undo', 'copy', 'draft', 'contents', 'json', 'ask', 'checks', 'figuresOf', 'files', 'saved'];
   if (model === 'quartz') {
     if (mode === 'enjoy') return ['motorViews', 'stances', 'sound', 'fullscreen', 'trialNotice'];
     const shown: readonly ScreenRow[] = ['stage', 'stretch', ...(fit ? (['motorFigures'] as const) : []), 'motor', 'views', 'stances', 'motorLayers', 'clock', 'power'];
@@ -34,8 +34,8 @@ export function screenRows(mode: Mode, model: HelpModel, layout: Layout): readon
   return [...button, ...drawings, timing ? 'timing' : 'clock', 'meters', 'part', 'force', 'energy', 'layout'];
 }
 
-/** どの中身かを見分ける値。この 5 つがそろって同じときだけ、読んでいた位置に戻す */
-export const helpPlace = (sample: SampleId, mode: Mode, layout: Layout, language: Language, tab: HelpTab): string => [sample, mode, layout, language, tab].join(' ');
+/** どの中身かを見分ける値。この 5 つがそろって同じときだけ、読んでいた位置に戻す。source は、機構の出どころ（sourceKey） */
+export const helpPlace = (source: string, mode: Mode, layout: Layout, language: Language, tab: HelpTab): string => [source, mode, layout, language, tab].join(' ');
 
 /** 案内の状態。ページを開いている間だけ覚える */
 export interface HelpView {

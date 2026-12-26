@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
-  consumptionOf, DIAL_RANGE, DRIVES, initialState, inspect, NO_TRIAL, quartzBeat, type QuartzBeat, quartzOf, SNAGS, type State, type Trial, type TrialChange, TURNED_CURRENT,
+  AHEAD, consumptionOf, DIAL_RANGE, DRIVES, initialState, inspect, NO_TRIAL, quartzBeat, type QuartzBeat, quartzOf, SNAGS, type State, type Trial, type TrialChange, TURNED_CURRENT,
 } from '../src/engine';
-import { AHEAD, outlookOf, pulsedMany, type QuartzHappening, quartzScene, trialChanged, usualDraw } from '../src/explain/quartz';
+import { outlookOf, pulsedMany, type QuartzHappening, quartzScene, trialChanged, usualDraw } from '../src/explain/quartz';
 import { sampleMovement } from '../src/samples';
 import { drawText, type Language, LANGUAGES, tellHappening, tellScene, textsFor } from '../src/text';
 import { digits, fixed, withUnit } from '../src/text/format';
@@ -89,8 +89,8 @@ describe('段階の解説（QTZ-16）', () => {
     const start = beat.segments[1]!.from;
     expect(beat.pulse.settledAt).toBeGreaterThan(from - start);
     const at = (seconds: number): string => tellScene(quartzScene(movement, beat, 4, seconds), ja);
-    expect(at(from)).toBe(`${ja.pulse.swinging}${ja.pulse.stayed}${ja.pulse.next.misaligned}`);
-    expect(at(start + beat.pulse.settledAt)).toBe(`${ja.pulse.stayed}${ja.pulse.next.misaligned}`);
+    expect(at(from)).toBe(`${ja.pulse.swinging}${ja.pulse.stayed(true)}${ja.pulse.next.misaligned}`);
+    expect(at(start + beat.pulse.settledAt)).toBe(`${ja.pulse.stayed(true)}${ja.pulse.next.misaligned}`);
     const usual = beatOf();
     expect(tellScene(quartzScene(movement, usual, 4), ja)).toBe(`${ja.pulse.stopped}${ja.pulse.next.reversed}`);
   });
@@ -136,8 +136,8 @@ describe('設定を変えたことの解説（QTZ-16）', () => {
     const kinds = new Map<string, Trial>();
     /** 結果の並びと、その文 */
     const SENTENCES: readonly (readonly [RegExp, (missed: string) => string])[] = [
-      [/^o+$/, () => t.turns], [/^ro+$/, () => t.saved], [/^r+$/, () => t.resends], [/^x+$/, () => t.never], [/^[or]x+$/, () => t.once],
-      [/^x+[or]x+$/, t.onceLate], [/^x+o+$/, t.late], [/^x+r+$/, t.lateResends],
+      [/^o+$/, () => t.turns], [/^ro+$/, () => t.saved], [/^r+$/, () => t.resends], [/^x+$/, () => t.never('1')], [/^[or]x+$/, () => t.once('1')],
+      [/^x+[or]x+$/, (missed) => t.onceLate(missed, '1')], [/^x+o+$/, (missed) => t.late(missed, missed)], [/^x+r+$/, (missed) => t.lateResends(missed, missed)],
     ];
     for (const trial of GRID) {
       for (const aligned of [true, false]) {
@@ -170,7 +170,7 @@ describe('設定を変えたことの解説（QTZ-16）', () => {
       'resends 0 0 0', 'resends 1 0 0', 'resends 2 0 0',
       'turns 0 0 0', 'turns 0 1 1', 'turns 1 0 0', 'turns 2 0 0',
     ]);
-    expect(new Set(Object.values(t).map((each) => (typeof each === 'string' ? each : each('2')))).size).toBe(Object.keys(t).length);
+    expect(new Set(Object.values(t).map((each) => (typeof each === 'string' ? each : each('2', '2')))).size).toBe(Object.keys(t).length);
   });
 
   it('この後どうなるかの文は、場合ごとに、辞書とは別に書いた文と同じ。英語の単数と複数も合う', () => {
@@ -212,14 +212,14 @@ describe('設定を変えたことの解説（QTZ-16）', () => {
     expect(usual).toEqual(['2.48 µA', '1.3 年']);
     expect(told(change({ type: 'drive', value: 'narrow' }))).toEqual([t.drive.narrow('3.9'), t.outlook.turns, `平均の電流は ${narrow[0]}、新しい電池での持ちは ${narrow[1]}です（ふつうの設定では ${usual[0]}、${usual[1]}）。`, t.look.uses]);
     expect(told(change({ type: 'battery', value: 4 }))).toEqual([t.battery('4', '1.25 V', '1.55 V'), t.outlook.turns, expect.stringContaining('1.82 µA'), t.look.current]);
-    expect(told(change({ type: 'drive', value: 'narrow' }, { type: 'battery', value: 4 }))).toEqual([t.battery('4', '1.25 V', '1.55 V'), t.outlook.never, t.look.current]);
+    expect(told(change({ type: 'drive', value: 'narrow' }, { type: 'battery', value: 4 }))).toEqual([t.battery('4', '1.25 V', '1.55 V'), t.outlook.never('1'), t.look.current]);
     expect(told(change({ type: 'drive', value: 'checked' }, { type: 'battery', value: 4 }))).toEqual([t.battery('4', '1.25 V', '1.55 V'), t.outlook.resends, expect.stringContaining('2.56 µA'), t.look.current]);
     expect(told(change({ type: 'load', value: 3 }))[0]).toBe('輪列の重さを 3 にしました。ローターの軸で測った重さは 174 nN·m です（ふつうは 30 nN·m）。');
-    expect(told(change({ type: 'snag', value: 'strong' }))).toEqual([t.snag.strong('600 nN·m'), t.outlook.late('2'), expect.stringContaining('平均の電流は 2.48 µA'), t.look.current]);
+    expect(told(change({ type: 'snag', value: 'strong' }))).toEqual([t.snag.strong('600 nN·m'), t.outlook.late('2', '2'), expect.stringContaining('平均の電流は 2.48 µA'), t.look.current]);
     expect(told(change({ type: 'drive', value: 'checked' }, { type: 'snag', value: 'light' }))).toEqual([t.snag.light('250 nN·m'), t.outlook.saved, expect.stringContaining('1.1 µA'), t.look.current]);
-    expect(told(change({ type: 'alternate', value: false }))).toEqual([t.alternate.off, t.outlook.once, t.look.way]);
+    expect(told(change({ type: 'alternate', value: false }))).toEqual([t.alternate.off, t.outlook.once('1'), t.look.way]);
     // 温度は、回り方に関わらない
-    expect(told(change({ type: 'temperature', value: 10 }))).toEqual([t.temperature('10', '-0.66 秒/日'), t.warm]);
+    expect(told(change({ type: 'temperature', value: 10 }))).toEqual([t.temperature('10', '-0.66 秒/日'), t.warm('25')]);
     expect(told(change({ type: 'temperature', value: 10 }, { type: 'load', value: 1 }, { type: 'temperature', value: 25 }))).toEqual([t.temperature('25', '0.00 秒/日')]);
   });
 
@@ -247,16 +247,16 @@ describe('設定を変えたことの解説（QTZ-16）', () => {
     const saved = change({ type: 'drive', value: 'checked' }, { type: 'snag', value: 'light' });
     saved.goToStage(4);
     saved.setTrial({ type: 'snag', value: 'strong' });
-    expect(told(saved).slice(0, 3)).toEqual([t.snag.strong('600 nN·m'), t.later, t.outlook.late('2')]);
+    expect(told(saved).slice(0, 3)).toEqual([t.snag.strong('600 nN·m'), t.later, t.outlook.late('2', '2')]);
     saved.setTrial({ type: 'snag', value: 'none' });
     expect(told(saved)).toEqual([t.snag.none, t.later, t.outlook.turns, expect.stringContaining('1.1 µA')]);
     // もう空振りしたビートの後で、設定を変えて戻す。これからの空振りは、向きの合わない 1 回だけ
     const missed = change({ type: 'snag', value: 'strong' });
     missed.goToStage(4);
     missed.setTrial({ type: 'battery', value: 10 });
-    expect(told(missed)[2]).toBe(t.outlook.never);
+    expect(told(missed)[2]).toBe(t.outlook.never('1'));
     missed.setTrial({ type: 'reset' });
-    expect(told(missed)).toEqual([t.reset, t.keepsLost('1'), t.later, t.outlook.late('1')]);
+    expect(told(missed)).toEqual([t.reset, t.keepsLost('1'), t.later, t.outlook.late('1', '1')]);
     steps(missed, 3);
     expect(quartzOf(missed.record.state).lost).toBe(2);
   });
@@ -269,7 +269,7 @@ describe('設定を変えたことの解説（QTZ-16）', () => {
     player.goToStage(0);
     expect(trialShown(player)).toEqual({ trial: { ...NO_TRIAL, snag: 'strong' }, waiting: true });
     player.setTrial({ type: 'load', value: 1 });
-    expect([trialShown(player), told(player)[1], told(player)[2]]).toEqual([{ trial: { ...NO_TRIAL, snag: 'strong', load: 1 }, waiting: true }, t.later, t.outlook.late('2')]);
+    expect([trialShown(player), told(player)[1], told(player)[2]]).toEqual([{ trial: { ...NO_TRIAL, snag: 'strong', load: 1 }, waiting: true }, t.later, t.outlook.late('2', '2')]);
     steps(player, 4);
     expect(pulseRecord(player).marks).toEqual(['turned', 'missed', 'missed', 'turned']);
   });
@@ -442,7 +442,7 @@ describe('まとめて進めた後と、1 ビート終えた後（QTZ-12・QTZ-1
     const usual = consumptionOf(movement, beatOf({ drive: 'narrow' })).battery;
     expect([battery / usual, consumptionOf(movement, beatOf({ drive: 'checked', snag: 'strong' })).battery / usual]).toEqual([expect.closeTo(3.2, 1), expect.closeTo(3.7, 1)]);
     const resent = 'パルスを 1 回送り直したので、ふつうの電圧と重さで、細いパルスだけを出すときの 3.2 倍の電気を使いました。';
-    expect(told(player)).toEqual([ja.pulse.done(withUnit(battery, 'J'), withUnit(copper, 'J'), withUnit(load, 'J')), ja.happening.secondHand('6'), resent]);
+    expect(told(player)).toEqual([ja.pulse.done(withUnit(battery, 'J'), withUnit(copper, 'J'), withUnit(load, 'J')), ja.happening.secondHand({ degrees: '6', backwards: false }), resent]);
     expect(told(player, en)[2]).toBe('The pulse was sent again once, so the beat used 3.2× the energy of a single short pulse at the usual voltage and load.');
     player.setTrial({ type: 'snag', value: 'strong' });
     player.step();

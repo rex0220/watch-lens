@@ -313,14 +313,14 @@ describe('案内の手順（HLP-07）', () => {
     slide('trial-battery', 9);
     expect(page()).toContain(t.trial.told.outlook.turns);
     slide('trial-battery', 10);
-    expect(page()).toContain(t.trial.told.outlook.never);
+    expect(page()).toContain(t.trial.told.outlook.never('1'));
     has(5, '9', '10');
 
     expect(names(6)).toEqual([t.trial.reset, t.trial.dials.temperature]);
     press(t.trial.reset);
     for (const celsius of [0, 40]) {
       slide('trial-temperature', celsius);
-      expect(page()).toContain(t.trial.told.warm);
+      expect(page()).toContain(t.trial.told.warm('25'));
     }
 
     expect(names(7)).toEqual([t.controls.sync]);

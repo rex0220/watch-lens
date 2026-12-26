@@ -3,20 +3,32 @@ import { StrictMode } from 'react';
 import { SAMPLE_IDS, type SampleId } from '../../src/samples';
 import { HELP_TEXTS, type Language, TEXTS } from '../../src/text';
 import { App } from '../../src/ui/App';
+import { readAddress } from '../../src/ui/hooks/use-shared';
 import type { Layout } from '../../src/ui/model/look';
+import type { Arrival } from '../../src/ui/model/shared-look';
 import { copied, frame, isBooked } from './setup';
 
 // 画面全体を描いて、利用者と同じように動かす。
 
-export function show({ language = 'ja', layout = 'fit', hash = '' }: { readonly language?: Language; readonly layout?: Layout; readonly hash?: string } = {}): void {
+interface Start {
+  readonly language?: Language;
+  readonly layout?: Layout;
+  readonly hash?: string;
+}
+export function show({ language = 'ja', layout = 'fit', hash = '' }: Start = {}, given?: Arrival): void {
   localStorage.setItem('watch-lens-language', language);
   localStorage.setItem('watch-lens-layout', layout);
   history.replaceState(null, '', `/${hash}`);
   render(
     <StrictMode>
-      <App />
+      <App {...(given === undefined ? {} : { given })} />
     </StrictMode>,
   );
+}
+/** 機構の入った URL から、main.tsx と同じように、読み終えてから始める */
+export async function showShared(start: Start & { readonly hash: string }): Promise<void> {
+  history.replaceState(null, '', `/${start.hash}`);
+  show(start, await readAddress());
 }
 
 /** ボタンの名前。頭の「▶ 」「⏸ 」は省く。ストップウォッチのボタンは、3 つの名前を重ねて、幅をそろえてあるので、見えているものだけを読む */
@@ -66,6 +78,27 @@ export function settle(): void {
 export async function shared(language: Language = 'ja'): Promise<string> {
   await act(async () => press(TEXTS[language].share.copy));
   return copied.at(-1)!.replace(/^[^#]*/, '');
+}
+
+/** 名前で指す欄 */
+export function field(name: string, root: ParentNode = document): HTMLInputElement | HTMLTextAreaElement {
+  const label = [...root.querySelectorAll('label')].find(({ textContent }) => textContent === name);
+  const found = label === undefined ? root.querySelector<HTMLTextAreaElement>(`textarea[aria-label="${name}"]`) : root.querySelector<HTMLInputElement>(`#${label.htmlFor}`);
+  if (found === null) throw new Error(`欄「${name}」がありません`);
+  return found;
+}
+/** 欄に打つ。離れるまでは、続けて打っていることになる */
+export function type(name: string, value: string, root?: ParentNode): void {
+  const target = field(name, root);
+  if (target.disabled) throw new Error(`欄「${name}」に打てません`);
+  if (document.activeElement !== target) act(() => target.focus());
+  fireEvent.change(target, { target: { value } });
+}
+/** 名前で指す選ぶ欄で、選ぶ */
+export function pickFrom(name: string, value: string): void {
+  const select = document.querySelector<HTMLSelectElement>(`select[aria-label="${name}"]`);
+  if (select === null || ![...select.options].some((option) => option.value === value)) throw new Error(`「${name}」で「${value}」を選べません`);
+  fireEvent.change(select, { target: { value } });
 }
 
 export const dialogOrNull = (): HTMLDialogElement | null => document.querySelector('dialog');

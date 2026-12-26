@@ -209,8 +209,8 @@ describe('選んだ部品の値（UI-08）', () => {
     const key = keyNamed(small, '三番車');
     expect(facts(key)).toMatchObject({ '1 回転': '7.5 分（反時計回り）', 平均の速さ: '-0.133 回転/分', トルク: '167 µN·m' });
     expect(details(key).gears).toEqual([
-      { key: 'third-pinion/center-wheel', teeth: '10 歯', module: '0.1 mm', diameter: '1 mm', partner: { name: '二番車（80 歯）', ratio: '1 : 8', distance: '4.5 mm' } },
-      { key: 'third-wheel/fourth-pinion', teeth: '75 歯', module: '0.1 mm', diameter: '7.5 mm', partner: { name: '四番車（10 歯）', ratio: '15 : 2', distance: '4.25 mm' } },
+      { key: '["third-pinion","center-wheel"]', teeth: '10 歯', module: '0.1 mm', diameter: '1 mm', partner: { name: '二番車（80 歯）', ratio: '1 : 8', distance: '4.5 mm' } },
+      { key: '["third-wheel","fourth-pinion"]', teeth: '75 歯', module: '0.1 mm', diameter: '7.5 mm', partner: { name: '四番車（10 歯）', ratio: '15 : 2', distance: '4.25 mm' } },
     ]);
   });
 

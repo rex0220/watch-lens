@@ -6,7 +6,7 @@ import { dimensionsOf } from '../src/ui/model/dimensions';
 import { extentOf, labelPlaces, toothPhases } from '../src/ui/model/geometry';
 import { ENJOY_LAYERS, FIRST_LAYERS, LAYERS, type Layers, layerOfGear, layersIn, slips } from '../src/ui/model/look';
 import { forceRoute } from '../src/ui/model/marks';
-import { partDetails } from '../src/ui/model/part-details';
+import { type PartDetails, partDetails } from '../src/ui/model/part-details';
 import { partRows } from '../src/ui/model/part-rows';
 import { gearsOf, partColor, partKeys, partName } from '../src/ui/model/parts';
 import { createPlayer, type MechanicalPlayer, type Speed } from '../src/ui/model/player';
@@ -62,6 +62,9 @@ function still(movement: MechanicalMovement): unknown {
   };
 }
 
+/** 噛み合いの行を見分ける値を、固定したときの形（ID を `/` でつなぐ）に直す。画面には出ない（5.22） */
+const named = (details: PartDetails): PartDetails => ({ ...details, gears: details.gears.map((gear) => ({ ...gear, key: gear.key.startsWith('[') ? (JSON.parse(gear.key) as string[]).join('/') : gear.key })) });
+
 /** いまの位置で、画面に出るもの。full なら、部品の値も */
 function view(player: MechanicalPlayer, full = false): unknown {
   const { movement, record, beat, stopped, seconds, until, share, stage, reachable, place, clock, pose, ahead, measured, woundShown, handsShown, healthy, canGoBack, action } = player;
@@ -74,7 +77,7 @@ function view(player: MechanicalPlayer, full = false): unknown {
     beat: beat === null ? null : { seconds: beat.seconds, direction: beat.direction, segments: beat.segments, spin: beat.spin, sounds: soundsIn(beat), energy: energyOf(movement, beat) },
     told: LANGUAGES.map((text) => [tellScene(scene, text), happening === null ? null : tellHappening(happening, text)]),
     rows: full ? LANGUAGES.map((text) => partRows(player, reading, text)) : undefined,
-    parts: full ? partKeys(movement).map((key) => partDetails(player, reading, key, TEXTS.ja)) : undefined,
+    parts: full ? partKeys(movement).map((key) => named(partDetails(player, reading, key, TEXTS.ja))) : undefined,
   };
 }
 

@@ -3,6 +3,7 @@ import { changeFault, type FaultChange, frozenChange, KNOBS, type RemovablePart 
 import { type ButtonCause, pressButton } from './stopwatch';
 import type { Movement } from './movement/compile';
 import { changeTrial, isLate, preparePulse, restartCount, shownTrial } from './quartz';
+import { rehearse } from './rehearse';
 import { checkKind, clockTime, frozenState, initialState, quartzOf, setHands, type State, windMainspring } from './state';
 import { DIALS, frozenTrialChange, type TrialChange } from './trial';
 
@@ -91,12 +92,13 @@ export interface Session {
   /**
    * 故障を変える。過去位置なら、後の記録を捨てる。
    * merge なら、同じつまみを続けて動かした記録を 1 件にまとめる。その記録の後に、ビートの中で時計を動かしていれば、false を渡す。
-   * place は、いまのビートの中の位置。戻すときに、そこへ戻る。省くと、ビートの初め
+   * place は、いまのビートの中の位置。戻すときに、そこへ戻る。省くと、ビートの初め。
+   * 変えた後の動きを計算できなければ、何も変えずに Uncomputable を投げる
    */
   setFault(change: FaultChange, merge: boolean, place?: Place): FaultResult;
   /**
    * クオーツの実験の設定を変える（QTZ-11・AD-44）。seconds は、いまの記録から始まるビートの中の時刻で、その外なら例外。
-   * 過去位置なら、後の記録を捨てる。merge は setFault と同じ
+   * 過去位置なら、後の記録を捨てる。merge と、計算できないときは、setFault と同じ
    */
   setTrial(change: TrialChange, merge: boolean, seconds: number): FaultResult;
   /**
@@ -244,6 +246,7 @@ export function createSession(movement: Movement, options: SessionOptions = {}):
       const { cause, state, clean, losses } = record(position);
       const next = changeFault(movement, state, change);
       if (next === state) return 'unchanged';
+      rehearse(movement, next);
       const made: Cause = Object.freeze({ type: 'fault', change });
       const before = position === latest() && position > oldest ? record(position - 1) : null;
       const same = cause.type === 'fault' && cause.change.type === 'knob' && change.type === 'knob' && cause.change.knob === change.knob;
@@ -277,6 +280,7 @@ export function createSession(movement: Movement, options: SessionOptions = {}):
       if (!merge || dial === undefined || !same) {
         const next = changeTrial(state, seconds, change);
         if (next === state) return 'unchanged';
+        rehearse(movement, next);
         append(madeFrom(state), next);
         return 'added';
       }
@@ -288,6 +292,7 @@ export function createSession(movement: Movement, options: SessionOptions = {}):
         return 'removed';
       }
       if (shownTrial(quartzOf(next))[dial] === shownTrial(quartzOf(state))[dial]) return 'unchanged';
+      rehearse(movement, next);
       slots[head + position - oldest] = recordOf(position, madeFrom(before.state), next, before);
       return 'replaced';
     },

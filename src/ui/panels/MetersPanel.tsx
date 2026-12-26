@@ -1,11 +1,11 @@
 import type { BeatEnergy, Consumption, MechanicalReading, QuartzReading, Reading } from '../../engine';
-import { toNumber } from '../../engine';
+import { clockGained, gearDrift, toNumber } from '../../engine';
 import { aligned, clock, digits, duration, fixed, lap, orLess, power, signed, withUnit } from '../../text/format';
 import { faultNames } from '../model/lab';
 import { lostAt } from '../model/pulses';
 import { trialNames } from '../model/trial';
 import type { MechanicalPlayer, Player, QuartzPlayer } from '../model/player';
-import type { Text } from '../../text';
+import { lostTexts, type Text } from '../../text';
 import { Panel } from './Panel';
 
 interface MeterProps {
@@ -48,6 +48,12 @@ function metersOf({ player, reading, text }: MetersProps): readonly MeterProps[]
   return reading.kind === 'mechanical' ? mechanicalMeters({ player, reading, text }) : [];
 }
 
+/** 分針が 1 時間に 1 回転しない機構の、歯車の比だけで決まるずれ（BLD-09）。日差とは分けて出す */
+function gearsOf({ movement }: Player, t: Text['meters']): readonly MeterProps[] {
+  const drift = gearDrift(movement);
+  return drift === null ? [] : [{ label: t.gears, value: drift.daily === null ? t.gearsTimes(digits(drift.times, 4)) : t.rateText(signed(drift.daily, 1)), note: t.gearsNote }];
+}
+
 const aheadOf = ({ ahead }: Player, t: Text['meters']): readonly MeterProps[] => (ahead === null ? [] : [{ label: t.ahead, value: t.aheadText(signed(ahead, 3)), note: t.aheadNote }]);
 
 /** クオーツの計測（5.21） */
@@ -59,12 +65,13 @@ function quartzMeters({ player, reading, text }: MetersProps<QuartzPlayer, Quart
   return [
     { label: t.time, value: clock(player.clock), note: t.elapsed(duration(reading.elapsed + player.seconds)) },
     { label: t.rate, value: t.rateText(signed(reading.dailyRate, 2)), note: t.rateMonth(signed(reading.dailyRate * 30, 1), String(reading.temperature)) },
+    ...gearsOf(player, t),
     { label: t.voltage, value: `${digits(reading.voltage)} V` },
     { label: t.average, value: withUnit(current, 'A'), note: t.averageNote },
     { label: t.life, value: years === null ? t.none : t.lifeText(digits(years, 2)), note: t.lifeNote },
     { label: t.beats, value: reading.beat.toLocaleString('en-US'), note: t.beatsNote('') },
     ...(trial.length === 0 ? [] : [{ label: t.trial, value: t.faultsText(trial.length), note: trial.join(text.part.and) }]),
-    ...(lost === 0 ? [] : [{ label: t.lost, value: t.lostText(lost.toLocaleString('en-US')), note: t.lostNote }]),
+    ...(lost === 0 ? [] : [{ label: t.lost, value: t.lostText(...lostTexts(lost, clockGained(player.movement, 1))), note: t.lostNote }]),
     ...aheadOf(player, t),
   ];
 }
@@ -77,6 +84,7 @@ function mechanicalMeters({ player, reading, text }: MetersProps<MechanicalPlaye
     ...(player.measured === null ? [{ label: t.time, value: clock(player.clock), note: t.elapsed(duration(reading.elapsed + player.seconds)) }] : timesOf({ player, text })),
     { label: t.amplitude, value: `${fixed(reading.amplitude, 1)}°` },
     { label: t.rate, value: reading.dailyRate === null ? t.none : t.rateText(signed(reading.dailyRate, 2)), note: player.record.state.faults?.beatError ? t.ratePairNote : t.rateNote },
+    ...gearsOf(player, t),
     { label: t.reserve, value: t.reserveText(orLess(toNumber(reading.remaining), 3, text.less), movement.spring.turns) },
     { label: t.beats, value: reading.beat.toLocaleString('en-US'), note: t.beatsNote(movement.beatsPerHour.toLocaleString('en-US')) },
     ...(faults.length === 0 ? [] : [{ label: t.faults, value: t.faultsText(faults.length), note: faults.join(text.part.and) }]),

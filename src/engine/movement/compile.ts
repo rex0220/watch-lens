@@ -11,7 +11,7 @@ import type {
   Connection,
   Crystal,
   Diagnostic,
-  DiagnosticCode,
+  DriveEnd,
   EscapeWheel,
   Fixed,
   Gear,
@@ -24,6 +24,8 @@ import type {
   MovementDefinition,
   PalletFork,
   Part,
+  Path,
+  Problem,
   Rotor,
   Slip,
   Stator,
@@ -217,23 +219,23 @@ function solveMotor(parts: readonly Part[], { parts: ids, angle }: MotorLink): M
 }
 
 /** モーターを動かせないわけごとの、診断 */
-const MOTOR_PROBLEMS: Readonly<Record<MotorProblem, Omit<Diagnostic, 'where'>>> = {
-  unsolved: {
-    severity: 'unsupported',
-    code: 'unsolved-motor',
-    message: '未対応の機構です。モーターの動きを、決まった刻みで計算すると、エネルギーの収支が合いません。コイルの抵抗とインダクタンス、ローターの慣性・抵抗・重さを見直してください。',
-  },
-  'over-turn': { severity: 'unsupported', code: 'over-turn', message: '未対応の機構です。1 回のパルスで、ローターが半回転より多く回るか、逆へ回ります。' },
-  'no-step': { severity: 'error', code: 'no-step', message: 'ふつうのパルスで、ローターが回りません。電池の電圧、パルスの幅、コイル、輪列の重さを見直してください。' },
-  'wrong-step': { severity: 'error', code: 'wrong-step', message: '向きの逆のパルスで、ローターが回ってしまいます。磁石の止まる強さと向きを見直してください。' },
+const MOTOR_PROBLEMS: Readonly<Record<MotorProblem, readonly [severity: Diagnostic['severity'], problem: Problem]>> = {
+  unsolved: ['unsupported', { code: 'unsolved-motor' }],
+  'over-turn': ['unsupported', { code: 'over-turn' }],
+  'no-step': ['error', { code: 'no-step' }],
+  'wrong-step': ['error', { code: 'wrong-step' }],
 };
 
 /** 機構の定義から、軸ごとの回転・トルク・位置を求める（docs/architecture.md 3.3）。定義は parseMovement を通したもの。 */
 export function compileMovement(definition: MovementDefinition): CompileResult {
   const diagnostics: Diagnostic[] = [];
-  const report = (severity: Diagnostic['severity'], code: DiagnosticCode, ids: Iterable<string>, message: string) => {
-    diagnostics.push({ severity, code, where: [...ids].join(', '), message });
+  const report = (severity: Diagnostic['severity'], problem: Problem, ...where: readonly Path[]) => {
+    diagnostics.push({ severity, ...problem, where: [where[0] ?? [], ...where.slice(1)] });
   };
+  // 場所は、書かれた番号で返す。定義は、JSON に書いた順のまま
+  const indexOf = new Map(definition.parts.map(({ id }, index) => [id, index]));
+  const partPaths = (ids: Iterable<string>): readonly Path[] => [...ids].map((id) => ['parts', indexOf.get(id) ?? -1]);
+  const linkPath = (link: Connection): Path => ['connections', definition.connections.indexOf(link)];
 
   // 書いた順で結果が変わらないように、並べ替えてから計算する（AD-11）
   const all = [...definition.parts].sort((a, b) => byText(a.id, b.id));
@@ -272,11 +274,18 @@ export function compileMovement(definition: MovementDefinition): CompileResult {
   const names = bodyParts.map((group, index) => {
     const given = [...(namesOf[index] ?? [])].sort(byText);
     if (given.length > 1) {
-      report('error', 'two-names', group.map((p) => p.id), `1 つの軸に、名前が ${given.length} つあります（${given.join('、')}）。`);
+      // 主な場所は、初めの名前と違う名前を付けた接続
+      const named = fixed.filter(({ name, parts: ids }) => name !== undefined && bodyOf.get(ids[0] ?? '') === index);
+      report('error', { code: 'two-names', names: given }, ...named.filter(({ name }) => name !== named[0]?.name).map(linkPath), ...partPaths(group.map((p) => p.id)));
     }
     return given[0] ?? group[0]?.id ?? '';
   });
 
+  /** 噛み合いの場所。接続と、2 つの歯車 */
+  const meshPaths = (link: MeshLink): readonly Path[] => {
+    const mesh = meshes[links.indexOf(link)];
+    return [...(mesh === undefined ? [] : [linkPath(mesh)]), ...partPaths(link.gears.map((g) => g.id))];
+  };
   const links = meshes.map((mesh): MeshLink => {
     const [a, b] = mesh.parts.map((id) => partById.get(id)) as [Gear, Gear];
     return {
@@ -324,11 +333,12 @@ export function compileMovement(definition: MovementDefinition): CompileResult {
   const [springBody, escapeBody, rotorBody] = [spring, escapeWheel, rotor].map((part) => (part === undefined ? -1 : (bodyOf.get(part.id) ?? -1))) as [number, number, number];
   // 摩擦ではまっている軸は、噛み合いを持たない。回転の比と位置は、元の軸と同じにする（5.16）
   const slipsOn = new Map<number, number>();
-  for (const { parts: ids } of definition.connections.filter((c): c is Slip => c.type === 'slip')) {
+  for (const slip of definition.connections.filter((c): c is Slip => c.type === 'slip')) {
+    const { parts: ids } = slip;
     const [axis, heart] = ids.map((id) => bodyOf.get(id) ?? -1) as [number, number];
     const others = (bodyParts[heart] ?? []).filter((part) => part.id !== ids[1]);
-    if (axis === heart || bodyParts[axis]?.some((part) => part.type === 'heart_cam')) report('error', 'wrong-slip', ids, 'ハートカムは、ほかの部品と一緒に回る軸に、摩擦ではめてください。');
-    else if (others.length !== 1 || others[0]?.type !== 'hand') report('error', 'wrong-slip', ids, 'ハートカムの軸には、針を 1 本だけ留めてください。');
+    if (axis === heart || bodyParts[axis]?.some((part) => part.type === 'heart_cam')) report('error', { code: 'wrong-slip', why: 'axis' }, linkPath(slip), ...partPaths(ids));
+    else if (others.length !== 1 || others[0]?.type !== 'hand') report('error', { code: 'wrong-slip', why: 'hand' }, linkPath(slip), ...partPaths(ids));
     slipsOn.set(heart, axis);
   }
   const handBody = (kind: HandKind): number | undefined => {
@@ -349,7 +359,7 @@ export function compileMovement(definition: MovementDefinition): CompileResult {
       (link, side, from, to) => rates.set(to, passed(link, side, from)),
       (link, side, from, to) => {
         if (equals(passed(link, side, from), rates.get(to) ?? ZERO)) return;
-        report('error', 'locked', link.gears.map((g) => g.id), '回らない機構です。この噛み合いで、回転の比か向きが、ほかの道と食い違います。');
+        report('error', { code: 'locked' }, ...meshPaths(link));
       },
     );
   };
@@ -357,10 +367,11 @@ export function compileMovement(definition: MovementDefinition): CompileResult {
    * 計算の始まりと、力の道の端（5.21）。機械式では、ガンギ車から比を決め、力は香箱からガンギ車へ伝わる。
    * クオーツでは、ローターから比を決め（1 歩に半回転）、力はローターから分針へ伝わる。
    */
-  const ends =
+  const ends: { readonly start: number; readonly rate: Ratio; readonly from: number; readonly to: number; readonly names: readonly [DriveEnd, DriveEnd] } =
     escapeWheel === undefined
-      ? { start: rotorBody, rate: ratio(1, 2), from: rotorBody, to: handBody('minute') ?? rotorBody, names: ['ローター', '分針'] }
-      : { start: escapeBody, rate: ratio(1, 2 * escapeWheel.teeth), from: springBody, to: escapeBody, names: ['ゼンマイ', 'ガンギ車'] };
+      ? { start: rotorBody, rate: ratio(1, 2), from: rotorBody, to: handBody('minute') ?? rotorBody, names: ['rotor', 'minute'] }
+      : { start: escapeBody, rate: ratio(1, 2 * escapeWheel.teeth), from: springBody, to: escapeBody, names: ['spring', 'escape'] };
+  const drive = { from: ends.names[0], to: ends.names[1] };
   const main = solveRates(ends.start, ends.rate);
   const seen = new Set(main);
   const idsOf = (bodies: Iterable<number>): string[] =>
@@ -369,7 +380,7 @@ export function compileMovement(definition: MovementDefinition): CompileResult {
   // 5. 力の道の両端がつながっているか。力の届かないまとまりは、回らない
   if (!main.has(ends.from) || !main.has(ends.to)) {
     const wanted = [spring ?? rotor, escapeWheel ?? parts.find((part) => part.type === 'hand' && part.kind === 'minute')];
-    report('error', 'not-driven', wanted.flatMap((part) => part?.id ?? []), `${ends.names.join('と')}が、つながっていません。`);
+    report('error', { code: 'not-driven', ...drive }, ...partPaths(wanted.flatMap((part) => part?.id ?? [])));
   }
   const apart: number[] = []; // 計算の始まりの軸とつながらないまとまりの、始まりの軸
   for (const index of bodyParts.keys()) {
@@ -380,11 +391,13 @@ export function compileMovement(definition: MovementDefinition): CompileResult {
       seen.add(body);
       rates.set(body, ZERO);
     }
-    if (!group.has(ends.from) && !group.has(ends.to)) report('warning', 'unreached', idsOf(group), '力が届かない部品です。');
+    if (group.has(ends.from) || group.has(ends.to)) continue;
+    const hands = [...group].flatMap((body) => (bodyParts[body] ?? []).flatMap((part) => (part.type === 'hand' ? [part.kind] : [])));
+    report('warning', { code: 'unreached', hands }, ...partPaths(idsOf(group)));
   }
 
   for (const [heart, axis] of slipsOn) {
-    if (!main.has(axis)) report('error', 'wrong-slip', idsOf([heart]), 'ハートカムのはまる軸に、力が届いていません。');
+    if (!main.has(axis)) report('error', { code: 'wrong-slip', why: 'unreached' }, ...partPaths(idsOf([heart])));
     rates.set(heart, rates.get(axis) ?? ZERO);
   }
 
@@ -413,7 +426,7 @@ export function compileMovement(definition: MovementDefinition): CompileResult {
         if (from === to || b === undefined) return; // 同じ軸の中の噛み合いは、上で「回らない機構」になっている
         const gap = Math.hypot(a.x - b.x, a.y - b.y);
         if (gap <= limit) return;
-        report('error', 'misplaced', link.gears.map((g) => g.id), `軸の位置が合いません。この噛み合いで決まる位置と、ほかの道で決まる位置との差が、許す ${PLACEMENT_TOLERANCE} mm を ${(gap - PLACEMENT_TOLERANCE).toPrecision(2)} mm 超えます。`);
+        report('error', { code: 'misplaced', gap, allowed: PLACEMENT_TOLERANCE }, ...meshPaths(link));
       },
     );
   };
@@ -442,7 +455,7 @@ export function compileMovement(definition: MovementDefinition): CompileResult {
   }
   const shared = steps.find(({ link }) => walk(ends.from, undefined, undefined, links.indexOf(link)).has(ends.to));
   if (shared !== undefined) {
-    report('unsupported', 'multiple-paths', shared.link.gears.map((g) => g.id), `未対応の機構です。${ends.names.join('から')}へ力の伝わる道が 2 本以上あり、負荷の分かれ方が決まりません。`);
+    report('unsupported', { code: 'multiple-paths', ...drive }, ...meshPaths(shared.link));
     return finish();
   }
 
@@ -457,7 +470,7 @@ export function compileMovement(definition: MovementDefinition): CompileResult {
   const bodies = bodyParts.map(
     (group, index): Body => ({
       index,
-      name: names[index] ?? '',
+      name: names[index] ?? group[0]?.id ?? '',
       parts: group,
       rate: rates.get(index) ?? ZERO,
       torqueRatio: torqueRatios.get(index) ?? null,
@@ -479,8 +492,7 @@ export function compileMovement(definition: MovementDefinition): CompileResult {
     // 9. モーター（QTZ-02）。ふつうのパルスで、1 歩ずつ進むか
     const problem = motorProblem(movement);
     if (problem === null) return { ok: true, warnings: diagnostics, movement };
-    const { severity, code, message } = MOTOR_PROBLEMS[problem];
-    report(severity, code, motor.parts, message);
+    report(...MOTOR_PROBLEMS[problem], linkPath(motor), ...partPaths(motor.parts));
     return finish();
   }
 

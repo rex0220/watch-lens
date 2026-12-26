@@ -76,13 +76,13 @@ function isTooth(movement: MechanicalMovement, state: State, { tooth }: Faults):
   if (tooth === null) return true;
   if (!Number.isSafeInteger(tooth.at) || tooth.at < 2 || !Number.isInteger(tooth.mesh)) return false;
   const driver = driverAt(movement, tooth.mesh);
-  return driver !== null && BigInt(tooth.at) <= teethPassed(movement, state, driver) + 2n;
+  return driver !== null && driver.teeth > 1 && BigInt(tooth.at) <= teethPassed(movement, state, driver) + 2n;
 }
 
 /** 外から来た値を検査し、この機構の状態にする。合わなければ、合わない項目の名前を返す（SHR-02）。 */
 export function restoreState(movement: Movement, given: State): State | keyof State {
   const state = frozenState(given); // 先に写して、その値を検査する。検査した後に変わることは無い
-  if (movement.kind === 'quartz') return restoreQuartz(state, MAX_SHARED_BEATS);
+  if (movement.kind === 'quartz') return restoreQuartz(movement, state, MAX_SHARED_BEATS);
   if (state.quartz !== undefined) return 'quartz';
   const { beat, wound, hands, swing, elapsed, stopwatch, faults, train } = state;
   const start = initialState(movement);

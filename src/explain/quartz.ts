@@ -1,6 +1,9 @@
 import {
+  AHEAD,
+  clockGained,
   type Consumption,
   consumptionOf,
+  handBody,
   type HistoryRecord,
   isSameTrial,
   NO_TRIAL,
@@ -20,6 +23,7 @@ import {
   TURNED_CURRENT,
   usualPush,
   WATCHED,
+  whenComputable,
   ZERO,
 } from '../engine';
 
@@ -57,7 +61,7 @@ export type QuartzTale =
   | { readonly tale: 'redrive'; readonly turns: boolean }
   /** 待つ。swinging は、まだ揺れているか。回った後の次のパルスは、逆の向きか、同じ向き */
   | { readonly tale: 'rest'; readonly swinging: boolean; readonly turned: true; readonly next: 'reversed' | 'same' }
-  | { readonly tale: 'rest'; readonly swinging: boolean; readonly turned: false; readonly next: NextPulse };
+  | { readonly tale: 'rest'; readonly swinging: boolean; readonly turned: false; readonly second: boolean; readonly next: NextPulse };
 
 export type QuartzScene = { readonly kind: 'quartz'; readonly phase: QuartzPhase } & QuartzTale;
 
@@ -84,13 +88,16 @@ export type QuartzHappening =
       readonly battery: number;
       readonly copper: number;
       readonly load: number;
-      /** 秒針の進んだ角度（度）。空振りなら 0 */
+      /** 秒針の進んだ角度（度）。逆に回れば負、空振りか、秒針が無ければ 0 */
       readonly secondHand: number;
+      /** 秒針があるか */
+      readonly second: boolean;
       readonly missed: boolean;
-      /** 太いパルスを送り直したビートの電気が、送り直さないときの何倍か。送り直していなければ null */
+      /** 太いパルスを送り直したビートの電気が、送り直さないときの何倍か。送り直していないか、比べる値を計算できなければ null */
       readonly resent: number | null;
-      /** 最後に針を合わせてからの、空振りによる遅れ（秒） */
+      /** 最後に針を合わせてからの、空振りの数と、1 回で針の遅れる秒数（分針が 1 時間に 1 回転するなら 1） */
       readonly lost: number;
+      readonly pace: number;
     }
   /** まとめて進めた。used は、新しい電池の容量のうち、使った割合。missed と resent は、その間の、空振りと送り直しの回数。steady は、どのビートも、電気の使い方と日差が同じか */
   | {
@@ -102,6 +109,7 @@ export type QuartzHappening =
       readonly resent: number;
       readonly steady: boolean;
       readonly lost: number;
+      readonly pace: number;
     }
   /** 実験の設定を変えた（QTZ-16） */
   | {
@@ -115,19 +123,20 @@ export type QuartzHappening =
       readonly snag: number;
       readonly width: number;
       readonly rate: number;
+      /** 水晶のいちばん速く振れる温度（°C）。温度で変わらない水晶なら null */
+      readonly turnover: number | null;
       readonly outlook: Outlook;
       /** ふつうの設定での値 */
       readonly usual: { readonly voltage: number; readonly load: number; readonly draw: Draw };
       /** 変えた後の設定が、すべてふつうか */
       readonly plain: boolean;
       readonly lost: number;
+      readonly pace: number;
     };
 
-/** 1 ビートで、秒針の進む角度（度）。秒針が無ければ 0 */
-function secondHandOf(movement: QuartzMovement, { pulse }: QuartzBeat): number {
-  const second = movement.bodies.find(({ parts }) => parts.some((part) => part.type === 'hand' && part.kind === 'second'));
-  return Math.abs(toNumber(second?.rate ?? ZERO)) * 360 * pulse.step;
-}
+/** 1 ビートで、秒針の進む角度（度）。逆に回れば負、秒針が無ければ 0 */
+const secondHandOf = (movement: QuartzMovement, { pulse }: QuartzBeat): number => (pulse.step === 0 ? 0 : toNumber(movement.bodies[handBody(movement, 'second')]?.rate ?? ZERO) * 360);
+const hasSecond = (movement: QuartzMovement): boolean => handBody(movement, 'second') >= 0;
 
 /** 空振りした後の、次のパルス */
 function nextPulse(movement: QuartzMovement, { next }: QuartzBeat): NextPulse {
@@ -158,7 +167,7 @@ function taleOf(movement: QuartzMovement, beat: QuartzBeat, stage: number, secon
       return { tale: 'redrive', turns: pulse.step === 1 };
     case 'rest': {
       const swinging = seconds - (segments[1]?.from ?? 0) < pulse.settledAt;
-      if (pulse.step === 0) return { tale: 'rest', swinging, turned: false, next: nextPulse(movement, beat) };
+      if (pulse.step === 0) return { tale: 'rest', swinging, turned: false, second: hasSecond(movement), next: nextPulse(movement, beat) };
       return { tale: 'rest', swinging, turned: true, next: quartzBeat(movement, beat.next).push.aligned ? 'reversed' : 'same' };
     }
     case undefined:
@@ -176,9 +185,9 @@ export function pulsed(movement: QuartzMovement, { state: before }: HistoryRecor
   const beat = quartzBeat(movement, before);
   const { battery, copper, load } = consumptionOf(movement, beat);
   const { resent, step } = beat.pulse;
-  /** 同じ出し方の、送り直さないとき */
-  const usual = resent ? consumptionOf(movement, quartzBeat(movement, plainState(before, { ...NO_TRIAL, drive: beat.trial.drive }))).battery : null;
-  return { kind: 'pulse', battery, copper, load, secondHand: secondHandOf(movement, beat), missed: step === 0, resent: usual === null ? null : battery / usual, lost: quartzOf(beat.next).lost };
+  /** 同じ出し方の、送り直さないとき。ふつうの電圧と重さの細いパルスだけを計算できない機構もあり、そのときは比べない */
+  const usual = resent ? whenComputable(() => consumptionOf(movement, quartzBeat(movement, plainState(before, { ...NO_TRIAL, drive: beat.trial.drive }))).battery) : null;
+  return { kind: 'pulse', battery, copper, load, secondHand: secondHandOf(movement, beat), second: hasSecond(movement), missed: step === 0, resent: usual === null ? null : battery / usual, lost: quartzOf(beat.next).lost, pace: clockGained(movement, 1) };
 }
 
 /** 同じ位置から、向きを合わせて、設定だけを替えた状態。値を比べるためだけに使う */
@@ -242,11 +251,9 @@ export function pulsedMany(movement: QuartzMovement, through: readonly State[], 
     resent,
     steady: kinds.size <= 1,
     lost: quartzOf(to).lost,
+    pace: clockGained(movement, 1),
   };
 }
-
-/** この後どうなるかを見るために、先に計算するビートの数。引っかかりが終わり、向きがそろうまでには、4 ビートも掛からない */
-export const AHEAD = 8;
 
 /** state から、この後どうなるか */
 export function outlookOf(movement: QuartzMovement, state: State): Outlook {
@@ -263,6 +270,9 @@ export function outlookOf(movement: QuartzMovement, state: State): Outlook {
   const draw: Draw = { current: (a.current + b.current) / 2, years: a.years === null || b.years === null ? null : 2 / (1 / a.years + 1 / b.years) };
   return { steady, missed: count('misses'), turned: count('turns', 'resends'), resent: count('resends'), draw };
 }
+
+/** 水晶の、いちばん速く振れる温度（°C）。温度で変わらない水晶なら null */
+export const turnoverOf = ({ motor: { crystal } }: QuartzMovement): number | null => (crystal.coefficient === 0 ? null : crystal.turnover);
 
 /** 設定を変えたこと。state は、変えた後の状態。later は、次のビートから効くか。変えて元に戻すと、状態に残らないので、操作の記録から受け取る */
 export function trialChanged(movement: QuartzMovement, change: TrialChange, state: State, later: boolean): QuartzHappening {
@@ -281,9 +291,11 @@ export function trialChanged(movement: QuartzMovement, change: TrialChange, stat
     snag,
     width: push.width / movement.motor.crystal.frequency,
     rate: quartzRate(movement, trial.temperature),
+    turnover: turnoverOf(movement),
     outlook: outlookOf(movement, start),
     usual: { voltage: usual.voltage, load: usual.load, draw: usualDraw(movement, state) },
     plain: isSameTrial(trial, NO_TRIAL),
     lost: quartzOf(state).lost,
+    pace: clockGained(movement, 1),
   };
 }

@@ -237,7 +237,7 @@ describe('点の図', () => {
     const player = ran(make(), 20);
     const chart = (): ReadonlyMap<number, number> => {
       const listening = listen(player);
-      const dots = dotsOf(listening, standardOf(small));
+      const dots = dotsOf(listening, standardOf(small)!);
       for (const { x, y } of dots) expect(x >= 0 && x <= 1 && y >= -REACH && y < REACH).toBe(true);
       return new Map(listening.ticks.map(({ beat }, i) => [beat, dots[i]!.y]));
     };

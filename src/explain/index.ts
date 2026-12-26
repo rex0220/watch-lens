@@ -7,6 +7,7 @@ import {
   energyOf,
   type FaultChange,
   type Faults,
+  handBody,
   type HistoryRecord,
   inspect,
   isUnwound,
@@ -28,6 +29,7 @@ import {
   type QuartzBeat,
   type Restored,
   secondsOf,
+  settingOf,
   springTorque,
   type State,
   type StopReason,
@@ -38,7 +40,7 @@ import {
 } from '../engine';
 import { pulsed, type QuartzHappening, quartzScene, type QuartzScene, trialChanged } from './quartz';
 
-export { type Draw, type Outlook, outlookOf, pulsedMany, type QuartzScene, usualDraw, type Watched } from './quartz';
+export { type Draw, type Outlook, outlookOf, pulsedMany, type QuartzScene, turnoverOf, usualDraw, type Watched } from './quartz';
 
 // 起きたことを、解説に使う値にする（docs/architecture.md 5.7、AD-19）。文は持たず、言語ごとの辞書（src/text/）が文にする。
 
@@ -116,9 +118,12 @@ export type FreeTrain = 'spinning' | 'empty' | 'no-click';
 /** 時計の動き。beating: 衝撃をもらって、いつもどおり動く、free: アンクルかコハゼが無く、衝撃をもらえずに振れている、stopped: 止まっている */
 export type Going = 'beating' | 'free' | 'stopped';
 
+/** 針を合わせるときに、針と一緒に回る歯車。works: 筒カナと日の裏の歯車、cannon: 筒カナだけ、hands: 無し（針だけを合わせる。5.22） */
+export type Turning = 'works' | 'cannon' | 'hands';
+
 /** いまの状態になったわけ。 */
 export type Happening =
-  /** 1 ビート終えた。secondHand は、秒針の進んだ角度（度）。秒針が無いか、進まなければ null。free は、アンクルかコハゼを外した後の 1 件か */
+  /** 1 ビート終えた。secondHand は、秒針の進んだ角度（度）で、逆に回れば負。秒針が無いか、進まなければ null。free は、アンクルかコハゼを外した後の 1 件か */
   | { readonly kind: 'beat'; readonly energy: BeatEnergy; readonly secondHand: number | null; readonly jumps: Jumps | null; readonly free: boolean }
   /** まとめて進めた。weakened は、もらう仕事が減って、振り角も下がったか */
   | { readonly kind: 'skip'; readonly beats: number; readonly before: Condition; readonly after: Condition; readonly weakened: boolean; readonly jumps: Jumps | null }
@@ -159,8 +164,8 @@ export type Happening =
       readonly remaining: readonly [before: number, after: number];
       readonly torque: readonly [before: number, after: number];
     }
-  /** 針を合わせた。clock は、合わせた時刻（0 時からの秒数） */
-  | { readonly kind: 'hands'; readonly clock: number }
+  /** 針を合わせた。clock は、合わせた時刻（0 時からの秒数）、second は、秒針があるか */
+  | { readonly kind: 'hands'; readonly clock: number; readonly turning: Turning; readonly second: boolean }
   /** ストップウォッチの「スタート」。ゼンマイが切れていて動き出さなければ、launch は null */
   | {
       readonly kind: 'start';
@@ -196,6 +201,12 @@ export type Happening =
   | QuartzHappening;
 
 const degrees = (radians: number): number => (Math.abs(radians) * 180) / Math.PI;
+
+/** 針を clock（0 時からの秒数）に合わせたこと。 */
+export function handsSet(movement: Movement, clock: number): Happening {
+  const setting = settingOf(movement);
+  return { kind: 'hands', clock, turning: setting === null || setting.gears.size === 0 ? 'hands' : setting.bodies.size === 0 ? 'cannon' : 'works', second: handBody(movement, 'second') >= 0 };
+}
 
 /** レバーが押さえているときの、次の動き。empty は、ゼンマイがほどけきっていて、「スタート」を押しても動き出さないところ */
 export type NextPress = 'start' | 'empty' | 'zero';
@@ -317,7 +328,7 @@ function halted(movement: MechanicalMovement, before: State, state: State, place
  */
 export function happeningOf(movement: Movement, { cause, state }: HistoryRecord, previous: HistoryRecord | null, opened: boolean, healthy: Before | null = null, now: State = state): Happening | null {
   if (cause.type === 'initial') return opened ? { kind: 'open', name: movement.name, beat: state.beat } : null;
-  if (cause.type === 'hands') return { kind: 'hands', clock: cause.clock };
+  if (cause.type === 'hands') return handsSet(movement, cause.clock);
   if (movement.kind === 'quartz') return cause.type === 'trial' ? trialChanged(movement, cause.change, state, cause.late) : previous === null || cause.type !== 'beat' ? null : pulsed(movement, previous);
   if (cause.type === 'start') return launched(movement, state);
   if (cause.type === 'fault') {
@@ -363,12 +374,12 @@ export function happeningOf(movement: Movement, { cause, state }: HistoryRecord,
   if (cause.type === 'stop') return halted(movement, before, state, cause.place);
   const beat = beatFrom(movement, before);
   if (cause.type === 'zero' || typeof beat === 'string') return null;
-  const second = movement.bodies.find(({ parts }) => parts.some((part) => part.type === 'hand' && part.kind === 'second'));
+  const second = movement.bodies[handBody(movement, 'second')];
   // 衝撃の途中か、その後からはじかれたビートでは、秒針は残りだけ進む
   const left = (beat.start.stopwatch?.from ?? null) === null ? 1 : 1 - poseAt(movement, beat, 0).progress;
   const turnsOf = (each: State): number => toNumber(inspect(movement, each).bodies[second?.index ?? -1]?.turns ?? ZERO);
   // 故障があれば、歯の飛びや、自由に回る輪列のぶんも、軸の角度に入っている
-  const turned = before.faults === undefined ? Math.abs(toNumber(second?.rate ?? ZERO)) * left : Math.abs(turnsOf(state) - turnsOf(before));
+  const turned = before.faults === undefined ? toNumber(second?.rate ?? ZERO) * left : turnsOf(state) - turnsOf(before);
   return {
     kind: 'beat',
     energy: energyOf(movement, beat),

@@ -21,7 +21,7 @@ export function stripComments(source: string): string {
 
 /** 静的な import・再 export・動的な import() の読み込み先。 */
 export function importedModules(source: string): string[] {
-  const pattern = /(?:(?<!['"])\bfrom\s*|\bimport\s*\(\s*|\bimport\s*)(['"])([^'"]+)\1/g;
+  const pattern = /(?:(?<!['"])\bfrom\s*|\bimport\s*\(\s*|\bimport\s*)(['"])([^'"\n]+)\1/g;
   return [...source.matchAll(pattern)].map((match) => match[2] ?? '');
 }
 
@@ -103,7 +103,7 @@ describe('解説と辞書の境界（5.7・AD-19）', () => {
   });
 
   it('辞書のファイルを見つけている', () => {
-    expect(filesIn(TEXT).map((file) => relative(TEXT, file)).sort()).toEqual(['en.ts', 'format.ts', 'help-en.ts', 'help-ja.ts', 'index.ts', 'ja.ts', 'quartz.ts']);
+    expect(filesIn(TEXT).map((file) => relative(TEXT, file)).sort()).toEqual(['ask-ai-en.ts', 'ask-ai-ja.ts', 'build-en.ts', 'build-ja.ts', 'check-en.ts', 'check-ja.ts', 'en.ts', 'format.ts', 'help-en.ts', 'help-ja.ts', 'index.ts', 'ja.ts', 'own.ts', 'quartz.ts']);
   });
 });
 

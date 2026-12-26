@@ -1,4 +1,4 @@
-import { type Movement, type Pose, settingTurns, toNumber } from '../../engine';
+import { DIAL_SECONDS, type HandKind, type Movement, type Pose, settingTurns, toNumber } from '../../engine';
 import type { Player } from './player';
 
 // アンクルを外して、輪列が速く回っているときの見せ方（docs/architecture.md 5.17）。
@@ -23,15 +23,16 @@ export function spinningAt(movement: Movement, index: number, { spinning }: Pose
 /** 再生の速さ、描画の間隔、針を合わせる速さ */
 type Showing = Pick<Player, 'tempo' | 'interval' | 'settingSpeed'>;
 
-/** 1 回の描画の間に回る量（回転）。slipping は、針を合わせる動きでも回るものか */
-function perDraw(movement: Movement, index: number, pose: Pose, { tempo, interval, settingSpeed }: Showing, slipping: boolean): number {
+/** 1 回の描画の間に回る量（回転）。setting は、針を合わせる動きで 1 秒に回る量（回転）で、一緒に回らなければ 0 */
+function perDraw(movement: Movement, index: number, pose: Pose, { tempo, interval }: Showing, setting: number): number {
   const spinning = spinningAt(movement, index, pose) * tempo;
-  if (!slipping || settingSpeed === 0) return spinning * interval;
+  if (setting === 0) return spinning * interval;
   const direction = Math.sign(Number(movement.bodies[index]?.rate.num ?? 0n));
-  return Math.abs(direction * spinning + settingTurns(movement, index, settingSpeed)) * interval;
+  return Math.abs(direction * spinning + setting) * interval;
 }
 
-/** 歯車の歯を、描かないほうがよいか。 */
-export const teethBlurred = (movement: Movement, index: number, teeth: number, pose: Pose, player: Showing, slipping = false): boolean => perDraw(movement, index, pose, player, slipping) * teeth > MOST_TEETH;
-/** 針を、描かないほうがよいか。 */
-export const handBlurred = (movement: Movement, index: number, pose: Pose, player: Showing, slipping = false): boolean => perDraw(movement, index, pose, player, slipping) > MOST_TURN;
+/** 歯車の歯を、描かないほうがよいか。slipping は、針を合わせる動きでも回るものか */
+export const teethBlurred = (movement: Movement, index: number, teeth: number, pose: Pose, player: Showing, slipping = false): boolean => perDraw(movement, index, pose, player, slipping ? settingTurns(movement, index, player.settingSpeed) : 0) * teeth > MOST_TEETH;
+/** 針を、描かないほうがよいか。合わせる動きを見せる針は、歯車と一緒に回らない機構でも、文字盤の速さで回る（5.22） */
+export const handBlurred = (movement: Movement, index: number, kind: HandKind, pose: Pose, player: Showing, slipping = false): boolean =>
+  perDraw(movement, index, pose, player, slipping ? player.settingSpeed / (DIAL_SECONDS[kind] * 1000) : 0) > MOST_TURN;

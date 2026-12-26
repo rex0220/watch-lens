@@ -26,12 +26,13 @@ interface Screen {
   readonly model: HelpModel;
   readonly layout: Layout;
 }
-/** 案内の中身が違う画面。「眺める」に、配置は無い */
+/** 案内の中身が違う画面。「作る」と「眺める」に、配置は無い */
 const SCREENS: readonly Screen[] = [
   { mode: 'learn', model: 'clock', layout: 'fit' },
   { mode: 'learn', model: 'clock', layout: 'all' },
   { mode: 'lab', model: 'clock', layout: 'fit' },
   { mode: 'lab', model: 'clock', layout: 'all' },
+  { mode: 'build', model: 'clock', layout: 'fit' },
   { mode: 'enjoy', model: 'clock', layout: 'fit' },
   { mode: 'learn', model: 'stopwatch', layout: 'fit' },
   { mode: 'learn', model: 'stopwatch', layout: 'all' },
@@ -40,6 +41,7 @@ const SCREENS: readonly Screen[] = [
   { mode: 'learn', model: 'quartz', layout: 'all' },
   { mode: 'lab', model: 'quartz', layout: 'fit' },
   { mode: 'lab', model: 'quartz', layout: 'all' },
+  { mode: 'build', model: 'quartz', layout: 'fit' },
   { mode: 'enjoy', model: 'quartz', layout: 'fit' },
 ];
 const MODEL_NAMES = { clock: '', stopwatch: '（ストップウォッチ）', quartz: '（クオーツ）' } as const satisfies Readonly<Record<HelpModel, string>>;
@@ -120,7 +122,7 @@ describe('`?` のボタン（HLP-01）', () => {
     const t = textsFor(language, model === 'quartz' ? 'quartz' : 'mechanical');
     showScreen(screen);
     // 「実時間との差」は、実時間で動いている間だけ出る
-    if (mode !== 'enjoy' && model !== 'stopwatch') press(t.controls.sync);
+    if (mode !== 'enjoy' && mode !== 'build' && model !== 'stopwatch') press(t.controls.sync);
     if (mode === 'lab' && layout === 'fit') press(t.lab.valueNames.sound);
     const seen = new Set(
       [...document.querySelectorAll('button, dt, h2, h3, th, span, label, p, legend')].flatMap((element) => [element.textContent.trim(), element.getAttribute('aria-label') ?? '']).map((name) => name.replace(/^[▶⏸] /, '')),

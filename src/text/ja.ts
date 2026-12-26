@@ -1,4 +1,5 @@
 import type { ButtonAction, Dial, Drive, Knob, Lost, Phase, Restored, StopReason } from '../engine';
+import type { Turning } from '../explain';
 
 // 画面の文（docs/architecture.md 5.7）。英語の辞書（en.ts）は、これと同じ鍵と引数を持つ。
 // 数値は、書き方をそろえるため、文字にしてから渡す。
@@ -7,6 +8,21 @@ import type { ButtonAction, Dial, Drive, Knob, Lost, Phase, Restored, StopReason
 export type EffectKey = 'mesh' | 'train' | 'impulse' | 'unlock' | 'friction' | 'stiffness' | 'offset';
 /** パルスの記録の印（5.21）。resent は、押し直して回ったもの */
 export type PulseMark = 'turned' | 'missed' | 'resent';
+
+/** 1 ビートでの秒針の動き。degrees は、進んだ角度（度） */
+export interface HandMove {
+  readonly degrees: string;
+  /** 反時計回りに回るか（歯車のつなぎ方で決まる。5.22） */
+  readonly backwards: boolean;
+}
+const moves = (hand: HandMove | null): string => (hand === null ? '' : hand.backwards ? `秒針は、逆に ${hand.degrees}° 回ります。` : `秒針は ${hand.degrees}° 進みます。`);
+
+/** 針を合わせるときに、針と一緒に回る歯車 */
+export const TURNING_JA: Readonly<Record<Turning, string>> = {
+  works: '合わせるときは、筒カナが滑り、日の裏の歯車も針と一緒に回ります（「重ねる」の「分解」で見えます）。',
+  cannon: '合わせるときは、筒カナが滑り、針と一緒に回ります。',
+  hands: 'この機構では、針だけを合わせ、歯車は回しません。分針と比の合わない針は、合わないままです。',
+};
 
 const STOPPED: Readonly<Record<StopReason, string>> = {
   held: 'レバーがテンプの縁を押さえているので、止まっています。',
@@ -34,9 +50,11 @@ export const ja = {
   },
   sample: 'モデル',
   /** モデルの一覧の、見出し */
-  sampleKinds: { mechanical: '機械式', quartz: 'クオーツ' },
+  sampleKinds: { mechanical: '機械式', quartz: 'クオーツ', own: '自分の機構', shared: '共有された機構' },
+  /** 自分の機構と共有された機構の、一覧での名前。写したモデルと同じ名前のことが多いので、見分けられるようにする */
+  machine: { own: (name: string) => `${name}（自分の機構）`, shared: (name: string) => `${name}（共有された機構）` },
   mode: '画面の種類',
-  modes: { learn: '学ぶ', lab: '試す', enjoy: '眺める' },
+  modes: { learn: '学ぶ', lab: '試す', build: '作る', enjoy: '眺める' },
   layout: '配置',
   layouts: { fit: '1 画面', all: '全部並べる' },
   controls: {
@@ -56,6 +74,11 @@ export const ja = {
     catching: '追い付いています…（Pause でやめられます）',
     windRefused: 'これ以上は巻けません。満巻きまで、角穴車の 1 歯ぶんの余裕がありません（ゼンマイがほどけると、また巻けます）。',
     windNoClick: 'コハゼが無いので、巻けません。角穴車を回しても、手を離すとほどけてしまいます。',
+    /** 計算できないので、設定を変えなかったか、進めるのをやめた（5.22） */
+    refused: {
+      pulse: 'この機構では、その設定のときのモーターの動きを計算できません。計算できるところで止めています。',
+      train: 'この機構では、輪列が速く回りすぎて、計算できません。計算できるところで止めています。',
+    },
     skipping: (percent: number) => `計算しています… ${percent}%（Pause でやめられます）`,
     history: '履歴',
     historyText: (at: number, oldest: number, latest: number) => `記録 ${at}（${oldest}〜${latest}）`,
@@ -95,8 +118,8 @@ export const ja = {
       `回路が、水晶の振動を数えています。${frequency} 回で 1 秒です（次のパルスまで、この段階の初めから ${count} 回）。コイルに電流は流れず、ローターは、磁石とステーターが引き合う力で止まっています。`,
     drive: (width: string, over: string) =>
       `コイルに ${width} ミリ秒だけ電圧をかけ、ローターを押しています。${over} ミリ秒で、止まっていた向きから 90° の山を越えます。その先は、次に止まる向きへ、磁石の力でも引かれます。`,
-    settle: (farthest: string, hand: string) =>
-      `電池からコイルへの電圧を切りました。コイルには、まだ少しの間、電流が流れます。ローターは ${farthest}° まで行き過ぎ、揺れながら 180° に収まります。秒針は ${hand}° 進みます。`,
+    settle: (farthest: string, hand: HandMove | null) =>
+      `電池からコイルへの電圧を切りました。コイルには、まだ少しの間、電流が流れます。ローターは ${farthest}° まで行き過ぎ、揺れながら 180° に収まります。${moves(hand)}`,
     /** 計算した結果で選ぶ文（5.21 の表）。角度は、止まっていた向きから */
     coast: (width: string, cut: string) => `コイルに ${width} ミリ秒だけ電圧をかけています。${cut}° まで回ったところで電圧が切れ、その先は、勢いで 90° の山を越えます。`,
     /** 丸めると 90° になるが、まだ越えていないところで切れたとき */
@@ -104,9 +127,9 @@ export const ja = {
     short: (width: string, farthest: string) => `コイルに ${width} ミリ秒だけ電圧をかけて、ローターを押しています。けれど、力が足りず、${farthest}° までしか回りません。90° の山は越えられません。`,
     back: (pushed: string) => `パルスの向きが、ローターの向きと合っていません。ローターは逆へ ${pushed}° 押されて、戻ります。`,
     /** 丸めると 180° になるが、わずかに行き過ぎるとき */
-    settleSlight: (hand: string) =>
-      `電池からコイルへの電圧を切りました。コイルには、まだ少しの間、電流が流れます。ローターは 180° をわずかに行き過ぎてから、180° に収まります。秒針は ${hand}° 進みます。`,
-    settleShort: (hand: string) => `電池からコイルへの電圧を切りました。コイルには、まだ少しの間、電流が流れます。ローターは、行き過ぎずに 180° で止まります。秒針は ${hand}° 進みます。`,
+    settleSlight: (hand: HandMove | null) =>
+      `電池からコイルへの電圧を切りました。コイルには、まだ少しの間、電流が流れます。ローターは 180° をわずかに行き過ぎてから、180° に収まります。${moves(hand)}`,
+    settleShort: (hand: HandMove | null) => `電池からコイルへの電圧を切りました。コイルには、まだ少しの間、電流が流れます。ローターは、行き過ぎずに 180° で止まります。${moves(hand)}`,
     /** final は、このビートで、もう押し直さないか */
     fall: (farthest: string, final: boolean) => `電圧を切りました。ローターは ${farthest}° までしか回らず、90° の山を越えられません。元の向きに引き戻されます${final ? '（空振り）' : ''}。`,
     return: (pushed: string, final: boolean) => `電圧を切りました。逆へ ${pushed}° 押されたローターが、元の向きに戻ります${final ? '（空振り）' : ''}。`,
@@ -116,7 +139,8 @@ export const ja = {
     redrive: (turns: boolean) => `回路が、コイルの電流から、回らなかったと見分けました。同じ向きに、太いパルスを送り直してい${turns ? 'ます。今度は、山を越えます' : 'ますが、それでも回りません'}。`,
     stopped: 'ローターは止まりました。',
     swinging: 'ローターは、まだ揺れています。まもなく止まります。',
-    stayed: 'ローターは回らず、秒針は元の目盛りのままです。',
+    /** second は、秒針があるか */
+    stayed: (second: boolean) => `ローターは回らず、${second ? '秒針' : '針'}は元の目盛りのままです。`,
     /** 次のパルス。初めの 2 つは回った後、後の 3 つは空振りの後 */
     next: {
       reversed: '次のパルスは、逆の向きに流します。同じ向きのままでは、押し戻すだけで回りません。',
@@ -127,9 +151,10 @@ export const ja = {
     },
     /** 1 ビート終えたことと、まとめて進めたこと */
     done: (battery: string, copper: string, load: string) => `1 ビート終わりました。電池から出た ${battery} のうち、${copper} はコイルの熱になり、輪列を回したのは ${load} です。`,
-    doneMissed: (battery: string, copper: string) => `1 ビート終わりました。ローターは回らず（空振り）、秒針は進みませんでした。電池から出た ${battery} のうち、${copper} はコイルの熱になりました。`,
+    doneMissed: (battery: string, copper: string, second: boolean) => `1 ビート終わりました。ローターは回らず（空振り）、${second ? '秒針' : '針'}は進みませんでした。電池から出た ${battery} のうち、${copper} はコイルの熱になりました。`,
     doneResent: (times: string) => `パルスを 1 回送り直したので、ふつうの電圧と重さで、細いパルスだけを出すときの ${times} 倍の電気を使いました。`,
-    lost: (seconds: string) => `針は、空振りで ${seconds} 秒遅れています。`,
+    /** count は、空振りの数。秒数と違うとき（分針の速さが違う機構）だけ書く */
+    lost: (seconds: string, count: string | null = null) => `針は、空振りで ${seconds} 秒遅れています${count === null ? '' : `（${count} 回ぶん）`}。`,
     skipped: (beats: string, battery: string, used: string) => `${beats} ビート進めました。その間に電池から出た電気は ${battery} で、新しい電池の ${used}% です。`,
     unchanged: '電気の使い方も日差も、変わりません。',
     skippedMissed: (count: string) => `そのうち ${count} 回は空振りでした。`,
@@ -166,7 +191,8 @@ export const ja = {
       battery: (level: string, voltage: string, usual: string) => `電池の減りを ${level} にしました。電圧は ${voltage} です（ふつうは ${usual}）。`,
       load: (level: string, load: string, usual: string) => `輪列の重さを ${level} にしました。ローターの軸で測った重さは ${load} です（ふつうは ${usual}）。`,
       temperature: (celsius: string, rate: string) => `温度を ${celsius}°C にしました。水晶の振動が変わり、日差は ${rate} になります。回り方は、変わりません。`,
-      warm: '25°C から離れると、寒くても暑くても遅れます。',
+      /** turnover は、いちばん速く振れる温度。温度で変わらない水晶なら null */
+      warm: (turnover: string | null) => (turnover === null ? 'この水晶は、温度で変わりません。' : `${turnover}°C から離れると、寒くても暑くても遅れます。`),
       drive: {
         wide: (width: string) => `パルスを、太く（${width} ミリ秒）しました。`,
         narrow: (width: string) => `パルスを、細く（${width} ミリ秒）しました。`,
@@ -179,18 +205,19 @@ export const ja = {
         strong: (added: string) => `次の 1 ビートだけ、輪列を強く引っかけます。ローターの軸で測った重さが、${added} 増えます。`,
       },
       reset: '設定を、すべてふつうに戻しました。',
-      keepsLost: (seconds: string) => `空振りで遅れた ${seconds} 秒は、残ります。「実時間」を押すと、合わせられます。`,
+      keepsLost: (seconds: string, count: string | null = null) => `空振り${count === null ? '' : ` ${count} 回`}で遅れた ${seconds} 秒は、残ります。「実時間」を押すと、合わせられます。`,
       later: 'いまのビートはそのまま続け、次のビートから効きます。',
       /** この後どうなるか */
       outlook: {
         turns: '計算では、この後も 1 秒に 1 回ずつ回ります。',
         saved: '計算では、パルスを 1 回送り直すので、針は遅れません。その後は、送り直さずに回ります。',
-        late: (count: string) => `計算では、${count} 回空振りして、針が ${count} 秒遅れます。その後は、また 1 秒に 1 回ずつ回ります。`,
+        late: (count: string, seconds: string) => `計算では、${count} 回空振りして、針が ${seconds} 秒遅れます。その後は、また 1 秒に 1 回ずつ回ります。`,
         resends: '計算では、初めの細いパルスでは回らず、毎回、太いパルスを送り直して回ります。',
-        lateResends: (count: string) => `計算では、${count} 回空振りして、針が ${count} 秒遅れます。その後は、毎回、太いパルスを送り直して回ります。`,
-        once: '計算では、あと 1 回だけ回り、その後は回りません。針は、1 秒ごとに 1 秒ずつ遅れていきます。',
-        onceLate: (count: string) => `計算では、${count} 回空振りした後に、1 回だけ回り、その後は回りません。針は、1 秒ごとに 1 秒ずつ遅れていきます。`,
-        never: '計算では、この後は回りません。針は、1 秒ごとに 1 秒ずつ遅れていきます。',
+        lateResends: (count: string, seconds: string) => `計算では、${count} 回空振りして、針が ${seconds} 秒遅れます。その後は、毎回、太いパルスを送り直して回ります。`,
+        /** each は、1 回の空振りで遅れる秒数 */
+        once: (each: string) => `計算では、あと 1 回だけ回り、その後は回りません。針は、1 秒ごとに ${each} 秒ずつ遅れていきます。`,
+        onceLate: (count: string, each: string) => `計算では、${count} 回空振りした後に、1 回だけ回り、その後は回りません。針は、1 秒ごとに ${each} 秒ずつ遅れていきます。`,
+        never: (each: string) => `計算では、この後は回りません。針は、1 秒ごとに ${each} 秒ずつ遅れていきます。`,
       },
       /** 平均の電流と、新しい電池での持ち。求められなければ null */
       draw: (now: readonly [current: string, years: string | null], usual: readonly [current: string, years: string | null]) =>
@@ -248,7 +275,7 @@ export const ja = {
       `1 ビート終わりました。テンプは衝撃で ${gained} もらい、解放に ${unlock}、摩擦に ${friction} 使いました（差し引き ${change}）。`,
     kicked: (energy: string) => `このビートの初めに、レバーにはじかれて ${energy} もらっています。`,
     freeBeat: (friction: string) => `テンプが次の折り返しに着きました。衝撃は無く、摩擦で ${friction} 失いました。`,
-    secondHand: (degrees: string) => `秒針は ${degrees}° 進みました。`,
+    secondHand: ({ degrees, backwards }: HandMove) => (backwards ? `秒針は、逆に ${degrees}° 回りました。` : `秒針は ${degrees}° 進みました。`),
     /** seconds が null なら、飛ぶ針が無い */
     jumped: (count: string, seconds: string | null) => `この間に、歯の欠けたところで ${count} 回飛び、${seconds === null ? 'ゼンマイが余分にほどけました（針は飛びません）' : `針が ${seconds} 秒ぶん余分に進みました`}。`,
     skip: (beats: string, reserve: readonly [string, string], amplitude: readonly [string, string]) =>
@@ -257,8 +284,8 @@ export const ja = {
     weakened: 'ゼンマイの力が弱まり、テンプが 1 ビートにもらう仕事が減ったので、振り角も下がりました。',
     wind: (teeth: number, turns: string, reserve: readonly [string, string], torque: readonly [string, string]) =>
       `角穴車を ${teeth} 歯（${turns} 巻き）回して、ゼンマイを巻きました。残量は ${reserve[0]} → ${reserve[1]} 巻き、トルクは ${torque[0]} → ${torque[1]} です。時計の時間は進みません。コハゼが角穴車の歯にかかり、ゼンマイが逆にほどけるのを止めています。`,
-    hands: (time: string) =>
-      `針を ${time} に合わせました。合わせるときは、筒カナが滑り、日の裏の歯車も針と一緒に回ります（「重ねる」の「分解」で見えます）。秒針も合わせますが、実物のこのしくみではできません。`,
+    /** turning は、針と一緒に回る歯車、second は、秒針があるか */
+    hands: (time: string, turning: Turning, second: boolean) => `針を ${time} に合わせました。${TURNING_JA[turning]}${second ? '秒針も合わせますが、実物のこのしくみではできません。' : ''}`,
     start: (angle: string, energy: string, first: string) =>
       `レバーが離れるときに、${angle}° のところで止まっていたテンプをはじきました。はじいたエネルギーは ${energy}、最初の振り角は ${first}° です（はじく強さは仮の値です）。`,
     softened: 'そのままの強さでは振れすぎるので、はじく強さを弱めています。',
@@ -309,7 +336,7 @@ export const ja = {
       still: 'いまは止まっているので、振り角も日差も動きません。',
       noImpulse: 'テンプは衝撃をもらっていないので、日差は出ません。',
       /** every が null なら、いつもの送りでないので、間隔は決まらない */
-      tooth: (gear: string, every: string | null) => `${gear}の歯を 1 枚欠きました。欠けたところに来るたびに${every === null ? '' : `（${every}ごと）`}、香箱の側が 1 歯ぶん飛びます。`,
+      tooth: (gear: string, every: string | null) => `${gear}の歯を 1 枚欠きました。欠けたところに来るたびに${every === null ? '' : `（約 ${every}ごと）`}、香箱の側が 1 歯ぶん飛びます。`,
       jumpingHands: (hands: string, seconds: string) => `飛ぶのは${hands}で、1 回に ${seconds} 秒ぶん進みます。`,
       unheard: 'チクタクの音は変わらないので、タイムグラファーでは分かりません。「針の飛び」と時計の時刻を見てください。',
       noHands: '針は飛びませんが、ゼンマイが余分にほどけるので、動く時間が短くなります。',
@@ -406,6 +433,7 @@ export const ja = {
     solid: '実線 このパルス',
     dashed: '破線 逆向きのとき（空振り）',
     dashedUsual: '破線 ふつうのとき',
+    noDashed: 'ふつうのときは計算できません',
     /** 補正の回路が、回ったかを見ている時間 */
     watching: '見分ける',
     milliseconds: (value: string) => `${value} ms`,
@@ -448,12 +476,17 @@ export const ja = {
     /** 実験の設定を変えてあるときと、空振りで針が遅れているときだけ出す（5.21） */
     trial: '実験',
     lost: '針の遅れ',
-    lostText: (seconds: string) => `${seconds} 秒`,
+    lostText: (seconds: string, count: string | null = null) => `${seconds} 秒${count === null ? '' : `（${count} 回）`}`,
     lostNote: '針を合わせてから、空振りのぶん',
     amplitude: '振り角',
     rate: '日差',
     rateText: (value: string) => `${value} 秒/日`,
     rateNote: 'いまのビートの長さから',
+    /** 分針が 1 時間に 1 回転しない機構だけに出す（5.22）。日差とは、足し合わせられない */
+    gears: '歯車の比によるずれ',
+    /** 1 日に 12 時間以上ずれるとき */
+    gearsTimes: (times: string) => `${times} 倍の速さ`,
+    gearsNote: 'テンプが正確なときの、分針のずれ',
     /** 片振りがあると、長いビートと短いビートが交互に来る */
     ratePairNote: 'いまと次のビートの、平均の長さから',
     reserve: 'ゼンマイの残量',
@@ -606,7 +639,9 @@ export const ja = {
       removedForGood: '開いた URL に、外す前の時計が書かれていないので、この部品は戻せません。「故障の無い時計を開く」で始め直します。',
       /** クオーツ */
       battery: '持ちは、この電流が続いた場合の、新しい電池での計算です。いまの電池の残りではありません。電圧は、時間がたっても変わらないものとし、電池の中の抵抗は入れていません。電圧は「試す」で下げられます。',
-      crystal: 'この振動が、時計の拍になります。25°C でちょうど合うように調整した時計とし、そこから離れると、寒くても暑くても遅れます。温度は「試す」で変えられます。',
+      /** turnover は、いちばん速く振れる温度。温度で変わらない水晶なら null */
+      crystal: (turnover: string | null) =>
+        `この振動が、時計の拍になります。${turnover === null ? '変わり方が 0 なので、温度で進み遅れは変わりません。' : `${turnover}°C でちょうど合うように調整した時計とし、そこから離れると、寒くても暑くても遅れます。`}温度は「試す」で変えられます。`,
       circuit: '水晶の振動を 2 で割ることを 15 回くり返し、1 秒に 1 回にします。ふつうは、そのたびに、コイルへ流す向きを入れ替えます。入れ替えないようにも、「試す」でできます。',
       coil: '電流を流すと磁力が出て、ステーターを通ってローターに届きます。インダクタンスは、実物では鉄心の磁気の飽和で変わりますが、この計算では一定としています。',
       stator: 'コイルの磁力をローターへ導きます。電流の無いときは、ローターの磁石と引き合って、決まった 2 つの向きのどちらかに止めます。止まる向きが、コイルの磁力の向きから傾いているので、回る向きが決まります。',
@@ -662,7 +697,7 @@ export const ja = {
     valueText: (level: number, effect: string) => `${level}、${effect}`,
     /** 外した部品の名前 */
     withoutPart: (name: string) => `${name}（外した）`,
-    barred: '故障の実験は、時計のモデルでできます。ストップウォッチには、故障を入れられません。',
+    barred: '故障の実験は、時計でできます。ストップウォッチには、故障を入れられません。',
     notice: (faults: string) => `故障あり: ${faults}`,
     open: '「試す」で見る',
     whirl: (list: string) => `速すぎて歯を描けない歯車（実際の速さ、毎秒の回転数）: ${list}`,
@@ -684,6 +719,7 @@ export const ja = {
       start: 'まだ 3 ビートの音がそろっていません。',
       changed: '故障を変えたか、時計を戻したか、巻いた直後です。3 ビートの音がそろうと、値が出ます。',
       stopped: '止まっているので、音がしません。',
+      'no-standard': '満巻きでも動き出さない機構なので、器械に入れる値（音の間にテンプの振れる角度）が決まらず、測れません。',
       'no-fork': 'アンクルが無いので、音がしません。',
       'no-click': '輪列を押す力が無いので、音がしません。',
     },
@@ -718,12 +754,18 @@ export const ja = {
     manual: 'コピーできませんでした。この欄の URL を選んで、コピーしてください。',
     field: 'いまの状態と見え方の URL',
     tooFar: 'ビート数が 10 億を超えているので、URL を作れません。',
+    /** 自分の機構と、共有された機構 */
+    preparing: 'URL を準備しています…',
+    tooLarge: 'この機構は大きくて、URL に収まりません。「作る」で、ファイルに書き出してください。',
+    cannotPack: 'このブラウザーでは、機構を入れた URL を作れません。「作る」で、ファイルに書き出してください。',
     close: '閉じる',
     problems: {
       unreadable: '共有された URL を読めませんでした（途中で切れたか、書き換えられています）。初めの状態を出しています。',
       newer: '共有された URL は、この画面より新しい版で作られています。ページを読み込み直してください。初めの状態を出しています。',
       'unknown-sample': '共有された URL のモデルが、この画面にはありません。初めの状態を出しています。',
       impossible: '共有された URL の値が、この時計ではありえない組み合わせです。初めの状態を出しています。',
+      unbuildable: '共有された URL の機構が、検査を通りません。初めの状態を出しています。',
+      'cannot-unpack': 'このブラウザーでは、機構の入った URL を開けません。初めの状態を出しています。',
     },
   },
   footer: '寸法と物理の値は、桁を合わせた仮の値で、実機の測定値ではありません。脱進機の図は、寸法を見やすく整えた模式図です。',

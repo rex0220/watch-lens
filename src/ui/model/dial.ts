@@ -1,10 +1,7 @@
-import { DIAL_SECONDS, dialSeconds, type HandKind, type Movement } from '../../engine';
+import { DIAL_SECONDS, dialSeconds, type HandKind, type Movement, SAME_CENTER } from '../../engine';
 import { DIAL_MARKS, extentOf, type Point, SCALE } from './geometry';
 
 // 文字盤と針（docs/architecture.md 5.6）。位置は、機構の軸の位置から決める。
-
-/** 秒針の軸と、文字盤の中心が同じとみなす距離（mm）。機構の検査（3.3）と同じ */
-const SAME_PLACE = 0.01;
 
 export interface DialHand {
   readonly kind: HandKind;
@@ -69,7 +66,7 @@ export function dialOf(movement: Movement): Dial {
   const away = second?.position ? Math.hypot(second.position.x, second.position.y) : 0;
   const reach = away * SCALE;
   const small =
-    second?.position && away > SAME_PLACE
+    second?.position && away > SAME_CENTER
       ? { center: [second.position.x * SCALE, second.position.y * SCALE] as const, radius: Math.min(radius * 0.23, reach * 0.47, radius * 0.97 - reach), scale: SECONDS }
       : null;
   const sizes: Readonly<Record<HandKind, readonly [length: number, width: number]>> = {

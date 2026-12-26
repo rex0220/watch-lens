@@ -235,10 +235,12 @@ describe('他人の作った URL の検査（SHR-02・5.9）', () => {
         '', 'v', 'v=1', '&', '=', '=1', 'a=b&c=d', `${URL_TEXT}&`, `&${URL_TEXT}`, `${URL_TEXT}&x=1`, `${URL_TEXT}&beat=8000`, `${URL_TEXT}&__proto__=1`,
         URL_TEXT.replace('&hands=48123456', ''), URL_TEXT.replace('&m=small-second-1', ''), URL_TEXT.replace('v=1&', ''), URL_TEXT.replaceAll('&', ';'), `${URL_TEXT}${' '.repeat(1000)}`,
         change('v', ''), change('v', '0'), change('v', '01'), change('v', '-1'), change('v', '1.0'), change('v', 'x'), change('v', '2'), 'v=2', change('v', '3'), 'v=3', change('v', '5'), 'v=5', change('v', '6'), 'v=6', 'v=4', 'v=4&anything=1', change('v', '7'), 'v=7', 'v=7&anything=1',
+        // 9〜11 は、機構をまるごと持つ版。展開してから decodeOwn で読む
+        ...['9', '10', '11'].flatMap((version) => [change('v', version), `v=${version}`, `v=${version}&anything=1`]),
         ...['', ' 8000', '+8000', '8e3', '08000', '8000.0', '0x1f40', '8000n', 'NaN', 'Infinity', '1e999', '-0', '%38000', '８０００'].map((value) => change('beat', value)),
         change('swing', '4.8301175988792140'), change('elapsed', '.5'), change('part', '1e-1'), change('stage', 'rest'),
       ],
-      newer: [change('v', '9'), change('v', '10'), 'v=9', 'v=9&anything=1'],
+      newer: [change('v', '12'), change('v', '100'), 'v=12', 'v=12&anything=1'],
       'unknown-sample': ['', 'small-second', 'small-second-2', 'toString', '__proto__', '<script>', 'small-second-1%20'].map((value) => change('m', value)),
       impossible: [
         change('beat', '-2'), change('beat', '0.5'), change('beat', '8001'), change('beat', '1000000002'), change('wound', '335'), change('wound', '339'), change('hands', '86400000'),

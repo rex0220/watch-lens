@@ -25,7 +25,7 @@ import {
 } from '../src/engine';
 import { isSampleId, sampleMovement } from '../src/samples';
 import { decodeShare, encodeShare } from '../src/share';
-import { bodyWith, compiled, randomNumbers, rejected, sample } from './helpers';
+import { bodyWith, compiled, placed, randomNumbers, rejected, sample } from './helpers';
 
 const D = 180 / Math.PI;
 const movement = sampleMovement('stopwatch-1');
@@ -107,7 +107,7 @@ describe('ストップウォッチの機構（SWT-01・5.16）', () => {
   it('部品の過不足と、つなぎ方の誤りを、まとめて返す', () => {
     const problems = (json: unknown): string[] => {
       const result = parseMovement(json);
-      return result.ok ? [] : result.diagnostics.map(({ code, where }) => `${code} ${where}`);
+      return result.ok ? [] : result.diagnostics.map(placed);
     };
     expect(problems(sample('stopwatch'))).toEqual([]);
     const without = (id: string) => changed((json) => (json.parts = json.parts.filter((part: { id: string }) => part.id !== id)));

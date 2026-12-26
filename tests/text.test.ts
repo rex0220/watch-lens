@@ -55,7 +55,8 @@ describe('2 つの言語の辞書（UI-04）', () => {
     const missing = (text: Text) =>
       [text.span, text.controls, text.scene, text.happening, text.watch, text.meters, text.energy, text.part, text.parts].flatMap((part) =>
         Object.entries(part).flatMap(([key, make]) => {
-          if (typeof make !== 'function' || key === 'direction') return [];
+          // 秒針の動きと、針と一緒に回る歯車は、文字でなく値で渡す。別のテストで確かめる
+          if (typeof make !== 'function' || key === 'direction' || (part === text.happening && ['secondHand', 'hands'].includes(key))) return [];
           // 終わりの引数が、言い方を替えるだけの印（真か偽）なら、値は書かない
           const count = make.length - (['rest', 'turned', 'residual'].includes(key) ? 1 : 0);
           // 前と後の組を渡すところは、組で渡す

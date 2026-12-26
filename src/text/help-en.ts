@@ -4,7 +4,7 @@ import type { HelpTexts } from './help-ja';
 
 export const helpEn: HelpTexts = {
   open: 'Help',
-  titles: { learn: 'Help (Learn)', lab: 'Help (Lab)', enjoy: 'Help (Watch)', stopwatch: 'Help (Stopwatch)', quartz: 'Help (Quartz)', quartzLab: 'Help (Quartz Lab)' },
+  titles: { learn: 'Help (Learn)', lab: 'Help (Lab)', build: 'Help (Build)', enjoy: 'Help (Watch)', stopwatch: 'Help (Stopwatch)', quartz: 'Help (Quartz)', quartzLab: 'Help (Quartz Lab)' },
   close: 'Close',
   tabList: 'Help topics',
   tabs: { start: 'Getting started', screen: 'Reading the screen', time: 'Moving time', models: 'Models and sharing', parts: 'What the parts do', words: 'Watch terms' },
@@ -13,6 +13,7 @@ export const helpEn: HelpTexts = {
     intro: {
       learn: 'See how force travels through a mechanical watch and moves its hands, one beat at a time. One beat is a single “tick” or “tock”. Try these steps in order.',
       lab: 'Put faults into a watch and see how its swing, its timekeeping and its ticking change. Try these steps in order.',
+      build: 'Copy a model, change its values and run it as your own watch. You can find out, for example, how far the time drifts when one gear has one tooth fewer. Try these steps in order.',
       enjoy: 'When you choose [Watch], the hands are set to the current time and the watch runs at real speed. You can also change the speed or pause it.',
       stopwatch: 'This is a mechanical stopwatch. The button at the left end of the controls changes with each press: [Start] → [Stop] → [Back to 0]. A measurement keeps running while this help is open.',
       quartz: 'This is a battery-powered quartz watch with hands. It counts the vibrations of a crystal and turns its motor just once a second. Here that one second is one beat. Try these steps in order.',
@@ -21,6 +22,7 @@ export const helpEn: HelpTexts = {
     before: {
       learn: 'The steps assume a model you have just chosen. If the watch is running, press [Pause]. [Reset] takes you back to the initial state (the history is lost). If you opened a shared URL, [Reset] takes you back to the state in that URL. Instead, choose another watch under [Model] and then this one again.',
       lab: 'If the watch is running, press [Pause]. Then press [Reset] to start with no faults and no history. If you opened a shared URL, [Reset] takes you back to the state in that URL. Instead, choose another watch under [Model] and then this one again.',
+      build: 'The steps assume that you have just copied [Small seconds]. Choose [Small seconds] in the box to the left of [Copy], then press [Copy]. [Undo] takes you back to your previous draft.',
       stopwatch: 'If the button at the left end does not say [Start], press it until it does (the measured time is lost).',
       quartz: 'The steps assume that you are in [Learn] and have just chosen this model. If the watch is running, press [Pause]. [Reset] takes you back to the initial state (the history is lost). If you opened a shared URL, [Reset] takes you back to the state in that URL. Instead, choose another watch under [Model] and then [Quartz] again.',
       quartzLab: 'If the watch is running, press [Pause]. Then press [Reset] to start with the usual settings and no history. If you opened a shared URL, [Reset] takes you back to the state in that URL. Instead, choose another watch under [Model] and then [Quartz] again.',
@@ -44,6 +46,15 @@ export const helpEn: HelpTexts = {
         ['Choose [Fourth wheel] under [Wheel to break a tooth off], press [Break a tooth], then [1 h] next to [Advance]', 'The hands jump each time the gap comes round, about once a minute. [Hand jumps] shows how often and by how much. The sound does not change, so the dots do not show it.'],
         ['Press [Back to before the faults], then [Remove fork] and [Run]', 'Nothing holds the teeth any more, so the gears keep racing until the mainspring has run down.'],
         ['Press [Restore fork]', '[Remove fork] has changed to [Restore fork]. It takes the watch back to before the fork was removed. If the watch is running, it keeps running.'],
+      ],
+      build: [
+        ['Choose [Third wheel] in the list under [Parts]', 'The values of the two gears on the arbor of the third wheel appear. You can also click a gear in the drawing.'],
+        ['Press “−” once for the gear with 75 teeth', 'It now has 74 teeth. [Checks] says that the gear ratios alone make the watch gain 19 min 28 s per day. In [Figures of the movement], ● marks the values that differ from the model you copied.'],
+        ['Press [Run this movement]', 'You move to [Learn], where the watch you made starts from its initial state. It is also added to the list under [Model] in the title bar.'],
+        ['Press [1 day] next to [Advance]', 'One day of beats moves the watch on by 24 hours and about 19 and a half minutes, so [Time on the watch] ends up about 19 and a half minutes past the initial 10:08:00. [Drift from gear ratios] shows this daily drift in seconds. The gain or loss from the balance is separate and is shown in [Rate].'],
+        ['Choose [Build] and press [Undo]', 'The gear has 75 teeth again. The watch that is running keeps its 74 teeth until you press [Run this movement] once more.'],
+        ['Choose [Balance] and set “Moment of inertia” to 2e-9', 'The balance becomes heavier and swings less, so [Amplitude when fully wound] in [Figures of the movement] changes. This needs a long calculation, so it appears a little after you stop typing.'],
+        ['Choose [JSON]', 'The contents of the movement appear as text. This is where you add, remove or reconnect parts. The values you changed under [Parts] are here too.'],
       ],
       enjoy: [
         ['Choose [Dial], [Escapement] or another view', 'The drawing changes. With [Overlay] and [Gear train] you can also choose [3D] or [Exploded].'],
@@ -84,7 +95,7 @@ export const helpEn: HelpTexts = {
     notes: [
       'Close this help to try a step, then open it again to go on from where you were.',
       'With [One screen] in a narrow window, [Reset], [Speed], [Advance], [Real time] and others are under [More controls].',
-      '[Learn], [Lab], [Watch], the stopwatch and the quartz watch each have their own steps. Switch first, then open this help to see them.',
+      '[Learn], [Lab], [Build], [Watch], the stopwatch and the quartz watch each have their own steps. Switch first, then open this help to see them.',
     ],
   },
   screen: {
@@ -121,6 +132,17 @@ export const helpEn: HelpTexts = {
       trial: ['[Experiments]', 'Change the settings here. [Battery wear] lowers the voltage, [Gear train load] makes the rotor harder to turn, and [Temperature (°C)] changes the frequency of the crystal. [Pulse] is how long the voltage lasts; with [Short + correction], a long pulse is sent again only when the rotor did not turn. If [Pulse direction] is [Always the same], the rotor can turn once at most; after that, the pulses only push it back. [Catch the train once] makes the gear train heavier for the next beat only; press it again to cancel. Changes normally take effect from the next pulse. If you make one after the pulse has started, the panel says [Takes effect from the next beat.] While it does, anything else you change also waits for the next beat, even if you go back to [Count]. After a change, the panel compares the average current and the battery life with the usual settings, as they would be if you kept the new ones. [Back to usual] does not move the hands back to the right time.'],
       pulses: ['[Pulse record]', 'Each mark is one beat: ● turned, × missed, ▲ turned after a second pulse. The newest is at the bottom right, and the record covers the 60 beats up to the current position. [Hands behind] is the seconds lost to missed steps since the hands were last set; [Real time] returns it to 0. If you press it after a missed step, the next pulse may still have the wrong direction, and the hands fall 1 s behind at once. With settings that let the rotor turn, press it again after that to set them right.'],
       trialNotice: ['“Experiment: …”', 'Appears while there are still changed settings. Press it to go to [Lab].'],
+      run: ['[Run this movement]', 'Runs the draft as [My movement]. It opens in [Learn] from its initial state. Changing the draft afterwards does not change the watch that is running until you press this again. It is not available while the checks fail; a button next to it then takes you to the reason.'],
+      undo: ['[Undo], [Redo]', 'Goes back and forth through up to 200 changes to the draft. Everything you type before leaving a box counts as one change. {Z} with {Ctrl} or {⌘} also goes back.'],
+      copy: ['[Copy]', 'Makes the model chosen in the box on the left, or the movement you are running, your draft. The figures are then compared with that model. The stopwatch cannot be copied.'],
+      draft: ['The [Watch] drawing', 'The initial state of the draft. It does not move. While the checks fail, the last movement that passed them is shown dimmed.'],
+      contents: ['[Parts]', 'Choose a part in the drawing, or its name in the list, to change its values. The allowed range is under each box. The module (the size of the teeth) is changed for all the gears that mesh together.'],
+      json: ['[JSON]', 'Edit the contents of the movement as text, or paste them in. This is where you add, remove or reconnect parts.'],
+      ask: ['[Ask an AI]', 'Copies instructions that let an AI of your choice write a movement. They include the current movement and the results of the checks. Paste the JSON you get back into [JSON]. Nothing is sent from this page.'],
+      checks: ['[Checks]', 'Whether the movement can run, and what was found. It cannot run with an “Error” or an “Unsupported”; it can with only “Caution”. Press an item to go to its box or to its line in the JSON. If the arbor of the hour or second hand is off center and this can be corrected, a button to center it appears too.'],
+      figuresOf: ['[Figures of the movement]', 'The calculated values, next to those of the model you last copied. ● marks the ones that differ. The amplitude and the time until the watch stops are calculated after you stop typing.'],
+      files: ['[Export to file], [Import from file]', 'Saves the draft as a JSON file, and reads one. Nothing is sent anywhere. [Undo] takes back what you imported.'],
+      saved: ['Saving of the draft', 'One draft is saved in this browser every time you change it, so you can go on from there next time. A notice appears if it was changed in another tab or could not be saved.'],
     },
   },
   time: [
@@ -203,7 +225,8 @@ export const helpEn: HelpTexts = {
     {
       heading: 'What is lost and what is kept',
       rows: [
-        ['The state of the watch and the history', 'Lost when you change the model, or close or reload the page. To keep a state, make a link with [Copy URL].'],
+        ['The state of the watch and the history', 'Lost when you change the watch, or close or reload the page. To keep a state, make a link with [Copy URL].'],
+        ['Your draft of a movement', 'One movement that you changed in [Build] stays in this browser. [My movement] and [Shared movement] in the list under [Model] are lost when you reload the page. To keep several, use [Export to file]; to give one to someone else, use [Copy URL]. The link contains the whole movement. If it is too large for a link, you are told so.'],
         ['Your settings', 'The browser remembers the language, [One screen] or [All panels], and whether the sound is on and which one it is.'],
       ],
     },

@@ -1,13 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { parseMovement } from '../src/engine';
-import { fixed, gear, machine, mesh, sample } from './helpers';
+import { fixed, gear, machine, mesh, placed, sample } from './helpers';
 
 /** 診断を「コード 場所」にして返す。通れば空。 */
 const problems = (json: unknown): string[] => {
   const result = parseMovement(json);
-  if (result.ok) return [];
-  for (const { message } of result.diagnostics) expect(message).not.toBe(''); // 理由も示す（MOV-03）
-  return result.diagnostics.map(({ code, where }) => `${code} ${where}`);
+  return result.ok ? [] : result.diagnostics.map(placed);
 };
 /** 見本を書き換えて、診断を返す。 */
 // oxlint-disable-next-line typescript/no-explicit-any -- JSON をわざと壊すため
