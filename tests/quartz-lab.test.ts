@@ -3,15 +3,15 @@ import { describe, expect, it } from 'vitest';
 import {
   consumptionOf, DIAL_RANGE, DRIVES, initialState, inspect, NO_TRIAL, quartzBeat, type QuartzBeat, quartzOf, SNAGS, type State, type Trial, type TrialChange, TURNED_CURRENT,
 } from '../src/engine';
-import { AHEAD, outlookOf, pulsedMany, type QuartzHappening, quartzScene, usualDraw } from '../src/explain/quartz';
+import { AHEAD, outlookOf, pulsedMany, type QuartzHappening, quartzScene, trialChanged, usualDraw } from '../src/explain/quartz';
 import { sampleMovement } from '../src/samples';
 import { drawText, type Language, LANGUAGES, tellHappening, tellScene, textsFor } from '../src/text';
 import { digits, fixed, withUnit } from '../src/text/format';
 import { comparedWave, PLOT, plotAt, WAVE, waveOf } from '../src/ui/model/motor';
 import { partDetails } from '../src/ui/model/part-details';
 import { bodyKey } from '../src/ui/model/parts';
-import { createPlayer, type QuartzPlayer } from '../src/ui/model/player';
-import { PER_ROW, placeOfMark, pulseRecord, RECORDED } from '../src/ui/model/pulses';
+import { createPlayer, type QuartzPlayer, shareAt } from '../src/ui/model/player';
+import { lostAt, PER_ROW, placeOfMark, pulseRecord, RECORDED } from '../src/ui/model/pulses';
 import { fresh, openShared, shareText } from '../src/ui/model/shared-look';
 import { storyOf } from '../src/ui/model/story';
 import { dialEffect, drawsOf, trialNames, trialShown } from '../src/ui/model/trial';
@@ -66,6 +66,8 @@ describe('段階の解説（QTZ-16）', () => {
     '待つ 空振りし、次は向きが合う': [4, beatOf({}, REVERSED), late],
     '待つ 回ったが、向きを入れ替えない': [4, beatOf({ alternate: false }), late],
     '押す 向きは合うが、山を越えない': [1, beatOf({ drive: 'narrow', snag: 'light' })],
+    '押す 90° のすぐ手前で電圧が切れる（整数に丸めると 90°）': [1, beatOf({ battery: 5, load: 3 })],
+    '収まる 180° をわずかに行き過ぎる（整数に丸めると 180°）': [2, beatOf({ battery: 3, load: 4 })],
     '収まる 回るが、行き過ぎない（輪列が重いとき）': [2, beatOf({ load: 5 })],
     '収まる 向きが合わない': [2, beatOf({}, REVERSED)],
     '収まる 補正がある。上の文に続けて書く': [2, beatOf({ drive: 'checked' })],
@@ -107,7 +109,13 @@ describe('段階の解説（QTZ-16）', () => {
         if (drive.tale === 'short') expect([push.aligned, pulse.first.farthest < 90, drive.farthest]).toEqual([true, true, pulse.first.farthest]);
         if (drive.tale === 'back') expect([push.aligned, pulse.step, Math.round(drive.pushed) > 0]).toEqual([false, 0, true]);
         expect(settle.tale === 'settle').toBe(pulse.step === 1 && !pulse.resent);
-        if (settle.tale === 'settle') expect(settle.beyond ? settle.farthest > 180 : Math.abs(settle.farthest - 180) < 0.5).toBe(true);
+        // 丸める前の角度と合うことを書く
+        if (drive.tale === 'over' || drive.tale === 'coast') expect(/切れ/.test(tellScene(drive, ja))).toBe(pulse.first.cut < 90);
+        expect(tellScene(drive, ja)).not.toContain('90° まで');
+        if (settle.tale === 'settle') {
+          const words = tellScene(settle, ja);
+          expect([settle.beyond, words.includes('行き過ぎずに'), words.includes('わずかに'), words.includes('180° まで')]).toEqual([pulse.farthest > 180, pulse.farthest <= 180, pulse.farthest > 180 && pulse.farthest < 180.5, false]);
+        }
         expect(tellScene(settle, ja).includes('（空振り）')).toBe(pulse.step === 0 && !pulse.resent);
         // 見た電流と、送り直したことが合う
         if ('watched' in settle && settle.watched !== null) expect(settle.watched.seen > TURNED_CURRENT).toBe(!pulse.resent);
@@ -126,6 +134,11 @@ describe('設定を変えたことの解説（QTZ-16）', () => {
   it('この後どうなるかは、先に 40 ビート動かした結果と合う。どの組み合わせでも、4 ビート目からは同じ結果が続く', () => {
     const { outlook: t } = ja.trial.told;
     const kinds = new Map<string, Trial>();
+    /** 結果の並びと、その文 */
+    const SENTENCES: readonly (readonly [RegExp, (missed: string) => string])[] = [
+      [/^o+$/, () => t.turns], [/^ro+$/, () => t.saved], [/^r+$/, () => t.resends], [/^x+$/, () => t.never], [/^[or]x+$/, () => t.once],
+      [/^x+[or]x+$/, t.onceLate], [/^x+o+$/, t.late], [/^x+r+$/, t.lateResends],
+    ];
     for (const trial of GRID) {
       for (const aligned of [true, false]) {
         const state = stateOf(trial, aligned ? {} : REVERSED);
@@ -146,7 +159,8 @@ describe('設定を変えたことの解説（QTZ-16）', () => {
         const count = (which: RegExp): number => first.match(which)?.length ?? 0;
         expect([missed, turned, resent]).toEqual([count(/x/g), count(/[or]/g), count(/r/g)]);
         expect(first.length).toBeLessThan(AHEAD / 2);
-        if (steady === 'misses') expect(turned).toBeLessThanOrEqual(1);
+        const [, sentence] = SENTENCES.find(([shape]) => shape.test(results))!;
+        expect([results, tellHappening(trialChanged(movement, { type: 'battery', value: trial.battery }, state, false), ja)[1]]).toEqual([results, sentence(String(/^x*/.exec(results)![0].length))]);
         kinds.set(`${steady} ${missed} ${turned} ${resent}`, trial);
       }
     }
@@ -182,7 +196,7 @@ describe('設定を変えたことの解説（QTZ-16）', () => {
     expect(told(change({ type: 'temperature', value: 10 }, { type: 'load', value: 1 }, { type: 'temperature', value: 25 }))).toEqual([t.temperature('25', '0.00 秒/日')]);
   });
 
-  it('「ふつうに戻す」は、遅れの残ることを書く。パルスの後に変えたときは、次のパルスから効くと書く', () => {
+  it('「ふつうに戻す」は、遅れの残ることを書く。パルスの後に変えたときは、次のビートから効くと書く', () => {
     const { told: t } = ja.trial;
     const player = change({ type: 'snag', value: 'strong' });
     steps(player, 2);
@@ -200,13 +214,46 @@ describe('設定を変えたことの解説（QTZ-16）', () => {
     expect([en.trial.told.keepsLost('2').includes(en.controls.sync), en.trial.told.look.uses.includes(en.fit.valueNames.energy), en.trial.told.look.way.includes(en.stage.names.drive)]).toEqual([true, true, true]);
   });
 
-  it('どの組み合わせでも、両方の言語で、値の抜けた文が出ない', () => {
+  it('パルスの後に変えて取りやめたら、終わったビートの引っかかりを、これからのことに入れない', () => {
+    const { told: t } = ja.trial;
+    // 押し直して回ったビートの後で、強く引っかけて、取りやめる
+    const saved = change({ type: 'drive', value: 'checked' }, { type: 'snag', value: 'light' });
+    saved.goToStage(4);
+    saved.setTrial({ type: 'snag', value: 'strong' });
+    expect(told(saved).slice(0, 3)).toEqual([t.snag.strong('600 nN·m'), t.later, t.outlook.late('2')]);
+    saved.setTrial({ type: 'snag', value: 'none' });
+    expect(told(saved)).toEqual([t.snag.none, t.later, t.outlook.turns, expect.stringContaining('1.1 µA')]);
+    // もう空振りしたビートの後で、設定を変えて戻す。これからの空振りは、向きの合わない 1 回だけ
+    const missed = change({ type: 'snag', value: 'strong' });
+    missed.goToStage(4);
+    missed.setTrial({ type: 'battery', value: 10 });
+    expect(told(missed)[2]).toBe(t.outlook.never);
+    missed.setTrial({ type: 'reset' });
+    expect(told(missed)).toEqual([t.reset, t.keepsLost('1'), t.later, t.outlook.late('1')]);
+    steps(missed, 3);
+    expect(quartzOf(missed.record.state).lost).toBe(2);
+  });
+
+  it('待っている設定があるまま、数えるところへ戻って変えても、次のビートから効くと書く', () => {
+    const { told: t } = ja.trial;
+    const player = make();
+    player.goToStage(2);
+    player.setTrial({ type: 'snag', value: 'strong' });
+    player.goToStage(0);
+    expect(trialShown(player)).toEqual({ trial: { ...NO_TRIAL, snag: 'strong' }, waiting: true });
+    player.setTrial({ type: 'load', value: 1 });
+    expect([trialShown(player), told(player)[1], told(player)[2]]).toEqual([{ trial: { ...NO_TRIAL, snag: 'strong', load: 1 }, waiting: true }, t.later, t.outlook.late('2')]);
+    steps(player, 4);
+    expect(pulseRecord(player).marks).toEqual(['turned', 'missed', 'missed', 'turned']);
+  });
+
+  it('でたらめに選んだ 300 通りで、両方の言語で、値の抜けた文が出ない', () => {
     const random = randomNumbers(18);
     for (let i = 0; i < 300; i += 1) {
-      const trial = GRID[Math.floor(random() * GRID.length)]!;
+      const trial = { ...GRID[Math.floor(random() * GRID.length)]!, temperature: -10 + 5 * Math.floor(random() * 15) };
       const player = make();
       if (random() < 0.5) player.goToStage(Math.floor(random() * 3));
-      for (const type of ['drive', 'battery', 'load', 'alternate', 'snag'] as const) player.setTrial({ type, value: trial[type] } as TrialChange);
+      for (const type of (['drive', 'battery', 'load', 'alternate', 'snag', 'temperature'] as const).slice(0, 5 + Math.round(random()))) player.setTrial({ type, value: trial[type] } as TrialChange);
       if (random() < 0.3) steps(player, 3);
       for (const language of languages) {
         const text = textsFor(language, 'quartz');
@@ -247,11 +294,90 @@ describe('まとめて進めた後と、1 ビート終えた後（QTZ-12・QTZ-1
         sum.resent += beat.pulse.resent ? 1 : 0;
         state = beat.next;
       }
-      const many = pulsedMany(movement, from, state) as Extract<QuartzHappening, { kind: 'pulses' }>;
+      const many = pulsedMany(movement, [from], state) as Extract<QuartzHappening, { kind: 'pulses' }>;
       expect([many.beats, many.missed, many.resent, many.lost]).toEqual([beats, sum.missed, sum.resent, quartzOf(state).lost]);
       expect(many.battery / sum.battery).toBeCloseTo(1, 10);
       expect(many.used / (sum.charge / (28e-3 * 3600))).toBeCloseTo(1, 10);
     }
+  });
+
+  it('過去から進めて、設定を変えた記録や、針を合わせた記録を通っても、通ったとおりに数える', () => {
+    const skip = (player: QuartzPlayer, seconds: number) => {
+      player.skip(seconds);
+      while (player.motion === 'skip') player.advance(1, always);
+      const { happening } = storyOf(player);
+      return happening as Extract<QuartzHappening, { kind: 'pulses' }>;
+    };
+    const first = make();
+    first.step();
+    first.setTrial({ type: 'battery', value: 10 });
+    first.step();
+    first.seek(0);
+    expect(skip(first, 60)).toMatchObject({ beats: 60, missed: 59, resent: 0, lost: 59, steady: false });
+    // でたらめな操作の記録を作り、初めに戻って進める。1 ビートずつ足したものと比べる
+    const random = randomNumbers(20);
+    let [passed, missed] = [0, 0];
+    for (let i = 0; i < 40; i += 1) {
+      const player = make();
+      for (let n = 0; n < 12; n += 1) {
+        const turn = random();
+        if (turn < 0.5) steps(player, 1 + Math.floor(random() * 3));
+        else if (turn < 0.65) player.goToStage([0, 1, 2, 4][Math.floor(random() * 4)]!);
+        else if (turn < 0.8) player.sync(Math.floor(random() * 86_400_000), false);
+        else {
+          const trial = GRID[Math.floor(random() * GRID.length)]!;
+          const type = (['battery', 'load', 'drive', 'alternate', 'snag'] as const)[Math.floor(random() * 5)]!;
+          player.setTrial({ type, value: trial[type] } as TrialChange);
+        }
+        player.pause();
+      }
+      const { position } = player.record;
+      player.seek(0);
+      const many = skip(player, 60);
+      expect(player.record.position).toBeGreaterThan(position);
+      const sum = { beats: 0, battery: 0, missed: 0, resent: 0 };
+      // 初めに操作の記録があれば、そこを通り過ぎてから、進めた数を数え始める
+      const [start] = player.skippedThrough!;
+      const all = player.recentBeats(1e9).map(({ state }) => state);
+      const states = all.slice(all.indexOf(start!));
+      for (const [at, state] of states.slice(0, -1).entries()) {
+        if (states[at + 1]!.beat === state.beat) {
+          passed += 1;
+          continue;
+        }
+        const beat = quartzBeat(movement, state);
+        sum.beats += 1;
+        sum.battery += consumptionOf(movement, beat).battery;
+        sum.missed += 1 - beat.pulse.step;
+        sum.resent += beat.pulse.resent ? 1 : 0;
+      }
+      missed += sum.missed;
+      expect([many.beats, many.missed, many.resent]).toEqual([sum.beats, sum.missed, sum.resent]);
+      expect(many.battery / sum.battery).toBeCloseTo(1, 10);
+    }
+    expect([passed > 40, missed > 40]).toEqual([true, true]);
+  });
+
+  it('「変わりません」は、電気の使い方も温度も、ずっと同じだったときだけ', () => {
+    const skip = (player: QuartzPlayer): string => {
+      player.skip(60);
+      while (player.motion === 'skip') player.advance(1, always);
+      return told(player).join('');
+    };
+    expect(skip(make())).toContain(ja.pulse.unchanged);
+    const narrow = make();
+    narrow.setTrial({ type: 'drive', value: 'narrow' });
+    expect(skip(narrow)).toContain(ja.pulse.unchanged);
+    // 初めのビートだけが違う: パルスの後に変えた、1 回だけ引っかけた（太いパルスなので、空振りしない）
+    for (const change of [{ type: 'drive', value: 'narrow' }, { type: 'temperature', value: 60 }] as const) {
+      const player = make();
+      player.goToStage(1);
+      player.setTrial(change);
+      expect(skip(player)).not.toContain(ja.pulse.unchanged);
+    }
+    const snagged = make();
+    snagged.setTrial({ type: 'snag', value: 'light' });
+    expect([skip(snagged).includes(ja.pulse.unchanged), pulseRecord(snagged).marks.every((mark) => mark === 'turned')]).toEqual([false, true]);
   });
 
   it('1 日進めても、すぐに求まり、空振りした回数と遅れを書く', () => {
@@ -299,6 +425,43 @@ describe('パルスの記録（QTZ-14）', () => {
     player.setTrial({ type: 'snag', value: 'strong' });
     player.goToStage(4);
     expect([marks(player), pulseRecord(player).resent, pulseRecord(player).lost]).toEqual(['ooxxorx', 2, 3]);
+  });
+
+  it('パルスの前で「実時間」を何度押しても、60 ビートぶんを出す', () => {
+    const player = make();
+    player.setTrial({ type: 'snag', value: 'strong' });
+    for (let i = 0; i < 60; i += 1) {
+      for (let n = 0; n < 2; n += 1) {
+        player.moveTo(0.15);
+        player.sync(36_000_125, false);
+        player.pause();
+      }
+      steps(player, 1);
+    }
+    expect([player.record.state.beat, player.record.position, marks(player)]).toEqual([60, 181, `xx${'o'.repeat(58)}`]);
+  });
+
+  it('針の遅れは、「待つ」に入ったら増える。戻れば減る。解説の「残ります」も、同じ値（QTZ-12・QTZ-14）', () => {
+    const { told: t } = ja.trial;
+    const player = make();
+    player.setTrial({ type: 'snag', value: 'strong' });
+    player.goToStage(1);
+    player.setTrial({ type: 'reset' }); // 引っかかりは、もう使ったので、変わらない
+    player.setTrial({ type: 'load', value: 1 });
+    player.setTrial({ type: 'reset' });
+    const shown = () => [lostAt(player), pulseRecord(player).lost, told(player).find((line) => line.includes('残ります')) ?? null];
+    for (const [stage, lost] of [[0, 0], [1, 0], [2, 0], [4, 1], [2, 0], [4, 1]] as const) {
+      player.goToStage(stage);
+      expect([stage, ...shown()]).toEqual([stage, lost, lost, lost === 0 ? null : t.keepsLost('1')]);
+    }
+    // 境目の直前・ちょうど・直後
+    const { from } = player.beat.segments[4]!;
+    for (const [seconds, lost] of [[from - 1e-6, 0], [from, 1], [from + 1e-6, 1]] as const) {
+      player.moveTo(shareAt(player.beat, seconds));
+      expect([player.seconds, lostAt(player)]).toEqual([expect.closeTo(seconds, 9), lost]);
+    }
+    player.step();
+    expect(lostAt(player)).toBe(1);
   });
 
   it('位置を戻しても、枝分かれしても、先の記録を含まない', () => {
@@ -349,7 +512,7 @@ describe('パルスの記録（QTZ-14）', () => {
 });
 
 describe('電流の線の比べ方（QTZ-14）', () => {
-  it('ふつうに回ったビートは、向きの合わないパルスと比べる。設定を変えたか空振りしたビートは、同じ出し方の、ふつうのときと比べる', () => {
+  it('電圧も重さもふつうで、向きの合うビートは、向きの合わないパルスと比べる。ほかは、同じ出し方の、ふつうのときと比べる', () => {
     for (const drive of DRIVES) {
       const usual = beatOf({ drive });
       expect(comparedWave(movement, usual)).toEqual({ dashed: { ...usual.push, aligned: false, resend: null }, against: 'reversed', reach: WAVE });
@@ -358,11 +521,11 @@ describe('電流の線の比べ方（QTZ-14）', () => {
         expect(comparedWave(movement, beat)).toEqual({ dashed: usual.push, against: 'usual', reach: beat.pulse.resent ? WAVE * 2 : WAVE });
       }
     }
-    // 温度は、電流に関わらない
-    expect(comparedWave(movement, beatOf({ temperature: 60 })).against).toBe('reversed');
+    // 温度と、入れ替えるかどうかは、そのビートの電流に関わらない
+    for (const trial of [{ temperature: 60 }, { alternate: false }]) expect(comparedWave(movement, beatOf(trial)).against).toBe('reversed');
   });
 
-  it('どの設定の線も、図の縦の幅に収まる。押し直すビートでは、横軸が 62.5 ミリ秒', () => {
+  it('電池と重さが 0・5・10 の、どの組み合わせの線も、図の縦の幅に収まる（すべての目盛りの電流は quartz-grid.ts）。押し直すビートでは、横軸が 62.5 ミリ秒', () => {
     const done = new Set<unknown>();
     let [least, most] = [0, 0];
     for (const trial of GRID) {

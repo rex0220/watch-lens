@@ -5,6 +5,7 @@ import {
   beatsLeft,
   breakable,
   changeFault,
+  changeTrial,
   clockAfter,
   clockJumped,
   clockRun,
@@ -12,6 +13,7 @@ import {
   compileMovement,
   consumptionOf,
   createSession,
+  DIAL_RANGE,
   driftAt,
   type FaultChange,
   initialState,
@@ -19,6 +21,7 @@ import {
   isUnwound,
   jumpsAt,
   type Movement,
+  NO_TRIAL,
   parseMovement,
   placeOf,
   poseAt,
@@ -28,6 +31,7 @@ import {
   type Push,
   QUARTZ_PHASES,
   type QuartzBeat,
+  type QuartzMovement,
   quartzOf,
   quartzRun,
   ratchetTeeth,
@@ -43,6 +47,7 @@ import {
   springTorque,
   type State,
   toNumber,
+  trialEffect,
   turnAt,
   windMainspring,
 } from '../src/engine';
@@ -151,7 +156,7 @@ describe('クオーツの機構（QTZ-01）', () => {
   it('使えない値は断る', () => {
     const at = (id: string): number => sample('quartz').parts.findIndex((each: { id: string }) => each.id === id);
     const cases: readonly (readonly [id: string, field: string, values: readonly unknown[]])[] = [
-      ['battery', 'voltage', [0, -1, '1.55', null]],
+      ['battery', 'voltage', [0, 0.74, 0.79, -1, '1.55', null]],
       ['battery', 'capacity', [0, -28]],
       ['crystal', 'frequency', [0, 32_767, 32_768.5, '32768']],
       ['circuit', 'pulse', [0, 1.5, -1]],
@@ -176,6 +181,15 @@ describe('モーターの検査（QTZ-02・QTZ-04）', () => {
     for (const [id, change] of Object.entries(changes)) Object.assign(json.parts.find((each: { id: string }) => each.id === id), change);
   };
   const WHERE = 'battery, crystal, circuit, coil, stator, rotor';
+  /** 検査を通るはずの、値を変えた機構 */
+  const compiled = (change: ReturnType<typeof altered>): QuartzMovement => {
+    const json = sample('quartz');
+    change(json);
+    const parsed = parseMovement(json);
+    const made = parsed.ok ? compileMovement(parsed.definition) : null;
+    if (made?.ok !== true || made.movement.kind !== 'quartz') throw new Error('機構の検査を通りません');
+    return made.movement;
+  };
 
   it('範囲の中の値でも、決まった刻みで計算できない組み合わせは断る', () => {
     const cases: readonly Readonly<Record<string, object>>[] = [
@@ -188,9 +202,30 @@ describe('モーターの検査（QTZ-02・QTZ-04）', () => {
     for (const change of cases) expect([change, problems(altered(change))]).toEqual([change, [`unsolved-motor ${WHERE}`]]);
   });
 
+  it('ふつうのパルスでは合っても、実験の条件で収支が合わなくなる機構は、合わない結果を返さずに例外にする', () => {
+    // 磁石の止まりを弱くした時計。機構の検査は通るが、重い輪列を押し直すと、1/8 秒では収まらない
+    const weak = compiled(altered({ stator: { detent: 1e-7 } }));
+    const push: Push = { voltage: 1.55, load: 3e-8 + 480e-9 + 600e-9, aligned: true, width: 128, resend: 256 };
+    expect(pulseOf(weak, USUAL).step).toBe(1);
+    expect(() => pulseOf(weak, push)).toThrow('決まった刻みでは計算できません');
+    expect(() => pulseOf(weak, push)).toThrow('決まった刻みでは計算できません'); // 使い回しにも残さない
+    const heavy = [{ type: 'load', value: 10 }, { type: 'drive', value: 'checked' }, { type: 'snag', value: 'strong' }] as const;
+    expect(() => beatFrom(weak, heavy.reduce((state: State, change) => changeTrial(state, 0, change), initialState(weak)))).toThrow('決まった刻みでは計算できません');
+  });
+
+  it('電池は 0.8 V から。実験でいちばん減らしても、電圧は 0 より大きい', () => {
+    expect(trialEffect({ ...NO_TRIAL, battery: DIAL_RANGE.battery.most }).drop).toBeCloseTo(0.74, 12);
+    expect(problems(altered({ battery: { voltage: 0.79 } })).length).toBe(1);
+    // 0.8 V でも回るようにした時計。いちばん減らすと 0.06 V で、回らないが、電流は正の値
+    const k = 0.8 / 1.55;
+    const low = compiled(altered({ battery: { voltage: 0.8 }, coil: { resistance: 3000 * k * k, inductance: 5 * k * k, coupling: 0.002 * k } }));
+    const { consumption, voltage } = inspect(low, changeTrial(initialState(low), 0, { type: 'battery', value: 10 }));
+    expect([voltage, consumption.current > 0, consumption.circuit > 0]).toEqual([expect.closeTo(0.06, 12), true, true]);
+  });
+
   it('ふつうのパルスで回らないもの、回りすぎるもの、逆のパルスで回るものは断る', () => {
     const cases: readonly (readonly [code: string, changes: Readonly<Record<string, object>>])[] = [
-      ['no-step', { battery: { voltage: 0.5 } }],
+      ['no-step', { battery: { voltage: 0.8 } }],
       ['no-step', { circuit: { pulse: 1 } }],
       ['over-turn', { battery: { voltage: 4.6 }, circuit: { pulse: 150 }, coil: { resistance: 4900 }, stator: { detent: 2.5e-7, rest: 5 }, rotor: { load: 9.6e-9 } }],
       ['wrong-step', { battery: { voltage: 1.9 }, circuit: { pulse: 110 }, coil: { resistance: 1100 }, stator: { detent: 6e-7, rest: 82 }, rotor: { load: 2e-8 } }],

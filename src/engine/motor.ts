@@ -170,7 +170,9 @@ function solve({ motor }: QuartzMovement, { voltage, load, aligned, width }: Pus
   const final = trace.moved[TICKS] ?? 0;
   const step = Math.round(final / 180) + 0; // -0 を 0 にそろえる
   const energy = { battery, copper, drag: viscous, load: lifted, left: battery - copper - viscous - lifted };
-  if (step !== 0 && step !== 1) return isBalanced(energy) ? 'over-turn' : 'unsolved'; // 発散しても、角度は大きな値か、数でない値になる
+  // 発散したか、揺れが収まり切らなかった。実験の設定で条件が変わったときも、合わない結果を返さない
+  if (!isBalanced(energy)) return 'unsolved';
+  if (step !== 0 && step !== 1) return 'over-turn';
   for (let at = TICKS; at >= 0 && settledTick === 0; at -= 1) if (Math.abs((trace.moved[at] ?? 0) - step * 180) > 1) settledTick = at + 1;
   return {
     pulse: Object.freeze({
@@ -202,8 +204,7 @@ export function motorProblem(movement: QuartzMovement): MotorProblem | null {
   for (const aligned of [true, false]) {
     const solved = solve(movement, { voltage: battery.voltage, load: rotor.load, aligned, width: circuit.pulse, resend: null }, 1, false, null);
     if (typeof solved === 'string') return solved === 'over-turn' && !aligned ? 'wrong-step' : solved;
-    const { step, energy } = solved.pulse;
-    if (!isBalanced(energy)) return 'unsolved';
+    const { step } = solved.pulse;
     if ((step === 1) !== aligned) return aligned ? 'no-step' : 'wrong-step';
   }
   return null;

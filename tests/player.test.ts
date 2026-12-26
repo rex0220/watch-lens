@@ -566,9 +566,9 @@ describe('始まりの状態（5.5・5.9）', () => {
     const player = createPlayer(movement);
     const before = player.record.state;
     player.skip(60);
-    expect(player.skippedFrom).toBeNull();
+    expect(player.skippedThrough).toBeNull();
     player.pause(); // 1 ビートも進んでいない
-    expect(player.skippedFrom).toBeNull();
+    expect(player.skippedThrough).toBeNull();
     player.sync(0); // 操作の記録を通り過ぎただけのときも、進めたことにならない
     player.stepBack();
     player.skip(0.125);
@@ -578,14 +578,14 @@ describe('始まりの状態（5.5・5.9）', () => {
     player.skip(60);
     player.advance(1 / 60, () => false);
     player.pause();
-    expect(player.skippedFrom).toBe(before);
+    expect(player.skippedThrough?.[0]).toBe(before);
     for (const act of [() => player.pause(), () => player.stepBack(), () => player.moveTo(0.5), () => player.sync(0)]) {
       player.reset();
       player.skip(60);
       settle(player);
-      expect(player.skippedFrom).toBe(before);
+      expect(player.skippedThrough?.[0]).toBe(before);
       act();
-      expect(player.skippedFrom).toBeNull();
+      expect(player.skippedThrough).toBeNull();
     }
   });
 });

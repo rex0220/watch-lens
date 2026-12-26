@@ -172,7 +172,24 @@ describe('「試す」の画面（QTZ-11・QTZ-14）', () => {
     expect([all('[data-again]').length, all('[data-watched]').length, marks()]).toEqual([0, 1, '××●▲●']);
   });
 
-  it('パルスの途中で変えると、いまのビートはそのままで、「次のパルスから」と出る。次のビートで効く', () => {
+  it('針の遅れは、「待つ」に入ると、計測の帯とパルスの記録で一緒に増える（QTZ-12・QTZ-14）', () => {
+    open();
+    const t = texts();
+    press(t.trial.snags.strong);
+    press(t.stage.names.settle);
+    settle();
+    const places = (): number => all('dt').filter((each) => each.textContent === t.meters.lost).length;
+    expect([values(t.meters.lost), places()]).toEqual([['0 秒'], 1]); // 0 のときは、計測には出さない。記録だけ
+    press(t.stage.names.rest);
+    settle();
+    expect([values(t.meters.lost), places()]).toEqual([['1 秒'], 2]);
+    step();
+    press(t.stage.names.rest);
+    settle();
+    expect([values(t.meters.lost), places(), marks()]).toEqual([['2 秒'], 2, '××']);
+  });
+
+  it('パルスの途中で変えると、いまのビートはそのままで、「次のビートから」と出る。数えるところへ戻っても残り、次のビートで効く', () => {
     open();
     const t = texts();
     press(t.stage.names.settle);
@@ -181,6 +198,9 @@ describe('「試す」の画面（QTZ-11・QTZ-14）', () => {
     slide('trial-battery', 10);
     expect([page().includes(t.trial.later), page().includes(t.trial.told.later), dial('battery').value]).toEqual([true, true, '10']);
     expect([page().includes(t.motor.dashed), values(t.meters.voltage)[0]]).toEqual(before);
+    press(t.stage.names.count);
+    settle();
+    expect([page().includes(t.trial.later), dial('battery').value, values(t.meters.voltage)[0]]).toEqual([true, '10', before[1]]);
     step();
     expect([page().includes(t.trial.later), values(t.meters.voltage)[0], page().includes(t.motor.dashedUsual)]).toEqual([false, '0.81 V', true]);
   });

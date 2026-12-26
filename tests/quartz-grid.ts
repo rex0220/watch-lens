@@ -1,7 +1,9 @@
 import { expect, it } from 'vitest';
 import { initialState, NO_TRIAL, type Push, type QuartzMovement, quartzOf, runPulse, SNAGS, type State, type Trial, TURNED_CURRENT } from '../src/engine';
+import { TICK } from '../src/engine/motor';
 import { pushOf } from '../src/engine/quartz';
 import { sampleMovement } from '../src/samples';
+import { PLOT, plotAt, WAVE } from '../src/ui/model/motor';
 
 // 実験の目盛りの、すべての組み合わせ（QTZ-11〜13、docs/architecture.md 5.21）。出し方 3 × 電池 11 × 重さ 11 × 引っかかり 3 × 向き 2 = 2,178 通り。
 // 計算が多いので、quartz-grid-*.test.ts の 4 つのファイルに分けて、同時に走らせる。
@@ -24,10 +26,13 @@ interface Found {
   /** 電池から出たぶんに対する、捨てるぶんの割合 */
   readonly left: number;
   readonly trimmed: number;
+  /** 図に描く間（押し直すときの 62.5 ミリ秒まで）の、いちばん弱い電流と強い電流 */
+  readonly currents: readonly [least: number, most: number];
 }
 export const find = (given: Push): Found => {
-  const { pulse } = runPulse(movement, given);
-  return { outcome: `${pulse.step} ${pulse.resent}`, step: pulse.step, resent: pulse.resent, seen: pulse.seen, left: Math.abs(pulse.energy.left) / pulse.energy.battery, trimmed: Math.abs(pulse.trimmed) };
+  const { pulse, trace } = runPulse(movement, given);
+  const drawn = trace.current.subarray(0, (WAVE * 2) / TICK + 1);
+  return { outcome: `${pulse.step} ${pulse.resent}`, step: pulse.step, resent: pulse.resent, seen: pulse.seen, left: Math.abs(pulse.energy.left) / pulse.energy.battery, trimmed: Math.abs(pulse.trimmed), currents: [drawn.reduce((a, b) => Math.min(a, b)), drawn.reduce((a, b) => Math.max(a, b))] };
 };
 
 /** 出し方 drive の、電池の減り levels の組み合わせを、すべて確かめる */
@@ -44,6 +49,9 @@ export function testGrid(drive: Trial['drive'], levels: readonly number[]): void
           for (const [voltage, weight] of SHIFTS) expect([name, find({ ...at, voltage: at.voltage * voltage, load: at.load * weight }).outcome]).toEqual([name, found.outcome]);
           expect([name, found.left < 1e-6, found.trimmed < 0.14]).toEqual([name, true, true]);
           if (!aligned) expect([name, found.step]).toEqual([name, 0]);
+          // 電流の線が、図の縦の幅に収まる（QTZ-14）
+          const [low, high] = found.currents.map((current) => plotAt({ at: 0, current })[1]) as [number, number];
+          expect([name, low <= PLOT.zero + 8, high >= PLOT.top - 5]).toEqual([name, true, true]);
           if (found.seen === null) continue;
           // 電流だけの見分けが、初めのパルスだけを計算したときの答えと合う。どちらの側も、しきい値から 4 µA より離れている
           const { step } = runPulse(movement, { ...at, resend: null }).pulse;

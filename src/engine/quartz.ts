@@ -69,8 +69,13 @@ export const secondAt = (movement: QuartzMovement, celsius: number): number => 1
 export const trialOf = ({ trial }: Quartz): Trial => trial ?? NO_TRIAL;
 /** 変えた後の設定。パルスの後に変えていれば、次のビートからの設定 */
 export const shownTrial = (quartz: Quartz): Trial => quartz.next ?? trialOf(quartz);
-/** 次に始まるパルスの設定。つまみには、これを出す。seconds は、いまのビートの中の時刻。いまのビートで使った引っかかりは、もう無い */
-export const comingTrial = (quartz: Quartz, seconds: number): Trial => (seconds < pulseStart(quartz) ? shownTrial(quartz) : (quartz.next ?? spentTrial(trialOf(quartz))));
+/**
+ * いま設定を変えたら、次のビートから効くか（AD-44）。パルスが始まった後と、前に変えた設定が次のビートを待っている間。
+ * 待っている間は、数えるところへ戻っても、いまのビートの設定を変えない。待っている設定まで、一緒に早く効いてしまうため。seconds は、いまのビートの中の時刻
+ */
+export const isLate = (quartz: Quartz, seconds: number): boolean => seconds >= pulseStart(quartz) || quartz.next !== undefined;
+/** これから効く設定。つまみには、これを出す。いまのビートで使った引っかかりは、もう無い */
+export const comingTrial = (quartz: Quartz, seconds: number): Trial => (isLate(quartz, seconds) ? (quartz.next ?? spentTrial(trialOf(quartz))) : trialOf(quartz));
 
 /** 同じ状態の書き方を 1 通りにする。すべて初めの値の設定と、次のビートで何も変えない設定は、持たない（5.21） */
 function withTrial({ steps, polarity, from, lost }: Quartz, trial: Trial, next: Trial | undefined): Quartz {
@@ -130,18 +135,16 @@ export function quartzBeat(movement: QuartzMovement, state: State): QuartzBeat {
 }
 
 /**
- * 実験の設定を変える（QTZ-11・AD-44）。次に始まるパルスから効く。seconds は、いまのビートの中の時刻で、その外なら例外。変わらなければ、同じ状態を返す。
- * パルスの前なら、いまのビートの設定を変える。後なら、いまのビートはそのままにし、次のビートからの設定に書く。
+ * 実験の設定を変える（QTZ-11・AD-44）。seconds は、いまのビートの中の時刻で、その外なら例外。変わらなければ、同じ状態を返す。
+ * パルスの前なら、いまのビートの設定を変える。後と、待っている設定があるときは、いまのビートはそのままにし、次のビートからの設定に書く。
  */
 export function changeTrial(state: State, seconds: number, change: TrialChange): State {
   const quartz = quartzOf(state);
   if (!(seconds >= 0 && seconds <= beatEnd(quartz))) throw new RangeError('設定を変える位置は、いまのビートの中の時刻（秒）にしてください');
-  const trial = trialOf(quartz);
-  const early = seconds < pulseStart(quartz);
   const now = comingTrial(quartz, seconds);
   const next = changedTrial(now, change);
   if (isSameTrial(next, now)) return state;
-  return frozenState({ ...state, quartz: early ? withTrial(quartz, next, undefined) : withTrial(quartz, trial, next) });
+  return frozenState({ ...state, quartz: isLate(quartz, seconds) ? withTrial(quartz, trialOf(quartz), next) : withTrial(quartz, next, undefined) });
 }
 
 /** ビートの中の 1 点の姿。図に使うので、角度は度で表す。 */

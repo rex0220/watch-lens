@@ -56,6 +56,8 @@ const KICK = between(0, 180);
 const FREQUENCY: Range = { accepts: (value): value is number => value === 32_768, expected: '32768 ' };
 /** 1 秒のうち、パルスの始まりから 31.25 ミリ秒までに終わる長さ（水晶の振動の数） */
 const PULSE = integer(1023);
+/** 電池の電圧（V）。実験の「電池の減り」10 で 0.74 V 下がっても（trial.ts）、0 より大きいところまで */
+const VOLTAGE = between(0.8, 10);
 const MAX_PARTS = 200;
 const MAX_CONNECTIONS = 400;
 
@@ -273,7 +275,7 @@ export function parseMovement(input: unknown): ParseResult {
       }
       case 'battery': {
         checkFields(fields, where, ['id', 'type', 'voltage', 'capacity', 'diameter', 'position']);
-        const voltage = readNumber(fields, where, 'voltage', between(0.1, 10));
+        const voltage = readNumber(fields, where, 'voltage', VOLTAGE);
         const capacity = readNumber(fields, where, 'capacity', positive(10_000));
         const diameter = readNumber(fields, where, 'diameter', LENGTH);
         const position = readSpot(fields, where);

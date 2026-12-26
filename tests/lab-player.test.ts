@@ -124,7 +124,7 @@ describe('つまみを動かしたときの、履歴と位置（LAB-09・STP-02�
     player.skip(3600);
     player.advance(0, () => false);
     player.setFault(knob('magnet', 2));
-    expect([player.motion, player.progress, player.skippedFrom, player.record.cause.type]).toEqual(['idle', null, null, 'fault']);
+    expect([player.motion, player.progress, player.skippedThrough, player.record.cause.type]).toEqual(['idle', null, null, 'fault']);
   });
 
   it('過去の記録で変えると、その後の記録を捨てる', () => {

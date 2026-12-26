@@ -318,7 +318,7 @@ function halted(movement: MechanicalMovement, before: State, state: State, place
 export function happeningOf(movement: Movement, { cause, state }: HistoryRecord, previous: HistoryRecord | null, opened: boolean, healthy: Before | null = null, now: State = state): Happening | null {
   if (cause.type === 'initial') return opened ? { kind: 'open', name: movement.name, beat: state.beat } : null;
   if (cause.type === 'hands') return { kind: 'hands', clock: cause.clock };
-  if (movement.kind === 'quartz') return cause.type === 'trial' ? trialChanged(movement, cause.change, state) : previous === null || cause.type !== 'beat' ? null : pulsed(movement, previous);
+  if (movement.kind === 'quartz') return cause.type === 'trial' ? trialChanged(movement, cause.change, state, cause.late) : previous === null || cause.type !== 'beat' ? null : pulsed(movement, previous);
   if (cause.type === 'start') return launched(movement, state);
   if (cause.type === 'fault') {
     const { change } = cause;

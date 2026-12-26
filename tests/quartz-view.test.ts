@@ -181,7 +181,7 @@ describe('再生（QTZ-03・QTZ-07）', () => {
       player.advance(1 / 60, () => (turns += 1) % 50 !== 0);
     }
     const { state } = player.record;
-    expect([state.beat, state.quartz!.steps, state.elapsed, player.oldest, player.skippedFrom]).toEqual([DAY, DAY, DAY, 0, initialState(movement)]);
+    expect([state.beat, state.quartz!.steps, state.elapsed, player.oldest, player.skippedThrough]).toEqual([DAY, DAY, DAY, 0, [initialState(movement)]]);
     expect(player.clock).toBeCloseTo(36_480 + LEAD, 6);
     player.seek(0);
     expect(player.record.state).toEqual(initialState(movement));

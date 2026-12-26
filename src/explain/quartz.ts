@@ -92,13 +92,22 @@ export type QuartzHappening =
       /** 最後に針を合わせてからの、空振りによる遅れ（秒） */
       readonly lost: number;
     }
-  /** まとめて進めた。used は、新しい電池の容量のうち、使った割合。missed と resent は、その間の、空振りと送り直しの回数 */
-  | { readonly kind: 'pulses'; readonly beats: number; readonly battery: number; readonly used: number; readonly missed: number; readonly resent: number; readonly lost: number }
+  /** まとめて進めた。used は、新しい電池の容量のうち、使った割合。missed と resent は、その間の、空振りと送り直しの回数。steady は、どのビートも、電気の使い方と日差が同じか */
+  | {
+      readonly kind: 'pulses';
+      readonly beats: number;
+      readonly battery: number;
+      readonly used: number;
+      readonly missed: number;
+      readonly resent: number;
+      readonly steady: boolean;
+      readonly lost: number;
+    }
   /** 実験の設定を変えた（QTZ-16） */
   | {
       readonly kind: 'trial';
       readonly change: TrialChange;
-      /** いまのビートはそのまま続け、次のパルスから効くか */
+      /** いまのビートはそのまま続け、次のビートから効くか */
       readonly later: boolean;
       /** 変えた後の、電池の電圧（V）、輪列の重さ（N·m。引っかかりを入れない）、引っかかりで足す重さ、パルスの幅（秒）、日差（秒/日） */
       readonly voltage: number;
@@ -143,7 +152,7 @@ function taleOf(movement: QuartzMovement, beat: QuartzBeat, stage: number, secon
       if (!turned || overAt === null) return { tale: 'short', width, farthest: first.farthest };
       return overAt <= width ? { tale: 'over', width, over: overAt } : { tale: 'coast', width, cut: first.cut };
     case 'settle':
-      if (turned) return { tale: 'settle', farthest: pulse.farthest, beyond: Math.round(pulse.farthest) > 180, secondHand: secondHandOf(movement, beat), watched };
+      if (turned) return { tale: 'settle', farthest: pulse.farthest, beyond: pulse.farthest > 180, secondHand: secondHandOf(movement, beat), watched };
       return push.aligned ? { tale: 'fall', farthest: first.farthest, final: !resent, watched } : { tale: 'return', pushed: -first.nearest, final: !resent, watched };
     case 'redrive':
       return { tale: 'redrive', turns: pulse.step === 1 };
@@ -184,9 +193,11 @@ export const usualDraw = (movement: QuartzMovement, state: State): Draw => consu
 /** 同じ値なら、同じ結果になる。ローターとパルスの向きは、合うかどうかだけが効く */
 const keyOf = ({ steps, polarity, trial, next }: Quartz): string => JSON.stringify([steps % 2 === 0 ? polarity : -polarity, trial, next]);
 
-/** まとめて進めたこと。1 日は 86,400 ビートなので、1 つずつは計算せず、同じ条件のビートをまとめて数える */
-export function pulsedMany(movement: QuartzMovement, from: State, to: State): QuartzHappening {
-  const beats = to.beat - from.beat;
+/** 同じ条件のビートと、その数 */
+type Repeated = readonly [beat: QuartzBeat, times: number];
+
+/** from から、設定を変えずに beats ビート進む間のビート。1 日は 86,400 ビートなので、1 つずつは計算せず、同じ条件のものをまとめて数える */
+function repeatedFrom(movement: QuartzMovement, from: State, beats: number): readonly Repeated[] {
   const run: QuartzBeat[] = [];
   const places = new Map<string, number>();
   let loop = Infinity; // くり返しの初め
@@ -202,9 +213,17 @@ export function pulsedMany(movement: QuartzMovement, from: State, to: State): Qu
     run.push(beat);
     state = beat.next;
   }
+  return run.map((beat, index) => [beat, index < loop ? 1 : Math.floor((beats - 1 - index) / (run.length - loop)) + 1]);
+}
+
+/**
+ * まとめて進めたこと。through は、初めの状態と、途中で通った操作の記録（設定を変えた、針を合わせた）の後の状態。
+ * 過去から進めると、記録に残っている操作を通る。初めの状態から計算し直すだけでは、その前と後を分けられない。
+ */
+export function pulsedMany(movement: QuartzMovement, through: readonly State[], to: State): QuartzHappening {
+  const run = through.flatMap((from, index) => repeatedFrom(movement, from, (through[index + 1] ?? to).beat - from.beat));
   const total = { battery: 0, charge: 0, missed: 0, resent: 0 };
-  for (const [index, beat] of run.entries()) {
-    const times = index < loop ? 1 : Math.floor((beats - 1 - index) / (run.length - loop)) + 1;
+  for (const [beat, times] of run) {
     const { battery, current } = consumptionOf(movement, beat);
     total.battery += battery * times;
     total.charge += current * times;
@@ -212,7 +231,18 @@ export function pulsedMany(movement: QuartzMovement, from: State, to: State): Qu
     if (beat.pulse.resent) total.resent += times;
   }
   const { battery, charge, missed, resent } = total;
-  return { kind: 'pulses', beats, battery, used: charge / (movement.motor.battery.capacity * 3.6), missed, resent, lost: quartzOf(to).lost };
+  /** 同じなら、1 つにまとまる */
+  const kinds = new Set(run.map(([beat]) => [consumptionOf(movement, beat).battery, beat.trial.temperature].join()));
+  return {
+    kind: 'pulses',
+    beats: to.beat - (through[0] ?? to).beat,
+    battery,
+    used: charge / (movement.motor.battery.capacity * 3.6),
+    missed,
+    resent,
+    steady: kinds.size <= 1,
+    lost: quartzOf(to).lost,
+  };
 }
 
 /** この後どうなるかを見るために、先に計算するビートの数。引っかかりが終わり、向きがそろうまでには、4 ビートも掛からない */
@@ -234,10 +264,8 @@ export function outlookOf(movement: QuartzMovement, state: State): Outlook {
   return { steady, missed: count('misses'), turned: count('turns', 'resends'), resent: count('resends'), draw };
 }
 
-/** 設定を変えたこと。state は、変えた後の状態 */
-export function trialChanged(movement: QuartzMovement, change: TrialChange, state: State): QuartzHappening {
-  const quartz = quartzOf(state);
-  const later = quartz.next !== undefined;
+/** 設定を変えたこと。state は、変えた後の状態。later は、次のビートから効くか。変えて元に戻すと、状態に残らないので、操作の記録から受け取る */
+export function trialChanged(movement: QuartzMovement, change: TrialChange, state: State, later: boolean): QuartzHappening {
   /** 変えた設定の効くビートの初め */
   const start = later ? quartzBeat(movement, state).next : state;
   const trial = trialOf(quartzOf(start));
@@ -256,6 +284,6 @@ export function trialChanged(movement: QuartzMovement, change: TrialChange, stat
     outlook: outlookOf(movement, start),
     usual: { voltage: usual.voltage, load: usual.load, draw: usualDraw(movement, state) },
     plain: isSameTrial(trial, NO_TRIAL),
-    lost: quartz.lost,
+    lost: quartzOf(state).lost,
   };
 }

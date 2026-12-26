@@ -1,7 +1,8 @@
 import type { BeatEnergy, Consumption, MechanicalReading, QuartzReading, Reading } from '../../engine';
-import { quartzOf, toNumber } from '../../engine';
+import { toNumber } from '../../engine';
 import { aligned, clock, digits, duration, fixed, lap, orLess, power, signed, withUnit } from '../../text/format';
 import { faultNames } from '../model/lab';
+import { lostAt } from '../model/pulses';
 import { trialNames } from '../model/trial';
 import type { MechanicalPlayer, Player, QuartzPlayer } from '../model/player';
 import type { Text } from '../../text';
@@ -54,7 +55,7 @@ function quartzMeters({ player, reading, text }: MetersProps<QuartzPlayer, Quart
   const t = text.meters;
   const { current, years } = reading.consumption;
   const trial = trialNames(player, text);
-  const { lost } = quartzOf(player.record.state);
+  const lost = lostAt(player);
   return [
     { label: t.time, value: clock(player.clock), note: t.elapsed(duration(reading.elapsed + player.seconds)) },
     { label: t.rate, value: t.rateText(signed(reading.dailyRate, 2)), note: t.rateMonth(signed(reading.dailyRate * 30, 1), String(reading.temperature)) },

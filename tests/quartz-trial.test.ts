@@ -98,8 +98,32 @@ describe('実験の設定（QTZ-11・AD-44）', () => {
     const back = changeTrial(having({ battery: 3, snag: 'light' }), LATE, { type: 'reset' });
     expect(quartzOf(back)).toEqual({ steps: 0, polarity: 1, from: 0, lost: 0, trial: { ...NO_TRIAL, battery: 3, snag: 'light' }, next: NO_TRIAL });
     expect(quartzOf(beatOf(back).next)).toEqual({ steps: 1, polarity: -1, from: 0, lost: 0 });
-    // パルスの前へ戻って変えると、「次から」をもとに、いまのビートの設定になる
-    expect(quartzOf(changeTrial(late, 0.1, { type: 'load', value: 1 }))).toEqual({ steps: 0, polarity: 1, from: 0, lost: 0, trial: { ...NO_TRIAL, battery: 3, load: 1 } });
+  });
+
+  it('設定が次のビートを待っている間は、パルスの前へ戻って変えても、次のビートから効く。待っているほかの設定は、早まらない', () => {
+    const waiting = changeTrial(start, LATE, { type: 'snag', value: 'strong' });
+    const warmed = changeTrial(waiting, 0.1, { type: 'temperature', value: 30 });
+    expect(quartzOf(warmed)).toEqual({ steps: 0, polarity: 1, from: 0, lost: 0, next: { ...NO_TRIAL, snag: 'strong', temperature: 30 } });
+    // 温度を変えただけなら、どのビートで回れないかは変わらない
+    const lags = (state: State): readonly number[] => [1, 2, 3, 4].map((beats) => lostOf(after(state, beats)));
+    expect([lags(waiting), lags(warmed)]).toEqual([[0, 1, 2, 2], [0, 1, 2, 2]]);
+    // 取りやめたら、待っているものは無くなり、パルスの前なら、いまのビートからに戻る
+    const cancelled = changeTrial(waiting, 0.1, { type: 'snag', value: 'none' });
+    expect(cancelled).toEqual(start);
+    expect(quartzOf(changeTrial(cancelled, 0.1, { type: 'battery', value: 2 })).trial).toEqual({ ...NO_TRIAL, battery: 2 });
+  });
+
+  it('操作の記録に、次のビートから効くかを残す。変えて元に戻し、状態に残らないときも', () => {
+    const session = createSession(movement);
+    const lates = (...changes: readonly (readonly [at: number, change: TrialChange])[]) =>
+      changes.map(([at, change]) => {
+        session.setTrial(change, false, at);
+        const { cause } = session.current;
+        return cause.type === 'trial' ? cause.late : null;
+      });
+    expect(lates([0.1, { type: 'snag', value: 'strong' }], [LATE, { type: 'snag', value: 'light' }], [0.1, { type: 'load', value: 1 }], [LATE, { type: 'load', value: 0 }], [LATE, { type: 'snag', value: 'none' }])).toEqual([false, true, true, true, true]);
+    expect(quartzOf(session.current.state).next).toBeUndefined();
+    expect(lates([0.1, { type: 'load', value: 1 }])).toEqual([false]);
   });
 
   it('設定は、中まで写して凍結する', () => {
@@ -223,19 +247,21 @@ describe('補正（QTZ-13・AD-42）', () => {
     }
   });
 
-  it('見分けるのは、電流だけ。電流の線を作り替えると、回っていても送り直し、回っていなくても送り直さない（QTZ-13）', () => {
-    // 回ったかの答えを使っていれば、結合の強さを変えても、見分けは答えと合い続ける
+  it('見分けるのは、電流だけ。電流が弱い時計では、回っていても送り直す（QTZ-13）', () => {
+    // 回ったかの答えを使っていれば、結び付きの強さを変えても、見分けは答えと合い続ける
     const seenAt = (coupling: number) => {
       const changed: QuartzMovement = { ...movement, motor: { ...movement.motor, coil: { ...movement.motor.coil, coupling } } };
       const push = beatOf(having({ drive: 'checked' })).push;
       const { pulse } = runPulse(changed, push);
       return { turned: runPulse(changed, { ...push, resend: null }).pulse.step === 1, resent: pulse.resent, seen: pulse.seen! };
     };
-    for (const coupling of [0.8e-3, 1e-3, 1.2e-3, 1.5e-3, 2e-3, 2.5e-3]) {
+    for (const coupling of [0.8e-3, 1e-3, 1.2e-3, 1.22e-3, 1.5e-3, 2e-3, 2.5e-3]) {
       const { resent, seen } = seenAt(coupling);
       expect([coupling, resent]).toEqual([coupling, seen <= 30e-6]);
     }
-    expect([seenAt(2e-3).turned, seenAt(2e-3).resent]).toEqual([true, false]);
+    expect([seenAt(1.2e-3), seenAt(2e-3)]).toMatchObject([{ turned: false, resent: true }, { turned: true, resent: false }]);
+    // 回ったのに、見る時間の電流が 19 µA しかない。回路は、回らなかったと見る
+    expect(seenAt(1.22e-3)).toMatchObject({ turned: true, resent: true, seen: expect.closeTo(19.2e-6, 7) });
   });
 
   it('比べる「ふつうのとき」は、同じ出し方で、電圧も重さも変えず、向きが合うパルス', () => {
@@ -254,7 +280,7 @@ describe('履歴（QTZ-15・LAB-09）', () => {
   it('同じつまみを続けて動かしたら 1 件。間に時計を動かすか、ほかの操作をしたら、別の 1 件。元の値に戻したら、記録も無くなる', () => {
     const session = createSession(movement);
     expect([session.setTrial(battery(3), true, 0), session.setTrial(battery(5), true, 0), session.latest]).toEqual(['added', 'replaced', 1]);
-    expect(session.current.cause).toEqual({ type: 'trial', change: battery(5) });
+    expect(session.current.cause).toEqual({ type: 'trial', change: battery(5), late: false });
     expect(session.setTrial(battery(5), true, 0)).toBe('unchanged');
     expect([session.setTrial({ type: 'load', value: 2 }, true, 0), session.latest]).toEqual(['added', 2]);
     expect([session.setTrial({ type: 'load', value: 0 }, true, 0), positions(session)]).toEqual(['removed', [0, 1, 1]]);
@@ -352,7 +378,7 @@ describe('再生（QTZ-03・07・11・15）', () => {
     player.run();
     player.advance(0.5, always);
     player.setTrial({ type: 'snag', value: 'strong' });
-    expect([player.motion, player.meddled?.record.cause]).toEqual(['run', { type: 'trial', change: { type: 'snag', value: 'strong' } }]);
+    expect([player.motion, player.meddled?.record.cause]).toEqual(['run', { type: 'trial', change: { type: 'snag', value: 'strong' }, late: false }]);
     for (let i = 0; i < 50; i += 1) player.advance(0.1, always);
     expect(lostOf(player.record.state)).toBe(2);
     expect(player.meddled).not.toBeNull();
@@ -385,6 +411,22 @@ describe('再生（QTZ-03・07・11・15）', () => {
     // 2 つめは、次のビートの、押し直さない細いパルスの音
     const { next } = again;
     expect(strikes).toEqual([screenSeconds(again, at, 'stretch'), 4.8 + screenSeconds(beatOf(next), soundsIn(beatOf(next))[0]!.at, 'stretch')].map((time) => expect.closeTo(time, 6)));
+  });
+
+  it('実際の速さでは、温度による 1 秒の長さの違いも、音の予約に入れる。進み方と同じになる（QTZ-09）', () => {
+    for (const trial of [{ temperature: 60 }, { temperature: 60, drive: 'checked', battery: 4 }] as const) {
+      const player = make(having(trial));
+      const beat = beatOf(player.record.state);
+      const { at } = soundsIn(beat)[0]!;
+      const strikes = createSchedule().next({ coming: player.coming(), seconds: 0, speed: 1, now: 0, delay: 0 }).map((strike) => strike.at);
+      expect(strikes[0]).toBeCloseTo(at / (1 - 0.034e-6 * 35 ** 2), 12);
+      expect(strikes[0]! - at).toBeGreaterThan(35e-6);
+      // 図も、その時刻に、そこへ来る
+      player.setSpeed(1);
+      player.run();
+      player.advance(strikes[0]!, always);
+      expect(player.seconds).toBeCloseTo(at, 12);
+    }
   });
 
   it('「実時間」で合わせると、遅れは 0 に戻り、実験の設定は残る。「次から」の設定も、数え直しで効く', () => {

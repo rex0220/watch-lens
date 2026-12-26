@@ -40,13 +40,16 @@ function tellPulse(scene: QuartzScene, t: Text['pulse']): readonly string[] {
     case 'over':
       return [t.drive(milliseconds(scene.width), milliseconds(scene.over))];
     case 'coast':
-      return [t.coast(milliseconds(scene.width), whole(scene.cut))];
+      return [whole(scene.cut) === '90' ? t.coastNear(milliseconds(scene.width)) : t.coast(milliseconds(scene.width), whole(scene.cut))];
     case 'short':
       return [t.short(milliseconds(scene.width), whole(scene.farthest))];
     case 'back':
       return [t.back(whole(scene.pushed))];
     case 'settle':
-      return [scene.beyond ? t.settle(whole(scene.farthest), digits(scene.secondHand)) : t.settleShort(digits(scene.secondHand)), ...tellWatched(scene.watched, t)];
+      return [
+        !scene.beyond ? t.settleShort(digits(scene.secondHand)) : whole(scene.farthest) === '180' ? t.settleSlight(digits(scene.secondHand)) : t.settle(whole(scene.farthest), digits(scene.secondHand)),
+        ...tellWatched(scene.watched, t),
+      ];
     case 'fall':
       return [t.fall(whole(scene.farthest), scene.final), ...tellWatched(scene.watched, t)];
     case 'return':
@@ -60,7 +63,7 @@ function tellPulse(scene: QuartzScene, t: Text['pulse']): readonly string[] {
 
 /** この後どうなるか（QTZ-16） */
 function tellOutlook({ steady, missed, turned, resent }: Outlook, t: Text['trial']['told']['outlook']): string {
-  if (steady === 'misses') return turned === 0 ? t.never : t.once;
+  if (steady === 'misses') return turned === 0 ? t.never : missed === 0 ? t.once : t.onceLate(String(missed));
   if (missed > 0) return (steady === 'turns' ? t.late : t.lateResends)(String(missed));
   return steady === 'resends' ? t.resends : resent > 0 ? t.saved : t.turns;
 }
@@ -230,11 +233,11 @@ export function tellHappening(happening: Happening, text: Text): readonly string
     }
     case 'pulses': {
       const { pulse } = text;
-      const { missed, resent } = happening;
+      const { missed, resent, steady } = happening;
       const count = (value: number): string => value.toLocaleString('en-US');
       return [
         pulse.skipped(count(happening.beats), withUnit(happening.battery, 'J'), digits(happening.used * 100, 2)),
-        ...(missed === 0 && resent === 0 ? [pulse.unchanged] : []),
+        ...(missed === 0 && resent === 0 && steady ? [pulse.unchanged] : []),
         ...(resent === 0 ? [] : [pulse.skippedResent(count(resent))]),
         ...(missed === 0 ? [] : [pulse.skippedMissed(count(missed)), pulse.lost(count(happening.lost))]),
       ];

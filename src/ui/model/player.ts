@@ -115,8 +115,11 @@ export function stretchOf(beat: QuartzBeat, stage: number): number {
   const seconds = beat.segments[stage]?.seconds ?? 0;
   return seconds === 0 ? 1 : (widthsOf(beat, beat.seconds)[stage] ?? 0) / seconds;
 }
+/** この時計の 1 秒の、実際の長さ（秒）。クオーツのビートの中の時刻は、振動の数で数えた秒なので、温度で変わる（5.21） */
+const secondOf = (beat: Beat): number => (beat.kind === 'quartz' ? beat.second : 1);
 /** ビートの初めから、その時刻までを見せる秒数 */
-export const screenSeconds = (beat: Beat, seconds: number, speed: Speed): number => (speed === 'stretch' ? shareAt(beat, seconds) * total(widthsOf(beat, beat.seconds)) : seconds / speed);
+export const screenSeconds = (beat: Beat, seconds: number, speed: Speed): number =>
+  speed === 'stretch' ? shareAt(beat, seconds) * total(widthsOf(beat, beat.seconds)) : (seconds * secondOf(beat)) / speed;
 
 type Motion =
   | { readonly kind: 'idle' | 'run' | 'live' }
@@ -222,8 +225,8 @@ interface CommonPlayer {
   readonly settingSpeed: number;
   /** 針を合わせる動きを見せているところか */
   readonly setting: boolean;
-  /** まとめて進めた直後なら、進める前の状態 */
-  readonly skippedFrom: State | null;
+  /** まとめて進めた直後なら、進める前の状態と、途中で通った操作の記録（過去から進めたときに、残っているもの）の後の状態 */
+  readonly skippedThrough: readonly State[] | null;
   /** まとめて進めている割合（0〜1）。進めていなければ null */
   readonly progress: number | null;
   /** 巻けなかった直後か。満巻きか、コハゼが無い */
@@ -281,6 +284,8 @@ interface CommonPlayer {
   restore(what: Restored): void;
   /** いまの位置までの、seconds 秒ぶんの記録。古い順で、最後がいまの記録。位置は動かない */
   recent(seconds: number): readonly HistoryRecord[];
+  /** 同じく、beats ビートぶんの記録。操作だけの記録は、いくつあっても、ビートに数えない */
+  recentBeats(beats: number): readonly HistoryRecord[];
   /** 針をいまの時刻に合わせ、実時間で動かす。now は、現地の 0 時からのミリ秒（UI-10）。shown が偽なら、合わせる動きを見せない */
   sync(now: number, shown?: boolean): void;
   /** 時計の中の時間で seconds 秒ぶん、まとめて進める */
@@ -327,7 +332,7 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
   let settingSpeed = 0;
   /** 時計を進めずに続けて行った操作の、行う前の位置（秒）。Step Back で、ここへ戻す（5.3） */
   let places: number[] = [];
-  let skippedFrom: State | null = null;
+  let skippedThrough: State[] | null = null;
   let timed = false;
   let stopping = false;
   let started: HistoryRecord | null = null;
@@ -366,7 +371,7 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
 
   /** 動いているものを、いまのところで止める。まだ進めていない時間は捨てる。 */
   const halt = (): void => {
-    if (motion.kind !== 'skip') skippedFrom = null;
+    if (motion.kind !== 'skip') skippedThrough = null;
     motion = IDLE;
     paused = false;
     pending = 0;
@@ -383,7 +388,7 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
   /** 再生を始める。針を合わせる動きは、合わせた先が変わらないので続ける（5.20）。操作を取り消すための位置は、もう使えない。 */
   const resume = (): void => {
     halt();
-    skippedFrom = null;
+    skippedThrough = null;
     turning = null;
     pressing = null;
     places = [];
@@ -469,8 +474,7 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
       // 引き伸ばしていれば、画面の秒で数える
       const width = speed === 'stretch' ? total(widthsOf(beat, until)) : 0;
       const shown = width === 0 ? 0 : shareAt(beat, seconds, until);
-      // クオーツのビートの中の時刻は、振動の数で数えた秒。温度で変わる、実際の長さに直す（5.21）
-      const second = beat.kind === 'quartz' ? beat.second : 1;
+      const second = secondOf(beat);
       const left = width === 0 ? Math.max(0, until - seconds) * second : (1 - shown) * width;
       const used = Math.min(pending, left);
       synced.given += used;
@@ -508,7 +512,7 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
     const at = seconds;
     const { bodies } = player.pose;
     halt();
-    skippedFrom = null;
+    skippedThrough = null;
     session.press(at);
     load(0);
     places.push(at);
@@ -668,9 +672,9 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
     get setting() {
       return setting !== null;
     },
-    get skippedFrom() {
+    get skippedThrough() {
       // 1 ビートも進まないうちにやめたときは、出すものが無い
-      return motion.kind === 'idle' && skippedFrom?.beat !== session.current.state.beat ? skippedFrom : null;
+      return motion.kind === 'idle' && skippedThrough?.[0]?.beat !== session.current.state.beat ? skippedThrough : null;
     },
 
     run: guarded(() => {
@@ -795,7 +799,7 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
       const { kind } = motion;
       // 動いている時計は、巻いても動き続ける
       if (kind !== 'run' && kind !== 'live') halt();
-      skippedFrom = null;
+      skippedThrough = null;
       started = null;
       meddled = null;
       const dead = stopped === 'mainspring-empty';
@@ -825,7 +829,7 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
       if (result === 'unchanged') return;
       const { kind } = motion;
       if (kind !== 'run' && kind !== 'live') halt(); // 動いている時計は、故障が入っても動き続ける
-      skippedFrom = null;
+      skippedThrough = null;
       windRefused = false;
       const original = places.at(-1) ?? 0;
       if (result === 'added') {
@@ -851,7 +855,7 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
       if (result === 'unchanged') return;
       const going = motion.kind === 'run' || motion.kind === 'live';
       if (!going) halt(); // 動いている時計は、設定を変えても動き続ける
-      skippedFrom = null;
+      skippedThrough = null;
       // 次のパルスから効くので、ビートの中の位置と、いまの姿は変わらない（AD-44）
       load(at);
       if (result === 'added') places.push(at);
@@ -863,7 +867,7 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
       if (!session.restore(what)) return;
       const going = motion.kind === 'run' || motion.kind === 'live';
       halt();
-      skippedFrom = null;
+      skippedThrough = null;
       turning = null;
       settle();
       places.push(at);
@@ -885,10 +889,17 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
       }
       return Array.from({ length: position - at + 1 }, (_, i) => session.record(at + i));
     },
+    recentBeats(beats) {
+      const { position, state } = session.current;
+      const since = state.beat - beats;
+      let at = position;
+      while (at > session.oldest && session.record(at).state.beat > since) at -= 1;
+      return Array.from({ length: position - at + 1 }, (_, i) => session.record(at + i));
+    },
     sync: guarded((now, shown = true) => {
       if (control !== null) return; // 時刻が無い
       halt();
-      skippedFrom = null;
+      skippedThrough = null;
       const { hands } = session.current.state;
       const from = player.handsShown; // 合わせる動きの途中で、また合わせたら、いまの姿から続ける
       const fast = Math.round(player.clock * 1000 - now);
@@ -916,7 +927,7 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
       const beats = Math.round((amount * movement.beatsPerHour) / 3600);
       if (beats === 0) return;
       if (!passOperations()) return; // Run と同じ
-      skippedFrom = session.current.state;
+      skippedThrough = [session.current.state];
       motion = { kind: 'skip', left: beats, total: beats };
     }),
     press(expected) {
@@ -988,7 +999,11 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
           for (let i = 0; i < CHUNK && left > 0; i += 1) {
             const { beat: before } = session.current.state;
             if (restoreAhead() || session.step() !== null) left = 0; // 時計を戻した記録の手前か、止まったところで終わる
-            else left -= session.current.state.beat - before;
+            else {
+              const { cause, state } = session.current;
+              left -= state.beat - before;
+              if (cause.type !== 'beat') skippedThrough?.push(state);
+            }
           }
         } while (left > 0 && keepGoing());
         load(0);

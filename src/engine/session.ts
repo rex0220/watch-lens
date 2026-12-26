@@ -2,7 +2,7 @@ import { beatFrom, carryPlace, type Place, placeOf, type StopReason } from './be
 import { changeFault, type FaultChange, frozenChange, KNOBS, type RemovablePart } from './faults';
 import { type ButtonCause, pressButton } from './stopwatch';
 import type { Movement } from './movement/compile';
-import { changeTrial, restartCount, shownTrial } from './quartz';
+import { changeTrial, isLate, restartCount, shownTrial } from './quartz';
 import { checkKind, clockTime, frozenState, initialState, quartzOf, setHands, type State, windMainspring } from './state';
 import { DIALS, frozenTrialChange, type TrialChange } from './trial';
 
@@ -27,7 +27,7 @@ export interface Loss {
  * その記録ができた理由。wind の teeth は、実際に巻けた歯の数。hands の clock は、合わせた時刻（0 時からの秒数）。
  * hands の place は、クオーツだけが持つ。前の記録から place まで進んだところで、回路に数え直させたこと（5.21）。
  * stop は、前の記録から place までの、途中で終わるビート（5.16）。fault の change は、変えたこと（LAB-09）。
- * trial の change は、クオーツの実験の設定を変えたこと（QTZ-15）。
+ * trial の change は、クオーツの実験の設定を変えたこと（QTZ-15）。late は、次のビートから効くか（AD-44）。変えた後の状態だけからは、分からないことがある。
  * restore は、前の時計に戻したこと（AD-34）。この記録だけは、時計の時間が前に戻る。place は、戻った先の、ビートの中の位置。
  */
 export type Cause =
@@ -36,7 +36,7 @@ export type Cause =
   | { readonly type: 'wind'; readonly teeth: number }
   | { readonly type: 'hands'; readonly clock: number; readonly place?: Place }
   | { readonly type: 'fault'; readonly change: FaultChange }
-  | { readonly type: 'trial'; readonly change: TrialChange }
+  | { readonly type: 'trial'; readonly change: TrialChange; readonly late: boolean }
   | { readonly type: 'restore'; readonly what: Restored; readonly place: Place }
   | ButtonCause;
 
@@ -265,13 +265,13 @@ export function createSession(movement: Movement, options: SessionOptions = {}):
       if (movement.kind !== 'quartz') throw new Error('この機構には、クオーツの実験はできません');
       const change = frozenTrialChange(given);
       const { cause, state } = record(position);
-      const made: Cause = Object.freeze({ type: 'trial', change });
+      const madeFrom = (from: State): Cause => Object.freeze({ type: 'trial', change, late: isLate(quartzOf(from), seconds) });
       const before = position === latest() && position > oldest ? record(position - 1) : null;
       const dial = DIALS.find((key) => key === change.type);
       if (!merge || before === null || dial === undefined || cause.type !== 'trial' || cause.change.type !== dial) {
         const next = changeTrial(state, seconds, change);
         if (next === state) return 'unchanged';
-        append(made, next);
+        append(madeFrom(state), next);
         return 'added';
       }
       // 同じつまみを続けて動かした。動かす前の記録から、求め直す
@@ -282,7 +282,7 @@ export function createSession(movement: Movement, options: SessionOptions = {}):
         return 'removed';
       }
       if (shownTrial(quartzOf(next))[dial] === shownTrial(quartzOf(state))[dial]) return 'unchanged';
-      slots[head + position - oldest] = recordOf(position, made, next, before);
+      slots[head + position - oldest] = recordOf(position, madeFrom(before.state), next, before);
       return 'replaced';
     },
     restore(what) {
