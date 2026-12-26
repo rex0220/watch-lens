@@ -124,6 +124,8 @@ type Motion =
 
 /** 時間を進めない操作の記録か。動かしている間は、続けて通り過ぎる。`stop` は、途中で終わるビートなので、入らない（5.16） */
 const isOperation = ({ type }: Cause): boolean => type !== 'beat' && type !== 'stop';
+/** 前の記録から、時間の進んだ記録か。クオーツの針合わせは、ビートの途中まで進んでから数え直している（5.21） */
+const advances = (cause: Cause): boolean => !isOperation(cause) || (cause.type === 'hands' && cause.place !== undefined && (cause.place.stage > 0 || cause.place.part > 0));
 
 const IDLE: Motion = { kind: 'idle' };
 const DAY_MS = DAY * 1000;
@@ -392,7 +394,8 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
   const carry = (before: Beat | null, at: number): void => {
     load(0);
     if (beat === null || before === null) return;
-    if (movement.kind === 'quartz' && session.current.cause.type === 'hands') return; // 回路が数え直すので、数え始めたところから
+    const { cause } = session.current;
+    if (cause.type === 'hands' && cause.place !== undefined) return; // 回路が数え直すので、数え始めたところから
     seconds = Math.min(secondsOf(beat, carryPlace(before, placeOf(before, at), beat)), until);
   };
   /** 操作の記録へ移る。ビートの中の位置は保つ。 */
@@ -437,7 +440,7 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
   const reachable = (): readonly boolean[] => beat?.segments.map(({ from, seconds: long }) => long > 0 && from <= until) ?? [];
   /** いまの記録より前に、時間を進めた記録が残っているか */
   const beatBehind = (): boolean => {
-    for (let at = session.current.position; at > session.oldest; at -= 1) if (!isOperation(session.record(at).cause)) return true;
+    for (let at = session.current.position; at > session.oldest; at -= 1) if (advances(session.record(at).cause)) return true;
     return false;
   };
   /** 止まっているとき、記録にある「ストップ」の先へは移れる */
@@ -756,19 +759,14 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
       const start = startOf(stage);
       if (seconds > start) seconds = start;
       else if (seconds > 0) seconds = startOf(reachable().lastIndexOf(true, stage - 1));
-      else if (movement.kind === 'quartz' && session.current.cause.type === 'hands' && session.current.position > session.oldest) {
-        // 数え直しは、前のビートの途中で起きた。押したときにいた段階へ戻る
-        const { elapsed } = session.current.state;
-        session.stepBack();
-        load(elapsed - session.current.state.elapsed);
-        seconds = startOf(stageAt(seconds));
-      }
       else if (beatBehind()) {
-        // 操作の記録は時間を進めていないので、その前のビートまで戻る。ビートが無ければ、動かさない
-        while (isOperation(session.current.cause)) session.stepBack();
+        // 時間を進めていない操作の記録を飛ばして、その前のビートまで戻る。ビートが無ければ、動かさない
+        while (!advances(session.current.cause)) session.stepBack();
+        const { cause } = session.current;
         session.stepBack();
         load(0);
-        seconds = startOf(reachable().lastIndexOf(true));
+        // 数え直しは、ビートの途中で起きた。そのときにいた段階へ戻る
+        seconds = startOf(cause.type === 'hands' ? (cause.place?.stage ?? 0) : reachable().lastIndexOf(true));
       }
     }),
     setSpeed: guarded((next) => {
@@ -779,7 +777,13 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
     }),
     setAnimated(on) {
       animated = on;
-      if (!on) settle(); // 長い動きなので、途中でも終える
+      if (on) return;
+      // 途中の動きは、すぐに終わりの姿にする。時計の動く Run と実時間は、続ける
+      if (motion.kind === 'step') player.step();
+      else if (motion.kind === 'back') player.stepBack();
+      settle();
+      turning = null;
+      pressing = null;
     },
     wind: guarded(() => {
       if (movement.kind === 'quartz') return; // ゼンマイが無い

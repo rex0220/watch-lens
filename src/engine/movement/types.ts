@@ -275,7 +275,11 @@ export type DiagnosticCode =
   | 'not-driven'
   | 'wrong-slip'
   | 'multiple-paths'
-  | 'unreached';
+  | 'unreached'
+  | 'unsolved-motor'
+  | 'over-turn'
+  | 'no-step'
+  | 'wrong-step';
 
 export interface Diagnostic {
   /** error: 誤り、unsupported: 回るが計算できない、warning: 動かせるが気になる点 */

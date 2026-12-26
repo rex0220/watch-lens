@@ -102,6 +102,49 @@ describe('Step と Step Back（STP-01・STP-02・UI-02）', () => {
     expect([player.motion, ...at(player)]).toEqual(['idle', 1, 0]);
   });
 
+  it.each(['small-second-1', 'quartz-1'] as const)('動きの途中で、動きを減らす設定にしたら、Step はビートの終わり、Step Back は初めで、すぐ止まる。Run と実時間は続く（%s）', (id) => {
+    const player = createPlayer(sampleMovement(id));
+    player.step();
+    player.advance(0.1, always);
+    expect(player.motion).toBe('step');
+    player.setAnimated(false);
+    expect([player.motion, player.moving, player.record.position, player.seconds]).toEqual(['idle', false, 1, 0]);
+    player.setAnimated(true);
+    player.stepBack();
+    player.advance(0.05, always);
+    expect([player.motion, player.seconds > 0]).toEqual(['back', true]);
+    player.setAnimated(false);
+    expect([player.motion, player.moving, player.record.position, player.seconds, player.latest]).toEqual(['idle', false, 0, 0, 1]);
+    player.setAnimated(true);
+    player.run();
+    player.setAnimated(false);
+    expect(player.motion).toBe('run');
+    player.sync(45_296_789);
+    player.setAnimated(true);
+    player.setAnimated(false);
+    expect(player.motion).toBe('live');
+  });
+
+  it('巻く・ボタンを押す動きも、設定を変えたら、終わりの姿にする', () => {
+    const player = createPlayer(short);
+    for (let i = 0; i < 5; i += 1) {
+      player.step();
+      player.step();
+    }
+    player.wind();
+    player.advance(0.01, always);
+    expect([player.moving, player.woundShown < player.record.state.wound]).toEqual([true, true]);
+    player.setAnimated(false);
+    expect([player.moving, player.woundShown]).toEqual([false, player.record.state.wound]);
+    const watch = createPlayer(sampleMovement('stopwatch-1'));
+    watch.press('start');
+    watch.advance(0.5, always);
+    watch.press('stop');
+    expect([watch.moving, watch.pressShown]).toEqual([true, 0]);
+    watch.setAnimated(false);
+    expect([watch.moving, watch.pressShown]).toEqual([false, 1]);
+  });
+
   it('Step Back は、直前のビートを終わりから逆にたどり、その初めで止まる', () => {
     const player = createPlayer(movement);
     player.setAnimated(false);

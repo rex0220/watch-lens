@@ -2,7 +2,7 @@ import { degrees, radians } from './angle';
 import type { Escapement, MechanicalMovement, Movement, QuartzMovement } from './movement/compile';
 import { type QuartzBeat, quartzBeat, type QuartzPhase, type QuartzPose, quartzPose, type QuartzStage } from './quartz';
 import { fractionOfTurn } from './ratio';
-import { frozenState, type Held, isUnwound, springTorque, type State } from './state';
+import { checkKind, frozenState, type Held, isUnwound, springTorque, type State } from './state';
 import { bodyTurns, partsTurned, type Spin, spinAt, spinFrom, turnedAt } from './train';
 import { type Works, worksOf } from './works';
 
@@ -127,6 +127,7 @@ export function beatFrom(movement: MechanicalMovement, state: State): Mechanical
 export function beatFrom(movement: QuartzMovement, state: State): QuartzBeat;
 export function beatFrom(movement: Movement, state: State): Beat | StopReason;
 export function beatFrom(movement: Movement, state: State): Beat | StopReason {
+  checkKind(movement, state);
   if (movement.kind === 'quartz') return quartzBeat(movement, state);
   const { stopwatch } = state;
   if (stopwatch !== undefined && stopwatch.pushes % 3 !== 1) return 'held';

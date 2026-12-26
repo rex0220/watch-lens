@@ -10,6 +10,7 @@ import {
   initialState,
   inspect,
   parseMovement,
+  placeOf,
   poseAt,
   pressButton,
   type Pulse,
@@ -154,6 +155,52 @@ describe('クオーツの機構（QTZ-01）', () => {
   });
 });
 
+describe('モーターの検査（QTZ-02・QTZ-04）', () => {
+  // oxlint-disable-next-line typescript/no-explicit-any -- JSON をわざと壊すため
+  const altered = (changes: Readonly<Record<string, object>>) => (json: any): void => {
+    for (const [id, change] of Object.entries(changes)) Object.assign(json.parts.find((each: { id: string }) => each.id === id), change);
+  };
+  const WHERE = 'battery, crystal, circuit, coil, stator, rotor';
+
+  it('範囲の中の値でも、決まった刻みで計算できない組み合わせは断る', () => {
+    const cases: readonly Readonly<Record<string, object>>[] = [
+      { rotor: { drag: 1 } },
+      { rotor: { load: 1 } },
+      { coil: { resistance: 1_000_000, inductance: 0.01 } },
+      { coil: { inductance: 0.01 } }, // 発散はしないが、収支が 0.3% ずれる
+      { coil: { inductance: 100 } }, // まだ揺れている
+    ];
+    for (const change of cases) expect([change, problems(altered(change))]).toEqual([change, [`unsolved-motor ${WHERE}`]]);
+  });
+
+  it('ふつうのパルスで回らないもの、回りすぎるもの、逆のパルスで回るものは断る', () => {
+    const cases: readonly (readonly [code: string, changes: Readonly<Record<string, object>>])[] = [
+      ['no-step', { battery: { voltage: 0.5 } }],
+      ['no-step', { circuit: { pulse: 1 } }],
+      ['over-turn', { battery: { voltage: 4.6 }, circuit: { pulse: 150 }, coil: { resistance: 4900 }, stator: { detent: 2.5e-7, rest: 5 }, rotor: { load: 9.6e-9 } }],
+      ['wrong-step', { battery: { voltage: 1.9 }, circuit: { pulse: 110 }, coil: { resistance: 1100 }, stator: { detent: 6e-7, rest: 82 }, rotor: { load: 2e-8 } }],
+    ];
+    for (const [code, changes] of cases) expect([code, problems(altered(changes))]).toEqual([code, [`${code} ${WHERE}`]]);
+  });
+
+  it('受け付けた機構は、進めた状態を復元できる（でたらめな 60 通り）', () => {
+    const random = randomNumbers(32);
+    const wide = (value: number): number => value * 2 ** (random() * 3 - 1.5);
+    let accepted = 0;
+    for (let i = 0; i < 60; i += 1) {
+      const json = sample('quartz');
+      altered({ battery: { voltage: 1 + random() * 2 }, coil: { resistance: wide(3000), inductance: wide(5) }, rotor: { load: wide(3e-8), drag: wide(2e-10) } })(json);
+      const parsed = parseMovement(json);
+      const made = parsed.ok ? compileMovement(parsed.definition) : null;
+      if (made?.ok !== true || made.movement.kind !== 'quartz') continue;
+      accepted += 1;
+      const { next, pulse } = beatFrom(made.movement, initialState(made.movement));
+      expect([pulse.step, Math.abs(pulse.energy.left / pulse.energy.battery) <= 1e-6, restoreState(made.movement, next)]).toEqual([1, true, next]);
+    }
+    expect([accepted > 10, accepted < 60]).toEqual([true, true]);
+  });
+});
+
 describe('1 パルス（QTZ-02・QTZ-04）', () => {
   const total = ({ copper, drag, load, left }: Pulse['energy']): number => copper + drag + load + left;
 
@@ -205,6 +252,11 @@ describe('1 パルス（QTZ-02・QTZ-04）', () => {
         expect(runPulse(movement, { ...push, voltage: push.voltage * voltage, load: push.load * load }).pulse.step).toBe(push.aligned ? 1 : 0);
       }
     }
+  });
+
+  it('刻みを細かくする数は、1〜64 の整数だけ。ほかは、計算を始めずに断る', () => {
+    for (const wrong of [0, -1, 1.1, 65, Number.NaN, Number.POSITIVE_INFINITY]) expect(() => runPulse(movement, USUAL, wrong)).toThrow('1〜64 の整数');
+    expect(runPulse(movement, USUAL, 1).pulse.step).toBe(1);
   });
 
   it('同じ条件なら計算を使い回す。たくさんの条件の後でも、姿は同じ', () => {
@@ -270,6 +322,21 @@ describe('1 ビートと姿（QTZ-03）', () => {
     // 次のビートの初めの数につながる
     expect(count(1)).toBe(count(0));
     for (let i = 0; i < 1000; i += 1) expect(count(i / 1000)).toBeLessThan(32_768);
+  });
+
+  it('途中から数え始めたビートでも、境目の直前・ちょうど・直後の段階と振動の数が合う（端数 1,000 通り）', () => {
+    const tiny = 1e-9;
+    for (let inside = 0; inside < 1000; inside += 1) {
+      const beat = beatOf(restartCount(movement, start, 0, inside));
+      const [, drive, settle, redrive, rest] = beat.segments;
+      const at = (seconds: number): string => (({ phase, count }) => `${phase} ${count}`)(poseAt(movement, beat, seconds));
+      const seen = [drive!.from, settle!.from, rest!.from, beat.seconds].flatMap((edge) => [at(edge - tiny), at(edge), at(edge + tiny)]);
+      const expected = ['count 32767', 'drive 0', 'drive 0', 'drive 255', 'settle 256', 'settle 256', 'settle 1023', 'rest 1024', 'rest 1024', 'rest 4095', 'rest 4096', 'rest 4096'];
+      expect([inside, seen, redrive!.seconds]).toEqual([inside, expected, 0]);
+      // 終わりの姿は、次のビートの初めの姿と同じ
+      const [end, begin] = [poseAt(movement, beat, beat.seconds), poseAt(movement, beatOf(beat.next), 0)];
+      expect([inside, end.count, end.bodies, end.turned, end.rotor, end.current]).toEqual([inside, begin.count, begin.bodies, begin.turned, begin.rotor, 0]);
+    }
   });
 
   it('ビートの終わりの姿は、次のビートの初めの姿と同じ。ローターは半回転、秒針は 6° 進む', () => {
@@ -363,6 +430,18 @@ describe('状態と履歴（QTZ-03・STP-02・AD-41）', () => {
     expect(session.latest).toBe(0);
     expect(() => createSession(sampleMovement('small-second-1')).restart(0, 0)).toThrow('数え直す回路がありません');
     expect(() => quartzOf(initialState(sampleMovement('small-second-1')))).toThrow('クオーツの状態ではありません');
+  });
+
+  it('機構と状態の種類が違えば、時刻も、ビートも、履歴も作らない（AD-37）', () => {
+    const mechanical = sampleMovement('small-second-1');
+    const [quartz, wound] = [initialState(movement), initialState(mechanical)];
+    const mixed: readonly (() => unknown)[] = [
+      () => clockTime(movement, wound), () => clockTime(mechanical, quartz),
+      () => beatFrom(movement, wound), () => beatFrom(mechanical, quartz),
+      () => inspect(movement, wound), () => inspect(mechanical, quartz),
+      () => createSession(movement, { start: wound }), () => createSession(mechanical, { start: quartz }),
+    ];
+    for (const make of mixed) expect(make).toThrow(/種類（機械式・クオーツ）が違います|クオーツの状態ではありません/);
   });
 
   it('外から来た値の検査: 合わない項目の名前を返す', () => {
@@ -471,6 +550,18 @@ describe('実時間に合わせる（QTZ-08・AD-43）', () => {
     for (const wrong of [-1, 86_400_000, 0.5, Number.NaN]) expect(() => restartCount(movement, initialState(movement), 0, wrong)).toThrow('整数');
   });
 
+  it('ビートの外の位置では合わせず、履歴も変えない', () => {
+    const session = createSession(movement);
+    session.restart(0.4, 45_296_789); // 長さ 0.336 秒のビートにする
+    session.step();
+    session.seek(1);
+    const before = [session.current, session.latest];
+    for (const wrong of [-1, -1e-9, 0.337, 1, 2, Number.NaN, Number.POSITIVE_INFINITY]) expect(() => session.restart(wrong, 0)).toThrow('ビートの中');
+    expect([session.current, session.latest]).toEqual(before);
+    session.restart(beatOf(session.current.state).seconds, 0); // ちょうど終わりなら、合わせられる
+    expect([session.latest, session.current.state.beat]).toEqual([2, 1]);
+  });
+
   it('パルスの後で押したら、回った結果を先に加える。ローターは戻らない', () => {
     const state = initialState(movement);
     for (const at of [0.875, 0.88, 0.95, 0.999]) {
@@ -499,12 +590,14 @@ describe('実時間に合わせる（QTZ-08・AD-43）', () => {
           const { state: before, position } = session.current;
           const shown = poseAt(movement, beatOf(before), inside);
           const ran = before.elapsed + inside;
+          const place = placeOf(beatOf(before), inside);
           session.restart(inside, now);
           inside = 0;
           const { state, position: at, cause } = session.current;
           const quartz = quartzOf(state);
           const text = JSON.stringify([before, now]);
-          expect([text, at, session.latest, cause]).toEqual([text, position + 1, position + 1, { type: 'hands', clock: now / 1000 }]);
+          expect([text, at, session.latest, cause]).toEqual([text, position + 1, position + 1, { type: 'hands', clock: now / 1000, place }]);
+          expect([Object.isFrozen(cause), cause.type === 'hands' && Object.isFrozen(cause.place)]).toEqual([true, true]);
           expect([text, apart(clock(state, 0) * 1000, now, 86_400_000) < 1e-5]).toEqual([text, true]);
           expect(state.elapsed).toBeCloseTo(ran, 9);
           expect([state.hands % 1000, Number.isInteger(quartz.from) && quartz.from >= -125 && quartz.from < 875]).toEqual([0, true]);

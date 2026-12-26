@@ -29,6 +29,7 @@ export const jaQuartz: Partly<Text> = {
     speedNote: '角度と速さは時計回りが正で、速さは平均です。トルクは、ローターの軸で決めた輪列の重さ（仮の値）を、歯数の比と噛み合いの効率で、各軸に直したものです。力は、先の軸ほど遅く、強くなります。',
   },
   lab: { barred: '「試す」は、クオーツではまだ選べません。機械式の時計を選ぶと使えます。' },
+  share: { tooFar: 'ビート数が 10 億を超えているか、経過した時間が 20 億秒を超えているので、URL を作れません。' },
   footer: '電気とモーターの値は、資料の値、寸法からの見積もり、桁を合わせた仮の値を組み合わせたもので、特定の機種のものではありません。モーターの図は、大きさの比を変えた模式図です。',
 };
 
@@ -57,6 +58,7 @@ export const enQuartz: Partly<Text> = {
       'Angles and speeds are positive clockwise, and speeds are averages. The torque is the load of the gear train, set at the rotor (a placeholder) and converted by the gear ratios and the mesh efficiency. Each arbor along the way turns more slowly and more strongly.',
   },
   lab: { barred: 'The Lab is not available for the quartz watch yet. Choose a mechanical watch to use it.' },
+  share: { tooFar: 'No URL can be made beyond one billion beats or two billion seconds.' },
   footer: 'The electrical and motor values combine data sheets, estimates from the dimensions and placeholders of a realistic order of magnitude; they do not describe one real movement. The drawing of the motor is schematic, with changed proportions.',
 };
 

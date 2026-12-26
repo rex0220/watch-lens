@@ -8,12 +8,16 @@ import { Panel } from './Panel';
 
 const MOVE = 'rounded border border-line px-3 py-1 text-sm font-semibold text-ink enabled:hover:bg-raised disabled:cursor-not-allowed disabled:text-faint';
 
-/** クオーツの、いまの段階を、実際の何倍に延ばして見せているか（QTZ-07）。止まっている間は、いまの速さで動かすときのもの */
+/** 「ほぼ実際の速さ」と書く、実際との比の限り。延ばしても、縮めても */
+const NEARLY = 1.2;
+
+/** クオーツの、いまの段階を、実際の何倍に延ばして見せているか（QTZ-07）。Step と Step Back では、実際より速い段階もある。止まっている間は、いまの速さで動かすときのもの */
 function stretchText({ kind, beat, stage, tempo, speed }: Player, t: Text['stage']): string | null {
   if (kind !== 'quartz' || beat?.kind !== 'quartz') return null;
   const times = tempo > 0 ? 1 / tempo : speed === 'stretch' ? stretchOf(beat, stage) : 1;
   if (times === 1) return t.real;
-  return times < 1.5 ? t.nearlyReal : t.stretched(digits(times, 2));
+  if (times > NEARLY) return t.stretched(digits(times, 2));
+  return times < 1 / NEARLY ? t.hurried(digits(1 / times, 2)) : t.nearlyReal;
 }
 
 /** 解説: いまの段階と、いまの状態になったわけ（UI-04）。段階ごとの移動（STP-06）。compact は「1 画面」、low はその「試す」で、文の欄を低くする。 */

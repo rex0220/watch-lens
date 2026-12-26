@@ -1,7 +1,7 @@
-import { type Push, type Pulse, pulseOf, turnAt } from './motor';
+import { type Push, type Pulse, pulseOf, REACH, turnAt } from './motor';
 import type { QuartzMovement } from './movement/compile';
 import { fractionOfTurn } from './ratio';
-import { DAY, frozenState, isHands, type Quartz, type State } from './state';
+import { DAY, frozenState, isHands, type Quartz, quartzOf, type State } from './state';
 import { bodyTurns, partsTurned } from './train';
 
 // クオーツの 1 ビート・姿・値（QTZ-03〜05・08、docs/architecture.md 5.21、AD-38・40・43）。
@@ -41,14 +41,19 @@ const ROOM = 25;
 const LEAST_VOLTAGE = 1.2;
 const YEAR = 365.25 * DAY;
 
-/** クオーツだけの値。クオーツの状態は、必ず持つ。 */
-export function quartzOf({ quartz }: State): Quartz {
-  if (quartz === undefined) throw new Error('クオーツの状態ではありません');
-  return quartz;
-}
-
 /** パルスの始まりの、ビートの中の時刻（秒） */
 const pulseStart = ({ from }: Quartz): number => (PULSE_AT - from) / 1000;
+/** ビートの終わりの、ビートの中の時刻（秒）。ほかの境目と同じく、パルスの始まりから数える */
+const beatEnd = (quartz: Quartz): number => pulseStart(quartz) + REACH;
+
+/**
+ * ビートの中の時刻までに、パルスの始まりから数えた振動の数。始まる前は負。
+ * 途中から数え始めたビートでは、過ぎた時間から割り戻すと、丸めで 1 少なくなることがあるので、段階の境目と同じ式の時刻と比べる（5.21）。
+ */
+function vibrationsAt(start: number, frequency: number, time: number): number {
+  const near = Math.round((time - start) * frequency);
+  return time < start + near / frequency ? near - 1 : near;
+}
 
 /** 温度による、振動数のずれ（ppm） */
 export const driftAt = ({ motor: { crystal } }: QuartzMovement, celsius: number): number => crystal.coefficient * (celsius - crystal.turnover) ** 2 + 0;
@@ -68,7 +73,7 @@ export function quartzBeat(movement: QuartzMovement, state: State): QuartzBeat {
   const push = pushOf(movement, quartz);
   const pulse = pulseOf(movement, push);
   const start = pulseStart(quartz);
-  const seconds = (1000 - quartz.from) / 1000;
+  const seconds = beatEnd(quartz);
   const width = movement.motor.circuit.pulse / movement.motor.crystal.frequency;
   const edges = [0, start, start + width, start + SETTLE, start + SETTLE, seconds];
   const beat = state.beat + 1;
@@ -119,13 +124,12 @@ export function quartzPose(movement: QuartzMovement, beat: QuartzBeat, seconds: 
   const quartz = quartzOf(start);
   const time = Math.min(Math.max(seconds, 0), beat.seconds);
   const phase = segments.filter(({ from }) => from <= time).at(-1)?.phase ?? 'count';
-  const since = time - pulseStart(quartz);
-  const { moved, current } = turnAt(movement, push, since);
+  const pulsed = pulseStart(quartz);
+  const { moved, current } = turnAt(movement, push, time === beat.seconds ? REACH : time - pulsed); // 終わりでは、次のビートの初めと同じ姿にする
   const { stator, crystal } = movement.motor;
   const progress = moved / 180;
   const turned = partsTurned(quartz.steps, progress);
-  // 0 に戻るところがパルスの始まり。始まる前は、そこまでの残りから数える
-  const count = since >= 0 ? Math.floor(since * crystal.frequency) : crystal.frequency - Math.ceil(-since * crystal.frequency);
+  const vibrations = vibrationsAt(pulsed, crystal.frequency, time);
   return {
     kind: 'quartz',
     phase,
@@ -133,7 +137,7 @@ export function quartzPose(movement: QuartzMovement, beat: QuartzBeat, seconds: 
     moved,
     current: current * quartz.polarity + 0,
     driving: phase === 'drive' ? quartz.polarity : 0,
-    count: Math.min(Math.max(count, 0), crystal.frequency - 1),
+    count: vibrations < 0 ? crystal.frequency + vibrations : vibrations, // 0 に戻るところが、パルスの始まり
     progress,
     turned,
     spinning: 0,
@@ -149,12 +153,13 @@ export function quartzRun(movement: QuartzMovement, state: State, seconds: numbe
 }
 
 /**
- * 回路に数え直させて、いまの時刻に合わせる（QTZ-08・AD-43）。seconds は、いまのビートの中の時刻、now は、0 時からのミリ秒。
+ * 回路に数え直させて、いまの時刻に合わせる（QTZ-08・AD-43）。seconds は、いまのビートの中の時刻で、その外なら例外。now は、0 時からのミリ秒。
  * もう押したパルスの結果は残すので、ローターは戻らない。次のパルスは、now の次の秒の変わり目に始まる。
  */
 export function restartCount(movement: QuartzMovement, state: State, seconds: number, now: number): State {
   if (!isHands(now)) throw new RangeError('時刻は、0 以上 1 日未満の整数（ミリ秒）にしてください');
   const quartz = quartzOf(state);
+  if (!(seconds >= 0 && seconds <= beatEnd(quartz))) throw new RangeError('合わせる位置は、いまのビートの中の時刻（秒）にしてください');
   const base = seconds < pulseStart(quartz) ? state : quartzBeat(movement, state).next;
   const { steps, polarity } = quartzOf(base);
   const inside = now % 1000;
@@ -195,8 +200,8 @@ export function consumptionOf({ motor: { battery, circuit } }: QuartzMovement, {
 export const quartzRate = (movement: QuartzMovement): number => driftAt(movement, ROOM) * 1e-6 * DAY;
 export const roomTemperature = ROOM;
 
-/** 共有 URL の `elapsed` の上限（秒） */
-const MAX_ELAPSED = 2_000_000_000;
+/** クオーツで共有できる、経過した時間の上限（秒） */
+export const MAX_SHARED_SECONDS = 2_000_000_000;
 
 /** 外から来た値を検査する（SHR-02）。合わなければ、合わない項目の名前を返す。「実時間」を何度も押せるので、経過時間とビート数の食い違いは調べない。 */
 export function restoreQuartz(state: State, most: number): State | keyof State {
@@ -208,7 +213,7 @@ export function restoreQuartz(state: State, most: number): State | keyof State {
   if (faults !== undefined) return 'faults';
   if (train !== undefined) return 'train';
   if (!isHands(hands) || hands % 1000 !== 0) return 'hands';
-  if (!(elapsed >= 0 && elapsed <= MAX_ELAPSED)) return 'elapsed';
+  if (!(elapsed >= 0 && elapsed <= MAX_SHARED_SECONDS)) return 'elapsed';
   if (quartz === undefined) return 'quartz';
   const { steps, polarity, from } = quartz;
   // v1.7.0 では、空振りしないので、回った数とパルスの向きは、ビート数で決まる

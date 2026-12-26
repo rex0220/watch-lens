@@ -49,9 +49,28 @@ interface Trace {
 }
 
 const DEGREES = 180 / Math.PI;
+/** 収支の残差の上限。電池から出たエネルギーとの比（QTZ-04） */
+const LARGEST_LEFT = 1e-6;
+/** 刻みを細かくする数の上限 */
+const MOST_DIVIDE = 64;
+
+interface Solved {
+  readonly pulse: Pulse;
+  readonly trace: Trace;
+}
+/** 計算できないわけ。unsolved: 発散したか、収支が合わない、over-turn: 回った数が、0 でも 1 でもない */
+type Unsolvable = 'unsolved' | 'over-turn';
+const REASONS: Readonly<Record<Unsolvable, string>> = { unsolved: 'このパルスは、決まった刻みでは計算できません', 'over-turn': '1 回のパルスで、半回転より多く回ったか、逆へ半回転しました' };
 
 /** 1 パルスを、始まりから REACH 秒だけ計算する。divide は、刻みを何分の 1 にするか（テストで、誤差を確かめるため）。 */
-export function runPulse({ motor }: QuartzMovement, { voltage, load, aligned }: Push, divide = 1, turned = false): { readonly pulse: Pulse; readonly trace: Trace } {
+export function runPulse(movement: QuartzMovement, push: Push, divide = 1, turned = false): Solved {
+  if (!Number.isInteger(divide) || divide < 1 || divide > MOST_DIVIDE) throw new RangeError(`刻みを細かくする数は、1〜${MOST_DIVIDE} の整数にしてください`);
+  const solved = solve(movement, push, divide, turned);
+  if (typeof solved === 'string') throw new RangeError(REASONS[solved]);
+  return solved;
+}
+
+function solve({ motor }: QuartzMovement, { voltage, load, aligned }: Push, divide: number, turned: boolean): Solved | Unsolvable {
   const { circuit, coil, stator, rotor } = motor;
   const { resistance, inductance, coupling } = coil;
   const { detent } = stator;
@@ -106,12 +125,13 @@ export function runPulse({ motor }: QuartzMovement, { voltage, load, aligned }: 
 
   const final = trace.moved[TICKS] ?? 0;
   const step = Math.round(final / 180) + 0; // -0 を 0 にそろえる
-  if (step !== 0 && step !== 1) throw new RangeError('1 回のパルスで、半回転を超えて回りました');
+  const energy = { battery, copper, drag: viscous, load: lifted, left: battery - copper - viscous - lifted };
+  if (step !== 0 && step !== 1) return isBalanced(energy) ? 'over-turn' : 'unsolved'; // 発散しても、角度は大きな値か、数でない値になる
   for (let at = TICKS; at >= 0 && settledTick === 0; at -= 1) if (Math.abs((trace.moved[at] ?? 0) - step * 180) > 1) settledTick = at + 1;
   return {
     pulse: Object.freeze({
       step,
-      energy: Object.freeze({ battery, copper, drag: viscous, load: lifted, left: battery - copper - viscous - lifted }),
+      energy: Object.freeze(energy),
       farthest,
       nearest,
       overAt,
@@ -121,6 +141,25 @@ export function runPulse({ motor }: QuartzMovement, { voltage, load, aligned }: 
     }),
     trace,
   };
+}
+
+/** 収支が合っているか。数でない値なら、合っていない */
+const isBalanced = ({ battery, left }: Pulse['energy']): boolean => Math.abs(left) <= LARGEST_LEFT * battery;
+
+/** この機構を動かせないわけ。no-step: ふつうのパルスで回らない、wrong-step: 向きの逆のパルスで回る */
+export type MotorProblem = Unsolvable | 'no-step' | 'wrong-step';
+
+/** ふつうのパルスと、向きの逆のパルスを計算してみて、この機構を動かせるかを調べる（5.21）。値の範囲だけでは、見分けられない。動かせれば null。 */
+export function motorProblem(movement: QuartzMovement): MotorProblem | null {
+  const { battery, rotor } = movement.motor;
+  for (const aligned of [true, false]) {
+    const solved = solve(movement, { voltage: battery.voltage, load: rotor.load, aligned }, 1, false);
+    if (typeof solved === 'string') return solved === 'over-turn' && !aligned ? 'wrong-step' : solved;
+    const { step, energy } = solved.pulse;
+    if (!isBalanced(energy)) return 'unsolved';
+    if ((step === 1) !== aligned) return aligned ? 'no-step' : 'wrong-step';
+  }
+  return null;
 }
 
 interface Known {

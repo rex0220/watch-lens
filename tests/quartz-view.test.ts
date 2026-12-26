@@ -212,6 +212,45 @@ describe('実時間（QTZ-08・UI-10）', () => {
     }
   });
 
+  it('「前の段階」は、長く動かした後でも、合わせたときにいた段階へ戻る（端数 1,000 通り）', () => {
+    const player = make();
+    player.skip(21_600);
+    player.advance(0.01, always);
+    for (let inside = 0; inside < 1000; inside += 1) {
+      player.sync(43_200_000 + inside, false);
+      player.pause();
+      player.goToStage(1);
+      const [before, at] = [player.record, player.seconds];
+      player.sync(43_210_000 + inside, false);
+      player.advance(0, always);
+      player.pause();
+      player.goToStage(0);
+      player.previousStage();
+      expect([inside, player.record, player.pose.phase, player.seconds]).toEqual([inside, before, 'drive', at]);
+    }
+  });
+
+  it('初めのビートの途中で合わせたときも、「前の段階」で戻れる。動き始める前に合わせただけなら、戻れない', () => {
+    const player = make();
+    player.goToStage(2);
+    player.sync(NOW, false);
+    player.pause();
+    player.goToStage(0);
+    expect([player.record.position, player.seconds, player.canGoBack]).toEqual([1, 0, true]);
+    player.sync(NOW, false); // 時間を進めずに、もう一度合わせる
+    player.pause();
+    expect([player.record.position, player.canGoBack]).toEqual([2, true]);
+    player.previousStage();
+    expect([player.record.position, player.pose.phase, player.place.part]).toEqual([0, 'settle', 0]);
+
+    const still = make();
+    still.sync(NOW, false);
+    still.pause();
+    expect([still.record.position, still.canGoBack]).toEqual([1, false]);
+    still.previousStage();
+    expect([still.record.position, still.seconds]).toEqual([1, 0]);
+  });
+
   it('Step Back で、押したときの位置へ戻る。「前の段階」なら、押したときにいた段階の初めへ', () => {
     for (const [share, stage] of [[0.1, 0], [0.3, 1], [0.7, 2], [0.95, 4]] as const) {
       const player = make();
@@ -490,20 +529,49 @@ describe('時計の図とモーターの拡大図（QTZ-06）', () => {
 });
 
 describe('値と解説（QTZ-01・QTZ-04・GEN-04）', () => {
-  it('部品の値には、資料・見積もり・仮の別が付く。どの部品にも、注がある', () => {
+  /** 値の出どころ。付録 C.27 の表から写したもの。無ければ、計算か、数えた値 */
+  const SOURCES: Readonly<Record<string, readonly (readonly [value: string, source: 'data' | 'estimate' | 'assumed' | null])[]>> = {
+    電池: [['1.55 V', 'data'], ['28 mAh', 'data'], ['6.8 mm', 'data'], ['2.48 µA', null], ['1.3 年', null]],
+    水晶: [['32,768 Hz', null], ['25°C', 'data'], ['-0.034 ppm/°C²', 'data'], ['0.00 秒/日', null]],
+    回路: [['15', null], ['7.8 ミリ秒（水晶の 256 回ぶん）', 'data'], ['200 nA', 'assumed']],
+    コイル: [['0 A', null], ['10,000', 'data'], ['3 kΩ', 'data'], ['5 H', 'data'], ['2 mN·m/A', 'assumed']],
+    ステーター: [['コイルの磁力の向きから 45°', 'assumed'], ['300 nN·m', 'assumed']],
+    ローター: [['2 秒（時計回り）', null], ['30 回転/分', null], ['30 nN·m', null], ['0.0°', null], ['1.3 mm', 'data'], ['0.012 mg·cm²', 'estimate'], ['200 pN·m·s/rad', 'assumed'], ['30 nN·m', 'assumed']],
+  };
+
+  it('部品の値の出どころ（資料・見積もり・仮）は、付録 C.27 の表のとおり。英語でも同じ', () => {
+    const player = make();
+    const reading = inspect(movement, player.record.state);
+    const factsOf = (language: Language, key: ReturnType<typeof partKeys>[number]) => partDetails(player, reading, key, textsFor(language, 'quartz'));
+    const { source } = textsFor('ja', 'quartz').part;
+    const seen: string[] = [];
+    for (const key of partKeys(movement)) {
+      const { name, facts } = factsOf('ja', key);
+      const expected = SOURCES[name];
+      if (expected === undefined) {
+        // ほかの歯車の値は、歯数の比から求めたものと、輪列の重さから直したトルクだけ
+        expect([name, facts.filter(({ value }) => /（(資料|見積もり|仮)）/.test(value))]).toEqual([name, []]);
+        continue;
+      }
+      seen.push(name);
+      expect([name, facts.map(({ value }) => value)]).toEqual([name, expected.map(([value, from]) => (from === null ? value : source[from](value)))]);
+      const marks = Object.entries({ data: '(data)', estimate: '(estimate)', assumed: '(placeholder)' });
+      expect([name, factsOf('en', key).facts.map(({ value }) => marks.find(([, mark]) => value.endsWith(mark))?.[0] ?? null)]).toEqual([name, expected.map(([, from]) => from)]);
+    }
+    expect(seen.sort()).toEqual(Object.keys(SOURCES).sort());
+  });
+
+  it('どの部品にも、名前と値と注がある', () => {
     for (const language of languages) {
       const text = textsFor(language, 'quartz');
       const player = make();
       const reading = inspect(movement, player.record.state);
-      const marks = Object.values(text.part.source).map((source) => source('').trim());
       const all = partKeys(movement).map((key) => partDetails(player, reading, key, text));
+      expect(new Set(all.map(({ name }) => name)).size).toBe(partKeys(movement).length);
       for (const { name, facts, note } of all) {
-        expect([name, facts.length > 0, (note ?? '').length > 0]).toEqual([name, true, true]);
+        expect([name, name.length > 0, facts.length > 0, (note ?? '').length > 0]).toEqual([name, true, true, true]);
         expect(facts.filter(({ label, value }) => label === '' || value === '' || /undefined|NaN/.test(value))).toEqual([]);
       }
-      const joined = all.flatMap(({ facts }) => facts.map(({ value }) => value)).join('\n');
-      expect(marks).toHaveLength(3);
-      for (const mark of marks) expect([mark, joined.includes(mark)]).toEqual([mark, true]);
     }
   });
 
@@ -619,6 +687,17 @@ describe('共有 URL の版 7（SHR-01〜03・5.21）', () => {
       expect(decodeShare(text, isSampleId, sampleMovement)).toEqual({ ok: true, shared: { sample: 'quartz-1', state, place } });
     }
     for (const id of MECHANICAL_IDS) expect(shareText(id, createPlayer(sampleMovement(id)), fresh('both').look, 'both', 'fit')).toMatch(/^v=[12]&/);
+  });
+
+  it('経過した時間が 20 億秒を超えたら、開けない URL を作らずに、作れないと答える', () => {
+    const state = { ...initialState(movement), elapsed: 2_000_000_000 };
+    const place = { stage: 0, part: 0 };
+    const text = encodeShare({ sample: 'quartz-1', state, place })!;
+    expect(openShared(text, 'both').problem).toBeNull();
+    const { next } = quartzBeatOf(state);
+    expect([next.elapsed, encodeShare({ sample: 'quartz-1', state: next, place })]).toEqual([2_000_000_001, null]);
+    for (const language of languages) expect(textsFor(language, 'quartz').share.tooFar).toMatch(/20 億秒|two billion seconds/);
+    for (const language of languages) expect(TEXTS[language].share.tooFar).not.toMatch(/秒|seconds/);
   });
 
   it('1 文字ずつ壊しても、例外を出さず、開けたものは、ありうる時計だけ', () => {

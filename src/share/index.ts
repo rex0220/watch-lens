@@ -1,4 +1,4 @@
-import { beatFrom, type Before, type Faults, type Held, isEarlier, isLevel, KNOBS, MAX_SHARED_BEATS, type MissingTooth, type Movement, type Place, placeOf, restoreState, secondsOf, type State, type Train, type Zero } from '../engine';
+import { beatFrom, type Before, type Faults, type Held, isEarlier, isLevel, KNOBS, MAX_SHARED_BEATS, MAX_SHARED_SECONDS, type MissingTooth, type Movement, type Place, placeOf, restoreState, secondsOf, type State, type Train, type Zero } from '../engine';
 
 // 共有 URL の `#` の後ろ（docs/architecture.md 5.9・5.16・5.17・5.19）。機構は見本の ID で、状態は、その値で表す。
 // 見え方の値の意味は、ここでは調べない。画面は、すべてを調べる `src/ui/model/shared-look.ts` だけを使う。
@@ -62,10 +62,11 @@ export interface Shared<Id extends string = string> {
 export type ShareProblem = 'unreadable' | 'newer' | 'unknown-sample' | 'impossible';
 export type ShareResult<Id extends string> = { readonly ok: true; readonly shared: Shared<Id> } | { readonly ok: false; readonly problem: ShareProblem };
 
-/** `#` の後ろに書く文字を作る。ビート数が多すぎて、開けるものにならなければ null。 */
+/** `#` の後ろに書く文字を作る。ビート数か、クオーツの経過した時間が大きすぎて、開けるものにならなければ null。 */
 export function encodeShare({ sample, state, place, clean, look = {} }: Shared): string | null {
   const { stopwatch, faults, train, quartz } = state;
   if (state.beat > MAX_SHARED_BEATS || (stopwatch !== undefined && stopwatch.pushes > MAX_SHARED_BEATS) || (train !== undefined && train.beat > MAX_SHARED_BEATS)) return null;
+  if (quartz !== undefined && state.elapsed > MAX_SHARED_SECONDS) return null;
   const before = faults === undefined ? undefined : clean;
   // 足すものが無ければ、前からの版で書く。前からのページでも開ける（SHR-01）
   const extended = before !== undefined || Object.keys(look).length > 0;

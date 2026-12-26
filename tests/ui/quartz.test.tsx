@@ -4,7 +4,7 @@ import { sampleMovement } from '../../src/samples';
 import { type Language, LANGUAGES, textsFor } from '../../src/text';
 import { partKeys, partName } from '../../src/ui/model/parts';
 import { button, buttonNames, choose, press, settle, shared, show, slide, visit } from './page';
-import { frame } from './setup';
+import { copied, frame } from './setup';
 
 // クオーツの画面（QTZ-06〜10、docs/architecture.md 5.21）。値と図の計算は tests/quartz-view.test.ts。
 
@@ -118,6 +118,8 @@ describe('クオーツの画面（QTZ-06・QTZ-10）', () => {
     expect(n![0]! + s![0]!).toBeCloseTo(0, 6);
     expect(Math.abs(n![0]! - s![0]!)).toBeGreaterThan(20);
     expect([nextN, nextS]).toEqual([close(s!), close(n!)]);
+    // 数字と線の、正の向きの違いは、図にも書く
+    expect(first.text).toContain(t.motor.waveUp);
     // 矢印は逆になる。線は、パルスの向きを上に描くので、点は同じ所にある
     expect(second.arrow).toBe(-first.arrow!);
     expect([first.dot[0], second.dot]).toEqual(['inline', first.dot]);
@@ -140,9 +142,21 @@ describe('クオーツの画面（QTZ-06・QTZ-10）', () => {
     };
     const north = (): Element => [...watch().querySelectorAll('path')].find((each) => each.getAttribute('fill') === 'var(--color-north)')!;
     const magnet = (): number => numbers(north().closest('[transform*=rotate]')!).at(-1)!;
-    const rest = magnet();
+    // N 極の側の白い丸は、磁石と一緒に回り、半回転すると、中心の反対側に来る。色が見分けられなくても分かる（UI-06）
+    const dot = (): readonly [number, number] => {
+      const mark = watch().querySelector('[data-north]')!;
+      expect(mark.closest('[transform*=rotate]')).toBe(north().closest('[transform*=rotate]'));
+      const [far, turn] = [Number(mark.getAttribute('cx')), (magnet() * Math.PI) / 180];
+      return [far * Math.cos(turn), far * Math.sin(turn)];
+    };
+    expect(watch().querySelectorAll('[data-north]')).toHaveLength(1);
+    const [rest, [x, y]] = [magnet(), dot()];
+    expect(Math.hypot(x, y)).toBeGreaterThan(2);
     middle();
     expect(Math.abs(magnet() - rest)).toBeCloseTo(139, 0);
+    press(t.stage.names.rest);
+    press(t.stage.next); // 次のビートの初めで、ちょうど止まる向きになる
+    expect(dot()).toEqual([expect.closeTo(-x, 6), expect.closeTo(-y, 6)]);
     // 力の道と、電気の道
     const routes = (): readonly boolean[] => (stance === '正面' ? ['[data-flow="force"]', '[data-flow="current"]'] : ['[data-force=""]', '[data-force="current"]']).map(has);
     expect(routes()).toEqual([true, true]);
@@ -154,7 +168,7 @@ describe('クオーツの画面（QTZ-06・QTZ-10）', () => {
       press(name);
       expect([name, marked() > plain]).toEqual([name, true]);
       // ローターは、カナだけでなく、磁石にも印が付く
-      if (name === 'ローター' && stance === '正面') expect(north().parentElement!.querySelectorAll('circle')).toHaveLength(2);
+      if (name === 'ローター' && stance === '正面') expect(north().parentElement!.querySelectorAll('circle')).toHaveLength(3);
       press(name);
       expect(marked()).toBe(plain);
     }
@@ -165,6 +179,57 @@ describe('クオーツの画面（QTZ-06・QTZ-10）', () => {
     expect([parts(), names().includes(t.motor.names.battery)]).toEqual([[false, false, false, false, false], false]);
     layer(t.watch.layers.force);
     expect(routes()).toEqual([false, false]);
+  });
+
+  it.each(languages)('段階の名前の隣に、いまの動きの倍率を出す。実際より速いときも、そう書く（%s）', (language) => {
+    show({ language });
+    choose('quartz-1');
+    const { stage: t } = texts(language);
+    const says = (phase: 'count' | 'drive' | 'settle' | 'rest', text: string): void => expect(document.body.textContent).toContain(`${t.names[phase]} ${text}`);
+    says('count', t.nearlyReal);
+    press('Run');
+    for (let i = 0; i < 20; i += 1) frame();
+    says('count', t.nearlyReal);
+    press('Pause');
+    press('Reset');
+    // Step は、いまの段階をたどる間ずっと同じ倍率
+    press('Step');
+    frame(0);
+    frame(100);
+    frame(0);
+    says('count', t.hurried('1.8'));
+    frame(100);
+    for (let i = 0; i < 40; i += 1) frame();
+    says('drive', t.stretched('100'));
+    settle();
+    press('Step Back');
+    frame(0);
+    frame(50);
+    frame(0);
+    says('rest', t.stretched('1.7'));
+    for (let i = 0; i < 78; i += 1) frame();
+    says('count', t.hurried('2.7'));
+    settle();
+    says('count', t.nearlyReal);
+    expect(t.hurried('1.8')).toBe(language === 'ja' ? '実際の約 1.8 倍の速さで表示' : 'Shown at about 1.8× real speed');
+  });
+
+  it('Step の途中で、端末の設定を「動きを減らす」に変えたら、すぐ終わり、ボタンと図も合う', () => {
+    const { matchMedia } = window;
+    const heard = new Set<() => void>();
+    const calm = { matches: false, addEventListener: (_: string, listen: () => void) => heard.add(listen), removeEventListener: (_: string, listen: () => void) => heard.delete(listen) };
+    vi.stubGlobal('matchMedia', (query: string) => (query.includes('reduced-motion') ? calm : matchMedia(query)));
+    show();
+    choose('quartz-1');
+    press('Step');
+    frame(0);
+    frame(300);
+    expect([meter(texts().meters.time), here(texts().stage.names.count)]).toEqual(['10:08:00', true]);
+    calm.matches = true;
+    act(() => heard.forEach((listen) => listen()));
+    expect([meter(texts().meters.time), here(texts().stage.names.count), document.body.textContent.includes('1 ビート終わりました')]).toEqual(['10:08:01', true, true]);
+    settle();
+    expect(meter(texts().meters.time)).toBe('10:08:01');
   });
 
   it('Step で 1 秒進み、Step Back で戻る', async () => {
@@ -261,6 +326,19 @@ describe('表示・実時間・URL（QTZ-08・QTZ-09）', () => {
     for (let i = 0; i < 10; i += 1) frame(16);
     press('Pause');
     expect(meter(t.meters.time)).toBe('10:08:01');
+  });
+
+  it('経過した時間が大きすぎれば、URL をコピーせず、そう知らせる', async () => {
+    show({ hash: '#v=7&m=quartz-1&beat=0&hands=0&elapsed=2000000000&from=0&stage=0&part=0' });
+    const [t, count] = [texts(), copied.length];
+    press(t.share.copy);
+    await act(async () => {});
+    expect([copied.length, document.body.textContent.includes(t.share.copied)]).toEqual([count + 1, true]);
+    press('Step');
+    settle();
+    press(t.share.copy);
+    await act(async () => {});
+    expect([copied.length, document.body.textContent.includes(t.share.tooFar)]).toEqual([count + 1, true]);
   });
 
   it('コピーした URL を開くと、同じ時計・同じ見え方になる。機械式の URL を開くと、機械式の画面に戻る', async () => {

@@ -54,7 +54,7 @@ function Lamps({ movement }: { readonly movement: QuartzMovement }) {
   );
 }
 
-/** 磁力の向き。電流の向きで入れ替わり、流れていなければ消える。 */
+/** 磁力の向き。電流の向きで入れ替わる。FAINT より弱ければ、流れていても省く。 */
 function FieldArrows() {
   const group = useRef<SVGGElement>(null);
   usePose(
@@ -149,6 +149,9 @@ function CurrentPlot({ movement, text }: { readonly movement: QuartzMovement; re
     <g pointerEvents="none">
       <text x={-121} y={203} fill="var(--color-coil)" {...FIGURE_LABEL}>
         {t.wave}
+      </text>
+      <text x={right} y={203} textAnchor="end" fill="var(--color-muted)" {...FIGURE_LABEL}>
+        {t.waveUp}
       </text>
       <rect x={left} y={top - 5} width={end - left} height={bottom - top + 5} fill="var(--color-here)" opacity={0.1} />
       <path d={`M${left} ${zero}H${right}M${left} ${top - 5}V${bottom}M${left - 3} ${top}H${left}`} fill="none" stroke="var(--color-line)" strokeWidth={0.8} />

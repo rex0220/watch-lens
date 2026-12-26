@@ -95,6 +95,17 @@ const frozenStopwatch = ({ pushes, from, zero }: Stopwatch): Stopwatch =>
 
 export const DAY = 86_400;
 
+/** クオーツだけの値。クオーツの状態は、必ず持つ。 */
+export function quartzOf({ quartz }: State): Quartz {
+  if (quartz === undefined) throw new Error('クオーツの状態ではありません');
+  return quartz;
+}
+
+/** 機構と状態の種類が合っていることを確かめる。取り違えても、もっともらしい値が出てしまうので、状態を受け取る入口で調べる（5.21）。 */
+export function checkKind({ kind }: Movement, { quartz }: State): void {
+  if ((kind === 'quartz') !== (quartz !== undefined)) throw new Error('機構と状態の、種類（機械式・クオーツ）が違います');
+}
+
 /** まだ 1 ビートも動いていない状態。機械式では満巻き。ストップウォッチでは、テンプを折り返しで押さえて「0 で待つ」。 */
 export function initialState(movement: Movement): State {
   if (movement.kind === 'quartz') return frozenState({ beat: 0, wound: 0, hands: 0, swing: 0, elapsed: 0, quartz: { steps: 0, polarity: 1, from: 0 } });
@@ -199,8 +210,12 @@ export function jumpingOf(movement: MechanicalMovement, { faults }: Pick<State, 
  * なめらかに進む値で、衝撃と落下の間だけ動く図の針とは、半ビートほどずれる（5.3）。歯が飛ぶと、そこで一度に進む。
  */
 export function clockRun(movement: Movement, state: State, share = 0, turned = turnedAt(state)): number {
-  // クオーツのビートの途中は、quartzRun で求める。ここでは、記録の初めだけを扱う
-  if (movement.kind === 'quartz') return (state.quartz?.steps ?? 0) + 0.125 + (state.quartz?.from ?? 0) / 1000;
+  checkKind(movement, state);
+  if (movement.kind === 'quartz') {
+    // ビートの途中は、quartzRun で求める。ここでは、記録の初めだけを扱う
+    const { steps, from } = quartzOf(state);
+    return steps + 0.125 + from / 1000;
+  }
   const { beatsPerHour } = movement;
   const run = state.train === undefined ? ((state.beat + share) * 3600) / beatsPerHour : toNumber({ num: turned * 3600n, den: PARTS * BigInt(beatsPerHour) });
   return run + clockJumped(movement, state, turned);

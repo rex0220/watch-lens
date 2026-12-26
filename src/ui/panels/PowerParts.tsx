@@ -14,15 +14,19 @@ const placed = ({ center, angle }: Box): string => `${at(center)} rotate(${angle
 
 interface MagnetProps {
   readonly radius: number;
+  /** N 極の側に、白い丸を付けるか。字を入れられない時計の図で、色のほかでも向きが分かるように（UI-06） */
+  readonly marked?: boolean;
 }
 
 /** ローターの磁石。N 極が、図の右を向く姿 */
-export function Magnet({ radius: r }: MagnetProps) {
+export function Magnet({ radius: r, marked = false }: MagnetProps) {
   return (
     <>
       <path d={`M0 ${-r}A${r} ${r} 0 0 1 0 ${r}Z`} fill="var(--color-north)" />
       <path d={`M0 ${-r}A${r} ${r} 0 0 0 0 ${r}Z`} fill="var(--color-south)" />
       <circle r={r} fill="none" stroke="var(--color-ink)" strokeWidth={Math.max(0.4, r * 0.05)} />
+      {/* 上に重なるカナ（歯先は、磁石の半径の 0.62 倍）に隠れないところに置く */}
+      {marked ? <circle data-north="" cx={r * 0.76} r={r * 0.2} fill="var(--color-ink)" stroke="var(--color-canvas)" strokeWidth={r * 0.05} /> : null}
     </>
   );
 }
@@ -67,7 +71,7 @@ export const PowerPart = memo(function PowerPart({ movement, part, layer, chosen
       return (
         <Moving place={quartz((pose) => `${at(center)} rotate(${movement.motor.angle + magnetAngle(movement, pose)})`)}>
           <Selectable part={bodyKey(movement.rotorBody)} onSelect={onSelect}>
-            {detailed ? <Magnet radius={radius} /> : <circle r={radius} {...paint(layer, 'var(--color-rotor)', 0.4)} />}
+            {detailed ? <Magnet radius={radius} marked /> : <circle r={radius} {...paint(layer, 'var(--color-rotor)', 0.4)} />}
             {chosen ? <circle r={radius} fill="none" stroke="var(--color-ink)" strokeWidth={1.1} /> : null}
           </Selectable>
         </Moving>

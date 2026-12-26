@@ -1,9 +1,9 @@
-import { beatFrom, carryPlace, type Place, type StopReason } from './beat';
+import { beatFrom, carryPlace, type Place, placeOf, type StopReason } from './beat';
 import { changeFault, type FaultChange, frozenChange, KNOBS, type RemovablePart } from './faults';
 import { type ButtonCause, pressButton } from './stopwatch';
 import type { Movement } from './movement/compile';
 import { restartCount } from './quartz';
-import { clockTime, frozenState, initialState, setHands, type State, windMainspring } from './state';
+import { checkKind, clockTime, frozenState, initialState, setHands, type State, windMainspring } from './state';
 
 /** 失うもの。外した部品か、欠けた歯 */
 export type Lost = RemovablePart | 'tooth';
@@ -24,6 +24,7 @@ export interface Loss {
 
 /**
  * その記録ができた理由。wind の teeth は、実際に巻けた歯の数。hands の clock は、合わせた時刻（0 時からの秒数）。
+ * hands の place は、クオーツだけが持つ。前の記録から place まで進んだところで、回路に数え直させたこと（5.21）。
  * stop は、前の記録から place までの、途中で終わるビート（5.16）。fault の change は、変えたこと（LAB-09）。
  * restore は、前の時計に戻したこと（AD-34）。この記録だけは、時計の時間が前に戻る。place は、戻った先の、ビートの中の位置。
  */
@@ -31,7 +32,7 @@ export type Cause =
   | { readonly type: 'initial' }
   | { readonly type: 'beat' }
   | { readonly type: 'wind'; readonly teeth: number }
-  | { readonly type: 'hands'; readonly clock: number }
+  | { readonly type: 'hands'; readonly clock: number; readonly place?: Place }
   | { readonly type: 'fault'; readonly change: FaultChange }
   | { readonly type: 'restore'; readonly what: Restored; readonly place: Place }
   | ButtonCause;
@@ -78,7 +79,7 @@ export interface Session {
    */
   setHands(milliseconds: number, clock?: number): void;
   /**
-   * クオーツの針を、いまの時刻に合わせ、回路に数え直させる（QTZ-08）。seconds は、いまの記録から始まるビートの中の時刻、now は、0 時からのミリ秒。
+   * クオーツの針を、いまの時刻に合わせ、回路に数え直させる（QTZ-08）。seconds は、いまの記録から始まるビートの中の時刻で、その外なら例外。now は、0 時からのミリ秒。
    * 過去位置なら、後の記録を捨てる
    */
   restart(seconds: number, now: number): void;
@@ -141,6 +142,7 @@ export function createSession(movement: Movement, options: SessionOptions = {}):
     Object.freeze({ position: at, cause, state, ...(state.faults === undefined ? { clean: null, losses: NO_LOSSES } : { clean, losses }) });
   const opened = (): HistoryRecord => {
     const state = frozenState(options.start ?? initialState(movement));
+    checkKind(movement, state);
     const { faults } = state;
     if (faults === undefined || options.clean === undefined) return recordOf(0, INITIAL, state, { clean: null, losses: NO_LOSSES });
     const clean = frozenBefore(options.clean.state, options.clean.place);
@@ -217,7 +219,9 @@ export function createSession(movement: Movement, options: SessionOptions = {}):
     },
     restart(seconds, now) {
       if (movement.kind !== 'quartz') throw new Error('数え直す回路がありません');
-      append(Object.freeze({ type: 'hands', clock: now / 1000 }), restartCount(movement, record(position).state, seconds, now));
+      const { state } = record(position);
+      const next = restartCount(movement, state, seconds, now);
+      append(Object.freeze({ type: 'hands', clock: now / 1000, place: Object.freeze(placeOf(beatFrom(movement, state), seconds)) }), next);
     },
     press(seconds) {
       const { state, cause } = pressButton(movement, record(position).state, seconds);

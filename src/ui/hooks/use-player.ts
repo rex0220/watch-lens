@@ -133,11 +133,12 @@ export function usePlayer(first: () => { readonly movement: Movement; readonly o
   // OS で「視差効果を減らす」を選んでいる人には、Step と巻く動きを省いて結果だけを出す
   useEffect(() => {
     const calm = matchMedia('(prefers-reduced-motion: reduce)');
-    const apply = (): void => player.setAnimated(!calm.matches);
-    apply();
+    player.setAnimated(!calm.matches);
+    // 途中で変えたら、動いているものを終えて、図とボタンも描き直す
+    const apply = (): void => act((target) => target.setAnimated(!calm.matches));
     calm.addEventListener('change', apply);
     return () => calm.removeEventListener('change', apply);
-  }, [player]);
+  }, [player, act]);
 
   return { player, act, sync, watch, open };
 }

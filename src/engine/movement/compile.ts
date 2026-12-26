@@ -1,4 +1,5 @@
 import { radians } from '../angle';
+import { motorProblem, type MotorProblem } from '../motor';
 import { absolute, equals, multiply, negate, type Ratio, ratio, ZERO } from '../ratio';
 import type {
   Balance,
@@ -214,6 +215,18 @@ function solveMotor(parts: readonly Part[], { parts: ids, angle }: MotorLink): M
   }
   return { battery, crystal, circuit, coil, stator, rotor, angle };
 }
+
+/** モーターを動かせないわけごとの、診断 */
+const MOTOR_PROBLEMS: Readonly<Record<MotorProblem, Omit<Diagnostic, 'where'>>> = {
+  unsolved: {
+    severity: 'unsupported',
+    code: 'unsolved-motor',
+    message: '未対応の機構です。モーターの動きを、決まった刻みで計算すると、エネルギーの収支が合いません。コイルの抵抗とインダクタンス、ローターの慣性・抵抗・重さを見直してください。',
+  },
+  'over-turn': { severity: 'unsupported', code: 'over-turn', message: '未対応の機構です。1 回のパルスで、ローターが半回転より多く回るか、逆へ回ります。' },
+  'no-step': { severity: 'error', code: 'no-step', message: 'ふつうのパルスで、ローターが回りません。電池の電圧、パルスの幅、コイル、輪列の重さを見直してください。' },
+  'wrong-step': { severity: 'error', code: 'wrong-step', message: '向きの逆のパルスで、ローターが回ってしまいます。磁石の止まる強さと向きを見直してください。' },
+};
 
 /** 機構の定義から、軸ごとの回転・トルク・位置を求める（docs/architecture.md 3.3）。定義は parseMovement を通したもの。 */
 export function compileMovement(definition: MovementDefinition): CompileResult {
@@ -461,7 +474,15 @@ export function compileMovement(definition: MovementDefinition): CompileResult {
     path: [ends.from, ...steps.map((step) => step.to)],
   };
   const motor = linkOf('motor');
-  if (motor !== undefined) return { ok: true, warnings: diagnostics, movement: deepFreeze({ kind: 'quartz', ...common, motor: solveMotor(all, motor), rotorBody }) };
+  if (motor !== undefined) {
+    const movement: QuartzMovement = deepFreeze({ kind: 'quartz', ...common, motor: solveMotor(all, motor), rotorBody });
+    // 9. モーター（QTZ-02）。ふつうのパルスで、1 歩ずつ進むか
+    const problem = motorProblem(movement);
+    if (problem === null) return { ok: true, warnings: diagnostics, movement };
+    const { severity, code, message } = MOTOR_PROBLEMS[problem];
+    report(severity, code, motor.parts, message);
+    return finish();
+  }
 
   const [fork, balance, click, link, windingLinked] = [ofType('pallet_fork'), ofType('balance'), ofType('click'), linkOf('escapement'), linkOf('winding')];
   if (!spring || !escapeWheel || !fork || !balance || !link || !ratchet || !click || !windingLinked) {
