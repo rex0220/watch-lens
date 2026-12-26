@@ -1,12 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
-  beatFrom, changeTrial, clockTime, consumptionOf, createSession, DIALS, DRIVES, driftAt, initialState, inspect, NO_TRIAL, poseAt, pulseOf, type Quartz, type QuartzBeat, type QuartzMovement,
+  beatFrom, changeTrial, clockTime, comingTrial, consumptionOf, createSession, DIALS, DRIVES, driftAt, initialState, inspect, NO_TRIAL, poseAt, pulseOf, type Quartz, type QuartzBeat, type QuartzMovement,
   quartzOf, RESEND, restartCount, restoreState, runPulse, secondAt, type Session, shownTrial, SNAGS, type State, toNumber, type Trial, type TrialChange, trialOf, usualPush,
 } from '../src/engine';
 import { isSampleId, sampleMovement } from '../src/samples';
 import { decodeShare, encodeShare } from '../src/share';
 import { createPlayer, type QuartzPlayer, screenSeconds, shareAt, stretchOf } from '../src/ui/model/player';
+import { lostAt } from '../src/ui/model/pulses';
 import { fresh, openShared, type SharedLook, shareText } from '../src/ui/model/shared-look';
 import { soundsIn } from '../src/ui/model/sounds';
 import { createSchedule } from '../src/ui/sound/schedule';
@@ -466,6 +467,63 @@ describe('再生（QTZ-03・07・11・15）', () => {
     usual.sync(45_296_000, false);
     for (let i = 0; i < 3600; i += 1) usual.advance(1, always);
     expect(usual.ahead).toBeCloseTo(0, 9);
+  });
+
+  it('残っていた記録を Step で通ってから同じつまみを動かしても、待っていた設定は早まらず、決まった空振りも消えない（AD-44）', () => {
+    // 「待つ」で変えた記録を、ビートの初めで通る
+    const early = make();
+    early.goToStage(4);
+    early.setTrial({ type: 'battery', value: 1 });
+    early.seek(0);
+    early.step();
+    expect([early.seconds, early.record.cause]).toEqual([0, { type: 'trial', change: { type: 'battery', value: 1 }, late: true }]);
+    early.setTrial({ type: 'battery', value: 10 });
+    expect([early.record.position, early.record.cause]).toEqual([2, { type: 'trial', change: { type: 'battery', value: 10 }, late: true }]);
+    expect(quartzOf(early.record.state)).toEqual({ steps: 0, polarity: 1, from: 0, lost: 0, next: { ...NO_TRIAL, battery: 10 } });
+    // 続けて動かすのは、同じ 1 件のまま
+    early.setTrial({ type: 'battery', value: 9 });
+    expect([early.record.position, quartzOf(early.record.state).next!.battery, early.beat.pulse.step]).toEqual([2, 9, 1]);
+    // 数える段階で変えた記録を、「待つ」で通る
+    const decided = make();
+    decided.setTrial({ type: 'battery', value: 10 });
+    decided.seek(0);
+    decided.goToStage(4);
+    decided.step();
+    expect([decided.beat.pulse.step, lostAt(decided)]).toEqual([0, 1]);
+    decided.setTrial({ type: 'battery', value: 9 });
+    expect([decided.beat.pulse.step, lostAt(decided), decided.record.position]).toEqual([0, 1, 2]);
+    expect(quartzOf(decided.record.state)).toMatchObject({ trial: { battery: 10 }, next: { battery: 9 } });
+    decided.stepBack();
+    expect([decided.seconds, decided.record.position, lostAt(decided)]).toEqual([decided.beat.segments[4]!.from, 1, 1]);
+  });
+
+  it('どこへ移ってから、どのつまみを続けて動かしても、これから効く設定はその 1 つだけが変わり、パルスの後なら、いまのビートの結果は変わらない（QTZ-11）', () => {
+    const random = randomNumbers(33);
+    const pick = <T>(list: readonly T[]): T => list[Math.floor(random() * list.length)]!;
+    let merged = 0;
+    for (let round = 0; round < 40; round += 1) {
+      const player = make();
+      for (let i = 0; i < 60; i += 1) {
+        const move = random();
+        if (move < 0.12) player.goToStage(pick([0, 1, 2, 4]));
+        else if (move < 0.27) player.step();
+        else if (move < 0.35) player.stepBack();
+        else if (move < 0.42) player.seek(player.oldest + Math.floor(random() * (player.latest - player.oldest + 1)));
+        else {
+          const change = pick<Exclude<TrialChange, { type: 'reset' }>>([{ type: 'battery', value: pick([0, 1, 9, 10]) }, { type: 'battery', value: pick([0, 1, 9, 10]) }, { type: 'load', value: pick([0, 10]) }, { type: 'snag', value: pick(SNAGS) }]);
+          const { state, position } = player.record;
+          const [shown, pulse, lost, late] = [comingTrial(quartzOf(state), player.seconds), player.beat.pulse, lostAt(player), player.seconds >= PULSE || quartzOf(state).next !== undefined];
+          player.setTrial(change);
+          const now = quartzOf(player.record.state);
+          // 待っている設定が元に戻って無くなれば、次のビートは、いまの設定から、使った引っかかりを除いたもの
+          const coming = now.next ?? (late ? { ...trialOf(now), snag: 'none' } : trialOf(now));
+          expect(coming).toEqual({ ...shown, [change.type]: change.value });
+          if (late) expect([trialOf(now), player.beat.pulse, lostAt(player)]).toEqual([trialOf(quartzOf(state)), pulse, lost]);
+          if (player.record.state !== state && player.record.position === position) merged += 1;
+        }
+      }
+    }
+    expect(merged).toBeGreaterThan(50); // まとめた操作も、十分に入っている
   });
 
   it('でたらめに操作しても、別に数えた歩数・向き・遅れ・経過時間と合い、戻ると、前の状態に戻る（QTZ-12）', () => {

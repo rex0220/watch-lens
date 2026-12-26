@@ -2,7 +2,7 @@ import { beatFrom, carryPlace, type Place, placeOf, type StopReason } from './be
 import { changeFault, type FaultChange, frozenChange, KNOBS, type RemovablePart } from './faults';
 import { type ButtonCause, pressButton } from './stopwatch';
 import type { Movement } from './movement/compile';
-import { changeTrial, isLate, restartCount, shownTrial } from './quartz';
+import { changeTrial, isLate, preparePulse, restartCount, shownTrial } from './quartz';
 import { checkKind, clockTime, frozenState, initialState, quartzOf, setHands, type State, windMainspring } from './state';
 import { DIALS, frozenTrialChange, type TrialChange } from './trial';
 
@@ -145,9 +145,11 @@ export function createSession(movement: Movement, options: SessionOptions = {}):
     });
     return { after, losses };
   };
-  /** 戻る先（clean と losses）は、故障が無ければ空にする */
-  const recordOf = (at: number, cause: Cause, state: State, { clean, losses }: Pick<HistoryRecord, 'clean' | 'losses'>): HistoryRecord =>
-    Object.freeze({ position: at, cause, state, ...(state.faults === undefined ? { clean: null, losses: NO_LOSSES } : { clean, losses }) });
+  /** 戻る先（clean と losses）は、故障が無ければ空にする。計算できないビートの始まる状態は、記録にしない。履歴を変える前に呼ぶ */
+  const recordOf = (at: number, cause: Cause, state: State, { clean, losses }: Pick<HistoryRecord, 'clean' | 'losses'>): HistoryRecord => {
+    if (movement.kind === 'quartz') preparePulse(movement, state);
+    return Object.freeze({ position: at, cause, state, ...(state.faults === undefined ? { clean: null, losses: NO_LOSSES } : { clean, losses }) });
+  };
   const opened = (): HistoryRecord => {
     const state = frozenState(options.start ?? initialState(movement));
     checkKind(movement, state);
@@ -174,9 +176,10 @@ export function createSession(movement: Movement, options: SessionOptions = {}):
   };
   /** back は、戻る先。省くと、いまの記録から引き継ぐ */
   const append = (cause: Cause, state: State, back: Pick<HistoryRecord, 'clean' | 'losses'> = record(position)): void => {
+    const made = recordOf(position + 1, cause, state, back);
     slots.length = head + position - oldest + 1; // 過去位置なら、後の記録を捨てる
     position += 1;
-    slots.push(recordOf(position, cause, state, back));
+    slots.push(made);
     if (slots.length - head <= limit) return;
     slots[head] = undefined;
     head += 1;
@@ -268,7 +271,10 @@ export function createSession(movement: Movement, options: SessionOptions = {}):
       const madeFrom = (from: State): Cause => Object.freeze({ type: 'trial', change, late: isLate(quartzOf(from), seconds) });
       const before = position === latest() && position > oldest ? record(position - 1) : null;
       const dial = DIALS.find((key) => key === change.type);
-      if (!merge || before === null || dial === undefined || cause.type !== 'trial' || cause.change.type !== dial) {
+      // 効くビートが違うものは、まとめない。残っていた記録を Step で通った後に、ほかの段階で動かすと、違うことがある。
+      // 動かす前から求め直すと、待っていた設定が早く効いたり、決まった結果が変わったりする
+      const same = before !== null && cause.type === 'trial' && cause.change.type === dial && cause.late === isLate(quartzOf(before.state), seconds);
+      if (!merge || dial === undefined || !same) {
         const next = changeTrial(state, seconds, change);
         if (next === state) return 'unchanged';
         append(madeFrom(state), next);

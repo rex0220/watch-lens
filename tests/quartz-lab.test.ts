@@ -173,6 +173,33 @@ describe('設定を変えたことの解説（QTZ-16）', () => {
     expect(new Set(Object.values(t).map((each) => (typeof each === 'string' ? each : each('2')))).size).toBe(Object.keys(t).length);
   });
 
+  it('この後どうなるかの文は、場合ごとに、辞書とは別に書いた文と同じ。英語の単数と複数も合う', () => {
+    const late = (count: number): readonly [string, string] => [`計算では、${count} 回空振りして、針が ${count} 秒遅れます。`, `By the calculation, the rotor misses ${count} step${count > 1 ? 's' : ''}, so the hands fall ${count} s behind.`];
+    const falling = ['針は、1 秒ごとに 1 秒ずつ遅れていきます。', 'The hands then fall behind by one second every second.'];
+    const cases: readonly (readonly [state: State, results: string, ja: string, en: string])[] = [
+      [stateOf(), 'oooooo', '計算では、この後も 1 秒に 1 回ずつ回ります。', 'By the calculation, the rotor keeps turning once a second.'],
+      [stateOf({ drive: 'checked', snag: 'light' }), 'rooooo', '計算では、パルスを 1 回送り直すので、針は遅れません。その後は、送り直さずに回ります。', 'By the calculation, one pulse is sent again, so the hands lose nothing. After that the rotor turns without help.'],
+      [stateOf({}, REVERSED), 'xooooo', `${late(1)[0]}その後は、また 1 秒に 1 回ずつ回ります。`, `${late(1)[1]} After that it turns once a second again.`],
+      [stateOf({ snag: 'strong' }), 'xxoooo', `${late(2)[0]}その後は、また 1 秒に 1 回ずつ回ります。`, `${late(2)[1]} After that it turns once a second again.`],
+      [stateOf({ drive: 'checked', battery: 4 }), 'rrrrrr', '計算では、初めの細いパルスでは回らず、毎回、太いパルスを送り直して回ります。', 'By the calculation, the short pulse never turns the rotor, so the circuit sends a long one every time.'],
+      [stateOf({ drive: 'checked', battery: 4 }, REVERSED), 'xrrrrr', `${late(1)[0]}その後は、毎回、太いパルスを送り直して回ります。`, `${late(1)[1]} After that the circuit sends a long pulse every time.`],
+      [stateOf({ drive: 'checked', battery: 4, snag: 'strong' }), 'xxrrrr', `${late(2)[0]}その後は、毎回、太いパルスを送り直して回ります。`, `${late(2)[1]} After that the circuit sends a long pulse every time.`],
+      [stateOf({ alternate: false }), 'oxxxxx', `計算では、あと 1 回だけ回り、その後は回りません。${falling[0]}`, `By the calculation, the rotor turns only once more. ${falling[1]}`],
+      [stateOf({ alternate: false, snag: 'strong' }), 'xoxxxx', `計算では、1 回空振りした後に、1 回だけ回り、その後は回りません。${falling[0]}`, `By the calculation, the rotor misses 1 step, then turns only once more. ${falling[1]}`],
+      [stateOf({ battery: 10 }), 'xxxxxx', `計算では、この後は回りません。${falling[0]}`, 'By the calculation, the rotor no longer turns. The hands fall behind by one second every second.'],
+    ];
+    for (const [state, results, japanese, english] of cases) {
+      let shape = '';
+      for (let [i, each] = [0, state]; i < results.length; i += 1) {
+        const { pulse, next } = quartzBeat(movement, each);
+        shape += pulse.step === 0 ? 'x' : pulse.resent ? 'r' : 'o';
+        each = next;
+      }
+      const happening = trialChanged(movement, { type: 'battery', value: 0 }, state, false);
+      expect([shape, tellHappening(happening, ja)[1], tellHappening(happening, en)[1]]).toEqual([results, japanese, english]);
+    }
+  });
+
   const change = (...changes: readonly TrialChange[]): QuartzPlayer => {
     const player = make();
     for (const each of changes) player.setTrial(each);
@@ -245,6 +272,21 @@ describe('設定を変えたことの解説（QTZ-16）', () => {
     expect([trialShown(player), told(player)[1], told(player)[2]]).toEqual([{ trial: { ...NO_TRIAL, snag: 'strong', load: 1 }, waiting: true }, t.later, t.outlook.late('2')]);
     steps(player, 4);
     expect(pulseRecord(player).marks).toEqual(['turned', 'missed', 'missed', 'turned']);
+  });
+
+  it('待っていた設定を元に戻してから、同じつまみを続けて動かしても、次のビートから効くと書く', () => {
+    const player = make();
+    player.goToStage(4);
+    player.setTrial({ type: 'battery', value: 2 });
+    player.goToStage(0);
+    player.setTrial({ type: 'battery', value: 0 });
+    expect(trialShown(player)).toEqual({ trial: NO_TRIAL, waiting: false });
+    const { position } = player.record;
+    player.setTrial({ type: 'battery', value: 3 });
+    expect([player.record.position, player.record.cause, trialShown(player)]).toEqual([position, { type: 'trial', change: { type: 'battery', value: 3 }, late: true }, { trial: { ...NO_TRIAL, battery: 3 }, waiting: true }]);
+    expect(quartzOf(player.record.state)).toMatchObject({ next: { battery: 3 } });
+    expect(quartzOf(player.record.state).trial).toBeUndefined();
+    expect(told(player)[1]).toBe('いまのビートはそのまま続け、次のビートから効きます。');
   });
 
   it('でたらめに選んだ 300 通りで、両方の言語で、値の抜けた文が出ない', () => {
@@ -390,13 +432,18 @@ describe('まとめて進めた後と、1 ビート終えた後（QTZ-12・QTZ-1
     expect(lines).not.toContain(ja.pulse.unchanged);
   });
 
-  it('空振りと押し直しのビートを終えたら、そう書く。押し直しは、ふつうの 3.2 倍の電気', () => {
+  it('空振りと押し直しのビートを終えたら、そう書く。押し直したビートの電気は、ふつうの電圧と重さの細いパルスの、軽く引っかけると 3.2 倍、強くなら 3.7 倍', () => {
     const player = make();
     player.setTrial({ type: 'drive', value: 'checked' });
     player.setTrial({ type: 'snag', value: 'light' });
     player.step();
     const { battery, copper, load } = consumptionOf(movement, beatOf({ drive: 'checked', snag: 'light' }));
-    expect(told(player)).toEqual([ja.pulse.done(withUnit(battery, 'J'), withUnit(copper, 'J'), withUnit(load, 'J')), ja.happening.secondHand('6'), ja.pulse.doneResent('3.2')]);
+    // 何と比べた倍率かは、辞書とは別に書いた文で確かめる
+    const usual = consumptionOf(movement, beatOf({ drive: 'narrow' })).battery;
+    expect([battery / usual, consumptionOf(movement, beatOf({ drive: 'checked', snag: 'strong' })).battery / usual]).toEqual([expect.closeTo(3.2, 1), expect.closeTo(3.7, 1)]);
+    const resent = 'パルスを 1 回送り直したので、ふつうの電圧と重さで、細いパルスだけを出すときの 3.2 倍の電気を使いました。';
+    expect(told(player)).toEqual([ja.pulse.done(withUnit(battery, 'J'), withUnit(copper, 'J'), withUnit(load, 'J')), ja.happening.secondHand('6'), resent]);
+    expect(told(player, en)[2]).toBe('The pulse was sent again once, so the beat used 3.2× the energy of a single short pulse at the usual voltage and load.');
     player.setTrial({ type: 'snag', value: 'strong' });
     player.step();
     expect(told(player)).toEqual([expect.stringContaining('ローターは回らず（空振り）'), ja.pulse.doneResent('3.7'), ja.pulse.lost('1')]);

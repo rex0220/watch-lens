@@ -52,6 +52,7 @@ import {
   windMainspring,
 } from '../src/engine';
 import { sampleMovement } from '../src/samples';
+import { createPlayer, type QuartzPlayer } from '../src/ui/model/player';
 import { randomNumbers, sample } from './helpers';
 
 // クオーツの機構・1 パルス・1 ビート・状態・値（QTZ-01〜05・08、docs/architecture.md 5.21）。画面のモデルは tests/quartz-view.test.ts。
@@ -211,6 +212,60 @@ describe('モーターの検査（QTZ-02・QTZ-04）', () => {
     expect(() => pulseOf(weak, push)).toThrow('決まった刻みでは計算できません'); // 使い回しにも残さない
     const heavy = [{ type: 'load', value: 10 }, { type: 'drive', value: 'checked' }, { type: 'snag', value: 'strong' }] as const;
     expect(() => beatFrom(weak, heavy.reduce((state: State, change) => changeTrial(state, 0, change), initialState(weak)))).toThrow('決まった刻みでは計算できません');
+  });
+
+  it('計算できない設定にしたら、例外になり、履歴も再生の位置も、変える前のまま', () => {
+    const weak = compiled(altered({ stator: { detent: 1e-7 } }));
+    const make = (): QuartzPlayer => {
+      const player = createPlayer(weak);
+      player.setAnimated(false);
+      return player;
+    };
+    const FAILS = '決まった刻みでは計算できません';
+    /** 履歴と、いまのビートの組が合っているか */
+    const shot = (player: QuartzPlayer) => ({ position: player.record.position, latest: player.latest, oldest: player.oldest, state: player.record.state, seconds: player.seconds, started: player.beat.start === player.record.state, motion: player.motion });
+    // 過去の位置で変える。先の記録も残る
+    const past = make();
+    for (let i = 0; i < 2; i += 1) past.step();
+    past.seek(0);
+    const before = shot(past);
+    expect(() => past.setTrial({ type: 'load', value: 10 })).toThrow(FAILS);
+    expect(shot(past)).toEqual(before);
+    expect([before.latest, before.started]).toEqual([2, true]);
+    // 続けて動かした途中で当たっても、前の目盛りの記録が残る
+    past.setTrial({ type: 'load', value: 1 });
+    const one = shot(past);
+    expect(() => past.setTrial({ type: 'load', value: 10 })).toThrow(FAILS);
+    expect(shot(past)).toEqual(one);
+    // 次のビートを待つ設定なら、いまのビートの終わりで止まる。まとめて進めても、着いた記録に合わせて止まる
+    for (const go of [(player: QuartzPlayer) => player.step(), (player: QuartzPlayer) => (player.skip(60), player.advance(1, () => true))]) {
+      const player = make();
+      player.step();
+      player.goToStage(4);
+      player.setTrial({ type: 'load', value: 10 });
+      const waiting = shot(player);
+      expect(() => go(player)).toThrow(FAILS);
+      expect(shot(player)).toMatchObject({ position: waiting.position, latest: waiting.latest, state: waiting.state, started: true, motion: 'idle' });
+      // 元に戻せば、また進む
+      player.setTrial({ type: 'load', value: 0 });
+      player.step();
+      expect(player.record.state.beat).toBe(2);
+    }
+  });
+
+  it('まとめて進める途中で、計算できないビートに当たったら、着いた記録に合わせて止まる', () => {
+    const player = createPlayer(compiled(altered({ stator: { detent: 1e-7 } })));
+    player.setAnimated(false);
+    for (let i = 0; i < 3; i += 1) player.step();
+    player.goToStage(4);
+    player.setTrial({ type: 'load', value: 10 });
+    const { position, state } = player.record;
+    player.seek(0);
+    player.skip(60);
+    expect(() => player.advance(1, () => true)).toThrow('決まった刻みでは計算できません');
+    expect([player.record.position, player.latest, player.motion]).toEqual([position, position, 'idle']);
+    expect([player.record.state, player.beat.start]).toEqual([state, state]);
+    expect(player.advance(1, () => true)).toBeUndefined(); // もう動かない
   });
 
   it('電池は 0.8 V から。実験でいちばん減らしても、電圧は 0 より大きい', () => {

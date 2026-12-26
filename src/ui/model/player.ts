@@ -278,7 +278,7 @@ interface CommonPlayer {
   wind(): void;
   /** 故障を変える（LAB-02・03）。同じつまみを、時計を動かさずに続けて動かしたら、履歴の 1 件にまとめる（LAB-09） */
   setFault(change: FaultChange): void;
-  /** クオーツの実験の設定を変える（QTZ-11）。次に始まるパルスから効く。同じつまみを、時計を動かさずに続けて動かしたら、履歴の 1 件にまとめる（QTZ-15） */
+  /** クオーツの実験の設定を変える（QTZ-11）。始まっているパルスには効かない（AD-44）。同じつまみを、時計を動かさずに続けて動かしたら、履歴の 1 件にまとめる（QTZ-15） */
   setTrial(change: TrialChange): void;
   /** 外した部品か、欠けた歯を、外す前の時計に戻す。all は「故障の前へ戻る」（AD-34）。戻る先が分からなければ、何もしない */
   restore(what: Restored): void;
@@ -856,7 +856,7 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
       const going = motion.kind === 'run' || motion.kind === 'live';
       if (!going) halt(); // 動いている時計は、設定を変えても動き続ける
       skippedThrough = null;
-      // 次のパルスから効くので、ビートの中の位置と、いまの姿は変わらない（AD-44）
+      // 始まっているパルスには効かないので、ビートの中の位置と、いまの姿は変わらない（AD-44）
       load(at);
       if (result === 'added') places.push(at);
       else if (result === 'removed') places.pop();
@@ -995,19 +995,23 @@ export function createPlayer(movement: Movement, { limit, opening }: PlayerOptio
       } else if (motion.kind === 'skip') {
         const { total: whole } = motion;
         let { left } = motion;
-        do {
-          for (let i = 0; i < CHUNK && left > 0; i += 1) {
-            const { beat: before } = session.current.state;
-            if (restoreAhead() || session.step() !== null) left = 0; // 時計を戻した記録の手前か、止まったところで終わる
-            else {
-              const { cause, state } = session.current;
-              left -= state.beat - before;
-              if (cause.type !== 'beat') skippedThrough?.push(state);
+        motion = IDLE;
+        try {
+          do {
+            for (let i = 0; i < CHUNK && left > 0; i += 1) {
+              const { beat: before } = session.current.state;
+              if (restoreAhead() || session.step() !== null) left = 0; // 時計を戻した記録の手前か、止まったところで終わる
+              else {
+                const { cause, state } = session.current;
+                left -= state.beat - before;
+                if (cause.type !== 'beat') skippedThrough?.push(state);
+              }
             }
-          }
-        } while (left > 0 && keepGoing());
-        load(0);
-        motion = left > 0 ? { kind: 'skip', left, total: whole } : IDLE;
+          } while (left > 0 && keepGoing());
+        } finally {
+          load(0); // 計算できないビートに当たって例外になっても、着いた記録に合わせて止まる
+        }
+        if (left > 0) motion = { kind: 'skip', left, total: whole };
       } else {
         const queued = stopping;
         if (!queued) pending += speed === 'stretch' ? elapsed : elapsed * speed;

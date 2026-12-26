@@ -7,9 +7,9 @@ import type { Player, QuartzPlayer } from './player';
 // 「試す」の、クオーツの実験の欄に出す値（QTZ-11〜16、docs/architecture.md 5.21）。DOM を使わない。
 
 export interface ShownTrial {
-  /** 次に始まるパルスの設定。つまみには、これを出す */
+  /** これから効く設定。つまみには、これを出す */
   readonly trial: Trial;
-  /** いまのビートとは違う設定が、次のパルスを待っているか */
+  /** いまのビートとは違う設定が、次のビートを待っているか */
   readonly waiting: boolean;
 }
 
@@ -50,6 +50,6 @@ export function trialNames(player: Player, { trial: { names: t } }: Text): reado
 export function drawsOf(player: QuartzPlayer): readonly [usual: Draw, now: Draw] | null {
   const { movement, record } = player;
   if (isSameTrial({ ...trialShown(player).trial, snag: 'none' }, NO_TRIAL)) return null;
-  // 変えた設定が次のパルスを待っていても、ずっと続く値は同じになる
+  // 変えた設定が次のビートを待っていても、ずっと続く値は同じになる
   return [usualDraw(movement, record.state), outlookOf(movement, record.state).draw];
 }

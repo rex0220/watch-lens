@@ -102,6 +102,9 @@ export function pushOf({ motor: { battery, circuit, rotor } }: QuartzMovement, q
   };
 }
 
+/** この状態から始まるパルスを、先に計算しておく。決まった刻みでは計算できない条件なら、ここで例外になる。結果は使い回すので、ビートを求めるときには計算しない */
+export const preparePulse = (movement: QuartzMovement, state: State): void => void pulseOf(movement, pushOf(movement, quartzOf(state)));
+
 /** 比べるための、ふつうのときのパルスの条件（5.21）。同じパルスの出し方で、電圧も重さも変えず、向きが合う */
 export const usualPush = ({ motor: { battery, rotor } }: QuartzMovement, { width, resend }: Push): Push => ({ voltage: battery.voltage, load: rotor.load, aligned: true, width, resend });
 

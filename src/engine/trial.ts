@@ -21,7 +21,7 @@ export interface Trial {
   readonly drive: Drive;
   /** パルスの向きを、1 回ごとに入れ替えるか */
   readonly alternate: boolean;
-  /** 次に始まるパルスのビートだけに効く */
+  /** 効き始めた 1 ビートだけに効く */
   readonly snag: Snag;
 }
 
