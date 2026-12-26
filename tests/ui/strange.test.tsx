@@ -111,7 +111,7 @@ const given = (json: Json): Arrival | null => {
 };
 /** 「作る」で開き、どの部品も選んで、JSON も見る */
 function visitBuild(json: Json): void {
-  localStorage.setItem('watch-lens-draft', savedText({ against: 'small-second-1', text: laidOut(json) }));
+  localStorage.setItem('watch-lens-draft', savedText({ draft: { against: 'small-second-1', text: laidOut(json) }, turn: 1 }));
   press(ja.modes.build);
   expect(document.querySelectorAll('[role="status"], [role="alert"]').length).toBeGreaterThan(0);
   clean('作る');

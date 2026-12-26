@@ -9,6 +9,9 @@ export function shown(written: string): string {
   return plain.length > 40 ? `${plain.slice(0, 40).join('')}…` : plain.join('');
 }
 
+/** 英語で、数と名詞を書く。1 のときだけ単数形にする。複数形が s を付けるだけの名詞に使う */
+export const counted = (count: string | number, noun: string): string => `${count} ${noun}${String(count) === '1' ? '' : 's'}`;
+
 /** 小数 n 桁。「-0.0」とは書かない。 */
 export function fixed(value: number, n: number): string {
   const text = value.toFixed(n);

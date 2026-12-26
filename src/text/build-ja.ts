@@ -128,6 +128,7 @@ export const buildJa = {
     /** 読み上げる、動かせるかどうか */
     able: 'この機構は、動かせます。',
     unable: 'この機構は、動かせません。',
+    waiting: '入力の途中なので、まだ動かせません。',
     severity: { error: 'エラー', unsupported: '未対応', warning: '注意' },
     clean: '知らせることは、ありません。',
     list: '検査の結果',

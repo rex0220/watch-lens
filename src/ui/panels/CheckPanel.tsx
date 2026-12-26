@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import type { Diagnostic } from '../../engine';
 import { tellProblem } from '../../text';
 import type { Build } from '../model/build';
@@ -47,6 +48,18 @@ interface CheckPanelProps {
   readonly words: Words;
 }
 
+/** 動かせるかどうかが、これだけ続いたら読み上げる（ミリ秒）。打つたびや、変換のたびには読み上げない */
+const SETTLES = 1000;
+/** wait ミリ秒の間、変わらなかった値 */
+function useSettled<T>(value: T, wait: number): T {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(value), wait);
+    return () => clearTimeout(timer);
+  }, [value, wait]);
+  return settled;
+}
+
 const ROW = 'w-full rounded px-1 py-0.5 text-left text-sm hover:bg-raised';
 
 export function CheckPanel({ findings, unfinished, rows, base, centerings, onCenter, onSpot, words }: CheckPanelProps) {
@@ -54,11 +67,11 @@ export function CheckPanel({ findings, unfinished, rows, base, centerings, onCen
   const { t: { check: t, spec }, language } = words;
   const cautions = found.filter(({ severity }) => severity === 'warning').length;
   const verdict = trouble !== null ? t.unread : !able ? t.refused(found.length - cautions) : unfinished ? t.unfinished : cautions > 0 ? t.warned(cautions) : t.ok;
+  const told = useSettled(!able ? 'unable' : unfinished ? 'waiting' : 'able', SETTLES);
   return (
     <Panel fill="md:min-h-40" title={t.title} aside={<p id={VERDICT} className={`m-0 text-sm font-semibold ${!able ? 'text-error' : unfinished || cautions > 0 ? 'text-changed' : 'text-ok'}`}>{verdict}</p>}>
-      {/* 打つたびには読み上げず、検査の合否が変わったときだけ読み上げる。書きかけの間のことは、動かすボタンの説明で伝える */}
       <p role="status" className="sr-only">
-        {able ? t.able : t.unable}
+        {t[told]}
       </p>
       {trouble === null ? null : (
         <button type="button" onClick={() => onSpot({ tab: 'json', path: [] })} className={ROW}>

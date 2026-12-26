@@ -302,6 +302,22 @@ describe('縮める・展開する（AD-48）', () => {
     }
   });
 
+  it('いちばん速く回っているときも、丸めの違いで断らない（付録 B.38 の RA-1）', async () => {
+    for (const [full, empty] of [[0.005, 0.005], [0.0048, 0.0048], [0.049999999999999996, 0.05]] as const) {
+      const machine = changed('small-second', (json) => Object.assign(part(json, 'spring'), { torqueFull: full, torqueEmpty: empty }));
+      const player = createPlayer(machine.movement);
+      if (player.kind !== 'mechanical') throw new Error('機械式ではありません');
+      player.setAnimated(false);
+      player.setFault({ type: 'remove', part: 'fork' });
+      for (let i = 1; i <= 80; i += 1) {
+        player.step();
+        if (i < 20) continue;
+        const { problem: why, opening } = await open(await urlOf(machine, player, usual('lab')));
+        expect([full, i, why, opening?.state]).toEqual([full, i, null, player.record.state]);
+      }
+    }
+  });
+
   it('同じバイト列を、違う文字で書いたものは断る（付録 B.37 の B9）', async () => {
     for (const { text } of kept) {
       const packed = packedIn(text)!;

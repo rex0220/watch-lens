@@ -2,12 +2,14 @@ import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sampleJson } from '../../src/samples';
 import { BUILD_TEXTS, type Language, TEXTS } from '../../src/text';
+import { createDraftBox } from '../../src/ui/hooks/use-draft';
 import { useForecast } from '../../src/ui/hooks/use-forecast';
 import { addressOf, openAddress, readAddress } from '../../src/ui/hooks/use-shared';
 import { examine } from '../../src/ui/model/examine';
 import { laidOut } from '../../src/ui/model/json-text';
 import { createPlayer } from '../../src/ui/model/player';
 import type { Arrival } from '../../src/ui/model/shared-look';
+import { modelMachine } from '../../src/ui/model/source';
 import { type Json, part } from '../helpers';
 import { button, buttonNames, choose, field, pickFrom, press, settle, shared, show, showShared, type, visit } from './page';
 import { copied, frame, resetClock } from './setup';
@@ -57,11 +59,33 @@ const enter = (input: HTMLInputElement | HTMLTextAreaElement, value: string, inp
 };
 /** 後から届く結果（機構を縮める・展開する）を 1 つ待つ */
 const arrive = (): Promise<void> => act(async () => void (await new Promise((done) => setImmediate(done))));
+/** 後から届く結果で、そうなるまで待つ。ほかのテストと重なって遅い機械でも、回数で決めない */
+async function until(done: () => boolean): Promise<void> {
+  for (const end = Date.now() + 5000; !done() && Date.now() < end; ) await arrive();
+}
 /** 機構を縮め終わって、URL をコピーできるまで待つ */
 async function packed(): Promise<void> {
-  for (let i = 0; i < 50 && button(ja.share.copy).disabled; i += 1) await arrive();
+  await until(() => !button(ja.share.copy).disabled);
   expect(button(ja.share.copy).disabled).toBe(false);
 }
+/** 書き換えてよい、スモールセコンドの写し */
+const plain = (): Json => structuredClone(sampleJson('small-second-1'));
+/** 読み終わる時を、こちらで決めるファイル */
+const slow = (name: string, text = `{ "name": "${name}" }`): { readonly file: File; readonly done: () => Promise<void> } => {
+  const file = new File([text], name);
+  const whole = file.arrayBuffer();
+  let done = (): void => {};
+  const gate = new Promise<void>((open) => (done = open));
+  Object.defineProperty(file, 'arrayBuffer', { value: () => gate.then(() => whole) });
+  return { file, done: () => act(async () => (done(), void (await new Promise((next) => setImmediate(next))))) };
+};
+const pick = (file: File): void => {
+  const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+  Object.defineProperty(input, 'files', { configurable: true, value: [file] });
+  fireEvent.change(input);
+};
+/** 検査の見出し。動かすボタンの説明でもある */
+const verdict = (): string => document.getElementById(button('この機構を動かす').getAttribute('aria-describedby')!)!.textContent;
 const chosenModel = (): string => [...document.querySelectorAll('header select option')].find((option) => (option as HTMLOptionElement).selected)!.textContent;
 
 describe('入る・動かす（BLD-01・02・08）', () => {
@@ -268,6 +292,90 @@ describe('欄・JSON・図・検査の対応（BLD-03・04・05・12）', () => 
     expect([canRun(), json().name]).toEqual([true, '時計']);
   });
 
+  it('JSON の変換を取りやめたら、何も変えなかったことになる。CRLF も、そのまま（付録 B.38 の RB-1）', () => {
+    for (const line of ['\r\n', '\r', '\n']) {
+      localStorage.setItem(KEY, JSON.stringify({ v: 1, against: null, text: laidOut(sampleJson('small-second-1')).replaceAll('\n', line) }));
+      show();
+      build();
+      rewrite((now) => (now.name = '一'));
+      press(t.undo);
+      const kept = (): string => JSON.parse(localStorage.getItem(KEY)!).text;
+      const before = kept();
+      const area = field(t.json.label) as HTMLTextAreaElement;
+      const { value } = area;
+      act(() => area.focus());
+      enter(area, `と${value}`, 'insertCompositionText', true);
+      enter(area, value, 'insertCompositionText', true);
+      fireEvent.compositionEnd(area);
+      expect([before.includes(line), kept() === before, button(t.undo).disabled, button(t.redo).disabled, canRun()]).toEqual([true, true, true, false, true]);
+      cleanup();
+    }
+  });
+
+  it('変換の終わりが届く前に、欄を離れたり、作りかけが替わったりしても、前の文字を書き戻さない（付録 B.38 の RB-2）', async () => {
+    show();
+    build();
+    const area = (): HTMLTextAreaElement => field(t.json.label) as HTMLTextAreaElement;
+    const { value } = (press(t.tabs.json), area());
+    act(() => area().focus());
+    enter(area(), `い${value}`, 'insertCompositionText', true);
+    act(() => area().blur());
+    expect([area().value === value, canRun(), verdict()]).toEqual([true, true, t.check.ok]);
+    fireEvent.compositionEnd(area());
+    expect([area().value === value, button(t.undo).disabled]).toEqual([true, true]);
+    // 欄を離れずに、作りかけが替わる
+    const { file, done } = slow('b.json');
+    pick(file);
+    act(() => area().focus());
+    enter(area(), `い${value}`, 'insertCompositionText', true);
+    expect(canRun()).toBe(false);
+    await done();
+    expect([area().value, verdict() === t.check.unfinished]).toEqual(['{ "name": "b.json" }', false]);
+    fireEvent.compositionEnd(area());
+    expect(json()).toEqual({ name: 'b.json' });
+  });
+
+  it('打ちかけの数の欄も、作りかけが替わったら、打ちかけではなくなる（付録 B.38 の RB-2）', async () => {
+    show();
+    build();
+    const { file, done } = slow('b.json', laidOut({ ...plain(), beatsPerHour: 21600 }));
+    pick(file);
+    const input = field(t.fields.beatsPerHour);
+    act(() => input.focus());
+    fireEvent.change(input, { target: { value: '12,' } });
+    expect([canRun(), verdict()]).toEqual([false, t.check.unfinished]);
+    await done();
+    expect([field(t.fields.beatsPerHour).value, canRun(), verdict()]).toEqual(['21600', true, t.check.warned(1)]);
+  });
+
+  it('入力の途中の見出しは、検査を通っているときだけ。読み上げは、1 秒続いたことだけ（付録 B.38 の RB-3・RB-7）', () => {
+    show();
+    build();
+    const told = (): readonly string[] => status().filter((each) => Object.values(t.check).includes(each as never));
+    type(t.fields.beatsPerHour, '0.');
+    expect([verdict(), told()]).toEqual([t.check.unfinished, [t.check.able]]);
+    wait(900);
+    // 1 秒たつ前に替われば、何も読み上げない
+    for (const text of ['2', '', '21', '2,']) {
+      type(t.fields.beatsPerHour, text);
+      wait(900);
+      expect(told()).toEqual([t.check.able]);
+    }
+    wait(100);
+    expect(told()).toEqual([t.check.waiting]);
+    // 注意だけなら、入力の途中のほうを出す
+    type(t.fields.beatsPerHour, '1');
+    expect(verdict()).toBe(t.check.warned(2));
+    type(t.fields.beatsPerHour, '1,');
+    expect([verdict(), canRun()]).toEqual([t.check.unfinished, false]);
+    // 検査で断られていれば、そちらを出す
+    type(t.fields.beatsPerHour, '0');
+    type(t.fields.beatsPerHour, '0,');
+    expect([verdict(), canRun()]).toEqual([t.check.refused(1), false]);
+    wait(1000);
+    expect(told()).toEqual([t.check.unable]);
+  });
+
   it('打ちかけの文字は JSON に書かず、その間は動かせない。離れると、前の値に戻る', () => {
     show();
     build();
@@ -284,7 +392,6 @@ describe('欄・JSON・図・検査の対応（BLD-03・04・05・12）', () => 
     expect([field(t.fields.beatsPerHour).value, canRun()]).toEqual([value, true]);
     // 動かせないわけも、検査の見出しに出る（付録 B.37 の C3）
     type(t.fields.beatsPerHour, '0.');
-    const verdict = (): string => document.getElementById(button('この機構を動かす').getAttribute('aria-describedby')!)!.textContent;
     expect(verdict()).toBe(t.check.unfinished);
     act(() => field(t.fields.beatsPerHour).blur());
     expect(verdict()).toBe(t.check.ok);
@@ -547,20 +654,6 @@ describe('写す・読む・書き出す（BLD-02・07・13）', () => {
   it('続けてファイルを選んだら、読み終わる順にかかわらず、終わりに選んだものになる（付録 B.37 の B3）', async () => {
     show();
     build();
-    /** 読み終わる時を、こちらで決めるファイル */
-    const slow = (name: string): { readonly file: File; readonly done: () => Promise<void> } => {
-      const file = new File([`{ "name": "${name}" }`], name);
-      const whole = file.arrayBuffer();
-      let done = (): void => {};
-      const gate = new Promise<void>((open) => (done = open));
-      Object.defineProperty(file, 'arrayBuffer', { value: () => gate.then(() => whole) });
-      return { file, done: () => act(async () => (done(), void (await new Promise((next) => setImmediate(next))))) };
-    };
-    const pick = (file: File): void => {
-      const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
-      Object.defineProperty(input, 'files', { configurable: true, value: [file] });
-      fireEvent.change(input);
-    };
     const [a, b] = [slow('a.json'), slow('b.json')];
     pick(a.file);
     pick(b.file);
@@ -569,6 +662,24 @@ describe('写す・読む・書き出す（BLD-02・07・13）', () => {
     expect([json().name, status().includes(t.notices.loaded('b.json'))]).toEqual(['b.json', true]);
     press(t.undo);
     expect(json()).toEqual(sampleJson('small-second-1'));
+  });
+
+  it('画面を出入りしても、終わりに選んだファイルが残る。1 つだけなら、離れていても入る（付録 B.38 の RA-3）', async () => {
+    show();
+    build();
+    const [a, b, c] = [slow('a.json'), slow('b.json'), slow('c.json')];
+    pick(a.file);
+    press(ja.modes.learn);
+    build();
+    pick(b.file);
+    await b.done();
+    await a.done();
+    expect([json().name, JSON.parse(JSON.parse(localStorage.getItem(KEY)!).text).name]).toEqual(['b.json', 'b.json']);
+    pick(c.file);
+    press(ja.modes.learn);
+    await c.done();
+    build();
+    expect(json().name).toBe('c.json');
   });
 });
 
@@ -697,13 +808,13 @@ describe('保存（BLD-13・P57）', () => {
     press(t.notices.adopt);
     expect([json().name, localStorage.getItem(KEY), status().join().includes(t.notices.elsewhere)]).toEqual(['二', two, false]);
     // 知らせと一緒に見えるブラウザーでは、上書きした後に知らせが届く
-    const four = named('四');
+    const four = named('四').replace(/"turn":(\d+)/, (_, turn: string) => `"turn":${Number(turn) + 1}`);
     rewrite((now) => (now.name = '五'));
     expect(localStorage.getItem(KEY)).toContain('五');
     tell(four);
     expect(status().join()).toContain(t.notices.elsewhere);
     press(t.notices.adopt);
-    expect([json().name, localStorage.getItem(KEY), status().join().includes(t.notices.elsewhere)]).toEqual(['四', four, false]);
+    expect([json().name, localStorage.getItem(KEY)!.includes('四'), status().join().includes(t.notices.elsewhere)]).toEqual(['四', true, false]);
     // その後は、ふつうに保存する
     rewrite((now) => (now.name = '六'));
     expect([localStorage.getItem(KEY)!.includes('六'), status().join().includes(t.notices.elsewhere)]).toEqual([true, false]);
@@ -722,9 +833,158 @@ describe('保存（BLD-13・P57）', () => {
   });
 });
 
+/**
+ * 同じ保存を使う、いくつかのタブ。書いたことの知らせは、deliver するまで、ほかのタブに届かない。
+ * 前のものが見えているだけの間（lag）は、書いたことも、知らせが届くまで、ほかのタブから見えない。
+ */
+function tabsOf(count: number, lag: boolean) {
+  interface Writing {
+    readonly at: number;
+    readonly value: string;
+  }
+  let [now, written] = [0, 0];
+  let saved: Writing | null = null;
+  const seen: (Writing | null)[] = Array.from({ length: count }, () => null);
+  const letters: Writing[][] = Array.from({ length: count }, () => []);
+  const listeners: ((event: StorageEvent) => void)[] = [];
+  vi.stubGlobal('localStorage', {
+    getItem: () => (lag ? seen[now] : saved)?.value ?? null,
+    setItem(_: string, value: string) {
+      if ((lag ? seen[now] : saved)?.value === value) return;
+      saved = seen[now] = { at: (written += 1), value };
+      for (const [tab, waiting] of letters.entries()) if (tab !== now) waiting.push(saved);
+    },
+  });
+  vi.stubGlobal('addEventListener', (_: string, listen: (event: StorageEvent) => void) => void listeners.push(listen));
+  const boxes = Array.from({ length: count }, (_, tab) => {
+    now = tab;
+    const box = createDraftBox();
+    box.listen();
+    box.enter(modelMachine('small-second-1'));
+    return box;
+  });
+  const textOf = (value: string | undefined): string | null => (value === undefined ? null : JSON.parse(value).text);
+  return {
+    boxes,
+    /** そのタブで行う */
+    at(tab: number, act: (box: (typeof boxes)[number]) => void): void {
+      now = tab;
+      act(boxes[tab]!);
+    },
+    /** 知らせを 1 つ届ける。無ければ false */
+    deliver(tab: number): boolean {
+      const letter = letters[tab]!.shift();
+      if (letter === undefined) return false;
+      now = tab;
+      if (letter.at > (seen[tab]?.at ?? 0)) seen[tab] = letter; // 自分がその後に書いたなら、そのまま
+      listeners[tab]!(new StorageEvent('storage', { key: KEY, newValue: letter.value }));
+      return true;
+    },
+    saved: (): string | null => textOf(saved?.value),
+    /** いま保存してあるものが、何番目に書いたものか */
+    written: (): number => saved?.at ?? 0,
+    text: (tab: number): string => boxes[tab]!.read().drafts.now.text,
+    stopped: (tab: number): boolean => boxes[tab]!.read().stored === 'elsewhere',
+  };
+}
+
+describe('いくつものタブ（BLD-13、付録 B.38 の RA-2）', () => {
+  const edit = (tabs: ReturnType<typeof tabsOf>, tab: number, text: string): void => tabs.at(tab, (box) => box.change({ text, against: null }));
+
+  it('読み込んだ後に、それより前の知らせが届いても、前のものには戻らない', () => {
+    for (const choice of ['adopt', 'keep'] as const) {
+      const tabs = tabsOf(2, false);
+      edit(tabs, 0, 'x');
+      edit(tabs, 0, 'y');
+      edit(tabs, 1, 'b');
+      expect([tabs.stopped(1), tabs.saved()]).toEqual([true, 'y']);
+      tabs.at(1, (box) => box[choice]());
+      const kept = choice === 'adopt' ? 'y' : 'b';
+      expect([tabs.stopped(1), tabs.text(1), tabs.saved()]).toEqual([false, kept, kept]);
+      while (tabs.deliver(1)) expect([tabs.stopped(1), tabs.saved()]).toEqual([false, kept]);
+      // 読み込んだだけなら、書いたほうのタブには、何も知らせない
+      tabs.deliver(0);
+      expect(tabs.stopped(0)).toBe(choice === 'keep');
+    }
+  });
+
+  it('知らせが届く前に、互いに上書きしても、どちらのタブにも知らせる。何度目でも', () => {
+    const tabs = tabsOf(2, true);
+    for (const round of [1, 2, 3]) {
+      const name = (text: string): string => `${text}${round}`;
+      edit(tabs, 0, name('x'));
+      for (const text of ['b', 'c', 'd']) edit(tabs, 1, name(text)); // 0 が書いたことは、まだ見えない
+      expect(tabs.saved()).toBe(name('d'));
+      tabs.deliver(1);
+      expect([round, tabs.stopped(1)]).toEqual([round, true]);
+      tabs.at(1, (box) => box.adopt());
+      expect([tabs.text(1), tabs.saved()]).toEqual([name('x'), name('x')]);
+      while (tabs.deliver(0));
+      expect([round, tabs.stopped(0), tabs.text(0)]).toEqual([round, true, name('x')]);
+      tabs.at(0, (box) => box.adopt());
+      while (tabs.deliver(1));
+      expect([0, 1].map(tabs.stopped)).toEqual([false, false]);
+    }
+  });
+
+  it('でたらめな順で、変える・読み込む・残す・知らせが届く。知らせが全部届けば、保存と違うタブは、必ずそのことを知らせている', () => {
+    for (let seed = 1; seed <= 40; seed += 1) {
+      const lag = seed % 2 === 0;
+      const tabs = tabsOf(3, lag);
+      let random = seed * 7919;
+      const next = (below: number): number => (random = (random * 48_271) % 2_147_483_647) % below;
+      /** 変えたタブが、終わりに書いたか読み込んだものが、何番目に書いたものか */
+      const known = new Map<number, number>();
+      for (let i = 0; i < 300; i += 1) {
+        const [tab, way] = [next(3), next(8)];
+        const stopped = tabs.stopped(tab);
+        if (way < 3) {
+          edit(tabs, tab, `${tab}-${i}`);
+          known.set(tab, tabs.stopped(tab) ? (known.get(tab) ?? 0) : tabs.written());
+        } else if (way < 6) tabs.deliver(tab);
+        else if (stopped) {
+          tabs.at(tab, (box) => box[way === 6 ? 'adopt' : 'keep']());
+          known.set(tab, tabs.written());
+          // 書いたことがすぐ見えるなら、読み込むのは、いつも保存してあるもの
+          if (!lag) expect([seed, i, tabs.text(tab), tabs.stopped(tab)]).toEqual([seed, i, tabs.saved(), false]);
+        }
+        // 書いたことがすぐ見えるなら、知らせるのは、その後に、ほかのタブが書いたときだけ
+        if (!lag && !stopped && tabs.stopped(tab)) expect([seed, i, tabs.written() > (known.get(tab) ?? 0)]).toEqual([seed, i, true]);
+      }
+      for (const tab of [0, 1, 2]) while (tabs.deliver(tab));
+      for (const tab of known.keys()) expect([seed, tab, tabs.stopped(tab) || tabs.text(tab) === tabs.saved()]).toEqual([seed, tab, true]);
+    }
+  });
+});
+
 describe('見通しの計算（BLD-04・P62）', () => {
+  it('ほかの機構をいくつ計算しても、いま出している結果は消えない（付録 B.38 の RA-4）', () => {
+    /** 1 ビートも動かないので、計算がすぐ終わる機構 */
+    const still = (inertia: number) => {
+      const json = plain();
+      for (const id of ['barrel', 'center-wheel', 'third-wheel', 'fourth-wheel']) part(json, id).teeth = 1;
+      part(json, 'balance').inertia = inertia;
+      return examine(laidOut(json)).made;
+    };
+    const seen: unknown[] = [];
+    function Pair({ made }: { readonly made: ReturnType<typeof still> }) {
+      seen.splice(0, 2, useForecast(made, 0), useForecast(base, 0));
+      return null;
+    }
+    const base = still(1e-9);
+    const { rerender } = render(<Pair made={base} />);
+    for (let i = 1; i <= 60; i += 1) {
+      rerender(<Pair made={still(1e-9 * (1 + i / 100))} />);
+      wait(1);
+      expect([i, ...seen]).toEqual([i, expect.objectContaining({ after: 0 }), expect.objectContaining({ after: 0 })]);
+    }
+    // もう出していないものは、古い順に捨てる
+    rerender(<Pair made={still(1e-9 * 1.01)} />);
+    expect(seen).toEqual(['working', expect.objectContaining({ after: 0 })]);
+  });
+
   it('同じ中身の機構を 2 つ頼まれても、計算は 1 回だけ（付録 B.37 の B8）', () => {
-    const json = sampleJson('small-second-1') as Json;
+    const json = plain();
     json.beatsPerHour = 28_803; // ほかのテストで計算していない機構
     const [one, two] = [examine(laidOut(json)).made, examine(laidOut(json)).made];
     const seen: unknown[] = [];
@@ -784,10 +1044,11 @@ describe('共有 URL（BLD-14・SHR-01〜03）', () => {
     visit(a);
     visit(b);
     visit(a);
+    await until(() => chosenModel() === ja.machine.shared('え'));
     for (let i = 0; i < 20; i += 1) await arrive();
     expect(chosenModel()).toBe(ja.machine.shared('え'));
     visit(b.replace(/&w=1\./, '&w=1.A'));
-    for (let i = 0; i < 20; i += 1) await arrive();
+    await until(() => chosenModel() === 'スモールセコンド');
     expect(status().join()).toContain(ja.share.problems.unreadable);
     expect(chosenModel()).toBe('スモールセコンド');
   });
@@ -800,7 +1061,7 @@ describe('共有 URL（BLD-14・SHR-01〜03）', () => {
     pickFrom(ja.lab.gear, usual === '0' ? '1' : '0');
     expect(gearToBreak()).not.toBe(usual);
     visit(b);
-    for (let i = 0; i < 20; i += 1) await arrive();
+    await until(() => chosenModel() === ja.machine.shared('び'));
     expect([chosenModel(), gearToBreak()]).toEqual([ja.machine.shared('び'), usual]);
   });
 
@@ -829,7 +1090,7 @@ describe('共有 URL（BLD-14・SHR-01〜03）', () => {
     for (let i = 0; i < 20; i += 1) await arrive();
     expect([count, chosenModel()]).toEqual([3, 'スモールセコンド']);
     open();
-    for (let i = 0; i < 20; i += 1) await arrive();
+    await until(() => chosenModel() !== 'スモールセコンド');
     expect(chosenModel()).toBe(ja.machine.shared('え'));
   });
 
@@ -839,7 +1100,7 @@ describe('共有 URL（BLD-14・SHR-01〜03）', () => {
     history.replaceState(null, '', `/${a}`);
     openAddress(opened);
     history.replaceState(null, '', `/${b}`);
-    for (let i = 0; i < 20; i += 1) await arrive();
+    await until(() => opened.mock.calls.length > 0);
     expect(opened.mock.calls.map(([{ machine }]) => machine.movement.name)).toEqual(['び']);
     // 機構の入っていない URL は、待たずに開く
     history.replaceState(null, '', '/');
@@ -920,6 +1181,26 @@ describe('日本語と英語（UI-08）', () => {
     press(t.tabs.parts);
     const names = buttonNames(document.querySelector(`[role="group"][aria-label="${t.parts.choose}"]`)!);
     expect(new Set(names).size).toBe(names.length);
+  });
+
+  it('歯車でない部品がいくつあっても、一覧と欄で見分けられる。ID が同じでも、違っても、空でも（付録 B.38 の RB-4）', () => {
+    show();
+    choose('quartz-1');
+    build();
+    const names = (): readonly string[] => buttonNames(document.querySelector(`[role="group"][aria-label="${t.parts.choose}"]`)!);
+    press(t.tabs.parts);
+    expect(names()).toEqual(expect.arrayContaining(['電池', '水晶']));
+    rewrite((now) => {
+      for (const id of ['battery', 'crystal', 'coil']) now.parts.push({ ...part(now, id) }, { ...part(now, id), id: `${id}-2` }, { ...part(now, id), id: '' });
+    });
+    press(t.tabs.parts);
+    const list = names();
+    expect(new Set(list).size).toBe(list.length);
+    expect(list).toEqual(expect.arrayContaining(['電池〔battery、1 番目の部品〕', '電池〔battery-2〕', expect.stringMatching(/^電池〔\d+ 番目の部品〕$/)]));
+    const at = json().parts.findLastIndex(({ id }: { id: string }) => id === 'battery') + 1;
+    press(t.tabs.parts);
+    press(`電池〔battery、${at} 番目の部品〕`);
+    expect(document.querySelector('fieldset legend')!.textContent).toBe(`電池 battery、${at} 番目の部品`);
   });
 
   it('言語を替えても、作りかけと、開いている欄はそのまま', () => {

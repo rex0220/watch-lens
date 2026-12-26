@@ -55,9 +55,14 @@ export function redoDraft(drafts: Drafts): Drafts {
 
 /** ブラウザーに覚える形の版 */
 const SAVED = 1;
-export const savedText = ({ text, against }: Draft): string => JSON.stringify({ v: SAVED, against, text });
+export interface Saved {
+  readonly draft: Draft;
+  /** 書いた順の番号。どのタブも、保存してあるものより 1 つ大きい番号で書く */
+  readonly turn: number;
+}
+export const savedText = ({ draft: { text, against }, turn }: Saved): string => JSON.stringify({ v: SAVED, turn, against, text });
 /** 覚えた作りかけを読む。読めないか、知らない版なら null。中の機構 JSON は、読めないものも、そのまま返す */
-export function readSaved(written: string): Draft | null {
+export function readSaved(written: string): Saved | null {
   let saved: unknown;
   try {
     saved = JSON.parse(written);
@@ -65,7 +70,7 @@ export function readSaved(written: string): Draft | null {
     return null;
   }
   if (typeof saved !== 'object' || saved === null) return null;
-  const { v, against, text } = saved as Readonly<Record<string, unknown>>;
+  const { v, turn, against, text } = saved as Readonly<Record<string, unknown>>;
   if (v !== SAVED || typeof text !== 'string') return null;
-  return { text, against: typeof against === 'string' && isSampleId(against) ? against : null };
+  return { draft: { text, against: typeof against === 'string' && isSampleId(against) ? against : null }, turn: typeof turn === 'number' && Number.isSafeInteger(turn) && turn > 0 ? turn : 0 };
 }

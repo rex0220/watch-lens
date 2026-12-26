@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { beatFrom, createSession, energyOf, initialState, inspect, type Knob, KNOBS, springTorque, toNumber } from '../src/engine';
+import { beatFrom, createSession, energyOf, initialState, inspect, type Knob, KNOBS, settingOf, springTorque, toNumber } from '../src/engine';
 import { happeningOf, skipped } from '../src/explain';
 import { MECHANICAL_IDS, sampleMovement } from '../src/samples';
-import { isLanguage, LANGUAGES, type Language, languageFor, tellHappening, tellScene, type Text, TEXTS, textsFor } from '../src/text';
+import { HELP_TEXTS, isLanguage, LANGUAGES, type Language, languageFor, tellHappening, tellProblem, tellScene, type Text, TEXTS, textsFor } from '../src/text';
 import { digits, fixed, withUnit } from '../src/text/format';
 import type { EffectKey } from '../src/text/ja';
+import { examine } from '../src/ui/model/examine';
+import { laidOut } from '../src/ui/model/json-text';
 import { createPlayer, type MechanicalPlayer } from '../src/ui/model/player';
 import { storyOf } from '../src/ui/model/story';
-import { CLOCK_IDS, compiled, sample } from './helpers';
+import { CLOCK_IDS, compiled, type Json, part, sample } from './helpers';
 
 const { ja, en } = TEXTS;
 const languages = Object.keys(LANGUAGES) as Language[];
@@ -73,6 +75,25 @@ describe('2 つの言語の辞書（UI-04）', () => {
     expect([en.part.reserve('1', '7 h'), en.part.reserve('0.5', '3 h'), en.meters.reserveText('0.5', 1), en.meters.reserveText('0.5', 7)]).toEqual(['1 turn (7 h)', '0.5 turns (3 h)', '0.5 / 1 turn', '0.5 / 7 turns']);
     expect([en.part.wheel(1, '3 mm'), en.part.wheel(15, '3 mm')]).toEqual(['1 tooth, 3 mm across the tips', '15 teeth, 3 mm across the tips']);
     expect(en.happening.wind(1, '1', ['0', '1'], ['0.1', '0.2'])).toContain('(1 turn) and wound the mainspring from 0 to 1 turn.');
+  });
+
+  it('英語の振動数・ビート・角度・日・年も、1 のときに単数形にする（付録 B.38 の RB-6）', () => {
+    expect([en.meters.beatsNote('1'), en.meters.beatsNote('18,000'), en.part.frequency('1', '0.5'), en.meters.lifeText('1'), en.span.days('1'), en.span.days('1.5')]).toEqual(['1 beat per hour', '18,000 beats per hour', '1 beat per hour (0.5 Hz)', '1 year', '1 day', '1.5 days']);
+    expect([en.happening.skip('1', ['1', '1'], ['0', '0']), en.pulse.skipped('1', '1 µJ', '1')].map((each) => each.startsWith('Advanced 1 beat. '))).toEqual([true, true]);
+    const told = (change: (json: Json) => void): string => {
+      const json = sample('small-second');
+      change(json);
+      return examine(laidOut(json)).found.map((each) => tellProblem(each, 'en')).join(' ');
+    };
+    expect(told((json) => (json.beatsPerHour = 1))).toContain('The beat rate (1 beat per hour)');
+    expect(told((json) => ((part(json, 'escape-wheel').teeth = 180), (part(json, 'pallet-fork').drop = 1)))).toContain('(1 degree).');
+  });
+
+  it('案内は、比が合わなければ針だけが回る、とは書かない。分針の速さが違っても、日の裏の歯車は一緒に回る（BLD-09、付録 B.38 の RB-5）', () => {
+    const json = sample('small-second');
+    part(json, 'third-wheel').teeth = 74;
+    expect(settingOf(compiled(json).movement)).not.toBeNull();
+    expect([JSON.stringify(HELP_TEXTS.ja).includes('比が合わなければ'), JSON.stringify(HELP_TEXTS.en).includes('whose gear ratios do not match')]).toEqual([false, false]);
   });
 
   it('自分のクオーツでは、先の軸ほど遅く強いとは書かない。速く弱くなる輪列も作れる（BLD-08・BLD-09、付録 B.37 の C5）', () => {

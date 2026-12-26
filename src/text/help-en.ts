@@ -176,7 +176,7 @@ export const helpEn: HelpTexts = {
       heading: 'Winding, setting and starting over',
       rows: [
         ['[Wind 1 turn]', 'Winds the mainspring. The time on the watch does not move. The quartz watch does not have this.'],
-        ['[Real time]', 'Sets the hands to the current time and runs at real speed. The motion work turns with the hands (in a movement of your own whose gear ratios do not match, only the hands turn). To see it, choose [Exploded] in [Overlay], or show [Motion work], before you press the button. Choosing [Watch] with a watch also sets the hands. In the quartz watch, the circuit starts counting again too, so the hands move as each second of the current time begins. The stopwatch does not have this.'],
+        ['[Real time]', 'Sets the hands to the current time and runs at real speed. The motion work turns with the hands (in a movement of your own, only the hands may turn, depending on how the motion work is connected and on the ratios between the hands). To see it, choose [Exploded] in [Overlay], or show [Motion work], before you press the button. Choosing [Watch] with a watch also sets the hands. In the quartz watch, the circuit starts counting again too, so the hands move as each second of the current time begins. The stopwatch does not have this.'],
         ['[Reset]', 'Returns the watch to the state it started in: fully wound if it is mechanical, or as in the shared URL if you opened one. The history is lost.'],
       ],
     },

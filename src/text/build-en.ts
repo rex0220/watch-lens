@@ -1,5 +1,6 @@
 import type { HandKind, Rule } from '../engine';
 import type { BuildTexts } from './build-ja';
+import { counted } from './format';
 
 // 「作る」の画面の、英語の文。形は build-ja.ts と同じ。
 
@@ -112,6 +113,7 @@ export const buildEn: BuildTexts = {
     unfinished: '… Unfinished entry, so it cannot run yet',
     able: 'This movement can run.',
     unable: 'This movement cannot run.',
+    waiting: 'An entry is unfinished, so this movement cannot run yet.',
     severity: { error: 'Error', unsupported: 'Unsupported', warning: 'Caution' },
     clean: 'Nothing to report.',
     list: 'Results of the checks',
@@ -152,7 +154,7 @@ export const buildEn: BuildTexts = {
     unsure: 'Not checked',
     stopped: 'Does not start',
     noRate: 'Cannot be determined',
-    unsettled: (value, beats) => `${value} (after ${beats} beats; still changing)`,
+    unsettled: (value, beats) => `${value} (after ${counted(beats, 'beat')}; still changing)`,
     differs: '(differs)',
     noBase: 'There is no model to compare with (you copied a shared movement, or the copied model is unknown).',
     otherKind: (name) => `The copied model, “${name}”, is not of the same kind (mechanical or quartz), so the figures are not compared.`,

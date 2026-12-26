@@ -1,7 +1,7 @@
 import type { DriveEnd, Expected, HandKind, Part, PartSet, StopReason } from '../engine';
 import type { CheckTexts, FieldNames, Tell } from './check-ja';
 import { en } from './en';
-import { digits, fixed, longSpan, orLess, shown, span } from './format';
+import { counted, digits, fixed, longSpan, orLess, shown, span } from './format';
 
 // 機構の検査の文の、英語の辞書。形は check-ja.ts と同じ。
 
@@ -80,9 +80,9 @@ function expectedText(expected: Expected): string {
     case 'less':
       return expected.by === null ? `Use a value less than ${expected.field} (${expected.value}).` : `Use a value at least ${expected.by} less than ${expected.field} (${expected.value}).`;
     case 'half-pitch':
-      return `Use a value less than half the spacing of the escape wheel teeth (${expected.limit} degrees).`;
+      return `Use a value less than half the spacing of the escape wheel teeth (${counted(expected.limit, 'degree')}).`;
     case 'free-swing':
-      return `Use a value no more than 360 − liftAngle / 2 (${expected.limit} degrees).`;
+      return `Use a value no more than 360 − liftAngle / 2 (${counted(expected.limit, 'degree')}).`;
     case 'quartz-beats':
       return 'For a quartz movement, use 3600 (once a second).';
   }
@@ -192,8 +192,8 @@ const tell: Tell = {
   'hands-only': () => `The hands and the motion work cannot turn together correctly. “${en.controls.sync}” moves only the hands.`,
   'out-of-accuracy': (problem) => {
     const { value, min, max } = problem;
-    const swing = (after: number | null): string => (after === null ? `The settled amplitude (${fixed(value, 0)}°)` : `The amplitude after ${after.toLocaleString('en-US')} beats (${fixed(value, 0)}°, still changing)`);
-    const [what, unit] = problem.of === 'beats' ? [`The beat rate (${value.toLocaleString('en-US')} beats per hour)`, ''] : [swing(problem.after), '°'];
+    const swing = (after: number | null): string => (after === null ? `The settled amplitude (${fixed(value, 0)}°)` : `The amplitude after ${counted(after.toLocaleString('en-US'), 'beat')} (${fixed(value, 0)}°, still changing)`);
+    const [what, unit] = problem.of === 'beats' ? [`The beat rate (${counted(value.toLocaleString('en-US'), 'beat')} per hour)`, ''] : [swing(problem.after), '°'];
     return `${what} is outside the range in which the error of the calculation was checked (${min.toLocaleString('en-US')} to ${max.toLocaleString('en-US')}${unit}). Treat the daily rate and other values as a guide.`;
   },
   stops: ({ reason, seconds, amplitude }) =>

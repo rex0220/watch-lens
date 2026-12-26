@@ -43,6 +43,8 @@ export interface DraftBox {
   readonly redo: () => void;
   /** 作りかけの機構を、動かした。写しただけのものも、作りかけとして残す */
   readonly settle: () => void;
+  /** ファイルを選んだ。戻り値は、その後に、ほかのファイルを選んでいないか。読み終わる順は、選んだ順とは限らない */
+  readonly pick: () => () => boolean;
   /** ほかのタブが保存した作りかけを読み込む。「元に戻す」で戻せる */
   readonly adopt: () => void;
   /** このタブの作りかけで、保存したものを置き換える */
@@ -70,16 +72,31 @@ export function createDraftBox(): DraftBox {
   let known: string | null = null;
   /** 知らせで届いた、ほかのタブの書いたもの。このタブが上書きした後に届くこともあるので、値も持つ */
   let told: string | null = null;
+  /** このタブが取り込んだか、承知で置き換えた、ほかのタブの書いたものの番号。これまでの番号の知らせは、遅れて届いただけのもの */
+  let taken = 0;
+  /** 選んだファイルの数 */
+  let picks = 0;
+  const turnOf = (text: string | null): number => (text === null ? 0 : (readSaved(text)?.turn ?? 0));
+  const newest = (): number => Math.max(...[known, told, recall(KEY)].map(turnOf));
   /** 保存してある、ほかのタブの書いたもの。無ければ null */
   const others = (): string | null => {
     const now = recall(KEY);
     return now === known ? null : now;
   };
-  const write = (now: Draft): Stored => {
-    const text = savedText(now);
+  /** 保存してあるものを取り込んだ */
+  const take = (text: string | null): void => {
+    [known, told, taken] = [text, null, turnOf(text)];
+  };
+  const write = (draft: Draft): Stored => {
+    const text = savedText({ draft, turn: newest() + 1 });
     if (!remember(KEY, text)) return 'failed';
     [known, told] = [text, null];
     return 'ok';
+  };
+  /** ほかのタブが書いたものを、承知で置き換える */
+  const replace = (draft: Draft): Stored => {
+    taken = Math.max(taken, turnOf(told), turnOf(others()));
+    return write(draft);
   };
   /** 保存する。ほかのタブの知らせがまだ届いていないこともあるので、書く直前に、保存の中身を確かめる */
   const save = (now: Draft): Stored => (others() === null ? write(now) : 'elsewhere');
@@ -103,10 +120,10 @@ export function createDraftBox(): DraftBox {
     enter(machine) {
       if (begun) return;
       const written = recall(KEY);
-      [known, told] = [written, null];
+      take(written);
       const saved = written === null ? null : readSaved(written);
       begun = saved !== null;
-      put({ drafts: beginDrafts(saved ?? copyOf(startingModel(machine))), stored: written !== null && saved === null ? 'unreadable' : 'ok' });
+      put({ drafts: beginDrafts(saved?.draft ?? copyOf(startingModel(machine))), stored: written !== null && saved === null ? 'unreadable' : 'ok' });
     },
     change: (next, typing = null) => move(changeDraft(bench.drafts, next, typing)),
     leave: () => move(leaveField(bench.drafts)),
@@ -115,21 +132,29 @@ export function createDraftBox(): DraftBox {
     settle() {
       begun = true;
     },
+    pick() {
+      const turn = (picks += 1);
+      return () => turn === picks;
+    },
     adopt() {
       // 保存してあるものが、いちばん新しい。このタブが上書きしてしまった後なら、知らせで届いたもの
-      const theirs = others() ?? told;
-      const saved = readSaved(theirs ?? '');
+      const theirs = others();
+      const saved = readSaved(theirs ?? told ?? '');
       if (saved === null) {
-        known = recall(KEY); // 次に変えたら、読めないものを置き換える
+        take(recall(KEY)); // 次に変えたら、読めないものを置き換える
         return put({ stored: 'unreadable' });
       }
       begun = true;
-      put({ drafts: changeDraft(bench.drafts, saved), stored: write(saved) });
+      const drafts = changeDraft(bench.drafts, saved.draft);
+      if (theirs === null) return put({ drafts, stored: replace(saved.draft) });
+      take(theirs); // もう保存してあるので、書かない。書くと、ほかのタブに知らせが行く
+      put({ drafts, stored: 'ok' });
     },
-    keep: () => put({ stored: write(bench.drafts.now) }),
+    keep: () => put({ stored: replace(bench.drafts.now) }),
     show: put,
     listen: () =>
       onWritten(KEY, (value) => {
+        if (others() === null && turnOf(value) <= taken) return;
         told = value;
         put({ stored: 'elsewhere' });
       }),

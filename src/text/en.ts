@@ -1,4 +1,5 @@
 import type { Turning } from '../explain';
+import { counted } from './format';
 import type { Text } from './index';
 import type { HandMove } from './ja';
 
@@ -26,8 +27,6 @@ const NAMES: Readonly<Record<string, string>> = {
   五番車: 'Fifth wheel',
 };
 
-/** 巻き数。1 のときだけ単数形 */
-const turnsText = (turns: string | number): string => `${turns} ${String(turns) === '1' ? 'turn' : 'turns'}`;
 const moving = (hand: HandMove | null): string => (hand === null ? '' : `, moving the second hand ${hand.degrees}°${hand.backwards ? ' backwards' : ''}`);
 
 const TURNING_EN: Readonly<Record<Turning, string>> = {
@@ -47,7 +46,7 @@ export const en: Text = {
     seconds: (value) => `${value} s`,
     minutes: (value) => `${value} min`,
     hours: (value) => `${value} h`,
-    days: (value) => `${value} days`,
+    days: (value) => counted(value, 'day'),
   },
   sample: 'Model',
   sampleKinds: { mechanical: 'Mechanical', quartz: 'Quartz', own: 'My movement', shared: 'Shared movement' },
@@ -137,7 +136,7 @@ export const en: Text = {
     doneMissed: (battery, copper, second) => `One beat is done. The rotor did not turn (a missed step), so the ${second ? 'second hand' : 'hands'} did not move. Of the ${battery} drawn from the battery, ${copper} turned into heat in the coil.`,
     doneResent: (times) => `The pulse was sent again once, so the beat used ${times}× the energy of a single short pulse at the usual voltage and load.`,
     lost: (seconds, count = null) => `${count === null ? 'Missed steps have' : count === '1' ? '1 missed step has' : `${count} missed steps have`} put the hands ${seconds} s behind.`,
-    skipped: (beats, battery, used) => `Advanced ${beats} beats. They drew ${battery} from the battery, ${used}% of a fresh one.`,
+    skipped: (beats, battery, used) => `Advanced ${counted(beats, 'beat')}. They drew ${battery} from the battery, ${used}% of a fresh one.`,
     unchanged: 'Neither the use of power nor the rate changes.',
     skippedMissed: (count) => `Missed steps: ${count}.`,
     skippedResent: (count) => `Pulses sent again: ${count}.`,
@@ -252,11 +251,11 @@ export const en: Text = {
     jumped: (count, seconds) =>
       `The gap of the missing tooth came around ${count === '1' ? 'once' : `${count} times`}, and ${seconds === null ? 'the mainspring unwound a little extra (no hand jumped)' : `the hands gained ${seconds} s`}.`,
     skip: (beats, reserve, amplitude) =>
-      `Advanced ${beats} beats. The mainspring went from ${reserve[0]} to ${turnsText(reserve[1])}, and the amplitude from ${amplitude[0]}° to ${amplitude[1]}°.`,
+      `Advanced ${counted(beats, 'beat')}. The mainspring went from ${reserve[0]} to ${counted(reserve[1], 'turn')}, and the amplitude from ${amplitude[0]}° to ${amplitude[1]}°.`,
     skipRate: (before, after) => `The rate went from ${before} to ${after} s/day.`,
     weakened: 'The mainspring is weaker, so the balance receives less work in each beat, and its amplitude has dropped.',
     wind: (teeth, turns, reserve, torque) =>
-      `The ratchet wheel turned by ${teeth} ${teeth === 1 ? 'tooth' : 'teeth'} (${turnsText(turns)}) and wound the mainspring from ${reserve[0]} to ${turnsText(reserve[1])}. Its torque went from ${torque[0]} to ${torque[1]}. No time passed. The click rests in the teeth of the ratchet wheel and keeps the mainspring from unwinding backwards.`,
+      `The ratchet wheel turned by ${teeth} ${teeth === 1 ? 'tooth' : 'teeth'} (${counted(turns, 'turn')}) and wound the mainspring from ${reserve[0]} to ${counted(reserve[1], 'turn')}. Its torque went from ${torque[0]} to ${torque[1]}. No time passed. The click rests in the teeth of the ratchet wheel and keeps the mainspring from unwinding backwards.`,
     hands: (time, turning, second) => `The hands were set to ${time}. ${TURNING_EN[turning]}${second ? ' The seconds hand is set as well, which a real watch of this kind cannot do.' : ''}`,
     start: (angle, energy, first) =>
       `As the lever moved away, it flicked the balance, which had been held at ${angle}°. The balance received ${energy}, and its first amplitude is ${first}° (the strength of the flick is a placeholder).`,
@@ -442,16 +441,16 @@ export const en: Text = {
     gearsNote: 'of the minute hand, with a perfect balance',
     ratePairNote: 'from the mean length of this beat and the next',
     reserve: 'Mainspring',
-    reserveText: (left, full) => `${left} / ${turnsText(full)}`,
+    reserveText: (left, full) => `${left} / ${counted(full, 'turn')}`,
     beats: 'Beats',
     rateMonth: (value, celsius) => `${value} s in 30 days, from the crystal frequency (${celsius}°C)`,
     voltage: 'Battery voltage',
     average: 'Average current',
     averageNote: 'from this beat',
     life: 'Life of a fresh battery',
-    lifeText: (years) => `${years} years`,
+    lifeText: (years) => counted(years, 'year'),
     lifeNote: 'if this current continued',
-    beatsNote: (perHour) => `${perHour} beats per hour`,
+    beatsNote: (perHour) => `${counted(perHour, 'beat')} per hour`,
     measured: 'Measured time',
     measuredNote: 'read from the hands',
     ran: 'Time the balance ran',
@@ -550,9 +549,9 @@ export const en: Text = {
     dailyAt: (rate, celsius) => `${rate} (${celsius}°C)`,
     changed: (value, usual) => `${value} (usually ${usual})`,
     turn: (time, direction) => `${time} (${direction})`,
-    reserve: (turns, time) => `${turnsText(turns)} (${time})`,
+    reserve: (turns, time) => `${counted(turns, 'turn')} (${time})`,
     wheel: (teeth, diameter) => `${teeth} ${teeth === 1 ? 'tooth' : 'teeth'}, ${diameter} across the tips`,
-    frequency: (perHour, hertz) => `${perHour} beats per hour (${hertz} Hz)`,
+    frequency: (perHour, hertz) => `${counted(perHour, 'beat')} per hour (${hertz} Hz)`,
     columnCount: (count) => `${count}`,
     pushCount: (count) => count,
     hammer: { pressing: 'pressing on both heart cams', lifted: 'clear of the heart cams' },

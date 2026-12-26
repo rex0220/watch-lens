@@ -99,8 +99,8 @@ export function BuildScreen({ draft, machine, turn, language, onRun }: BuildScre
   const rowsOf = (of: Made, seen: typeof outlook) => specRows(of.movement, specOf(of.movement), seen ?? 'working', words);
   const base = model === null ? t.spec.noBase : made !== null && model.movement.kind !== made.movement.kind ? t.spec.otherKind(text.name(model.movement.name)) : { name: text.name(model.movement.name), rows: rowsOf(model, modelOutlook) };
 
-  /** 打ちかけか、日本語の変換中で、まだ書けない文字のある欄。ある間は、動かせない */
-  const [pending, setPending] = useState<Path | null>(null);
+  /** 打ちかけか、日本語の変換中で、まだ書けない文字のある欄があるか。ある間は、動かせない */
+  const [pending, setPending] = useState(false);
   /** 知らせ。言語を替えたら、文も替わるように、文を作る関数で持つ */
   const [notice, setNotice] = useState<{ readonly tell: (words: Words) => string } | null>(null);
   const [aim, setAim] = useState<Target | null>(null);
@@ -109,8 +109,6 @@ export function BuildScreen({ draft, machine, turn, language, onRun }: BuildScre
   const [open, setOpen] = useState(false);
   const json = useRef<JsonHandle>(null);
   const files = useRef<HTMLInputElement>(null);
-  /** 選んだファイルの番号。いちばん新しいものだけを使う */
-  const picked = useRef(0);
 
   const change = (next: Partial<Draft>, typing: string | null = null): void => {
     setNotice(null);
@@ -182,9 +180,9 @@ export function BuildScreen({ draft, machine, turn, language, onRun }: BuildScre
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
   };
   const load = async (file: File): Promise<void> => {
-    const turnOf = (picked.current += 1);
+    const isLast = draft.pick();
     const result = await readFile(file);
-    if (turnOf !== picked.current) return; // 読む間に、ほかのファイルを選んだ
+    if (!isLast()) return; // 読む間に、ほかのファイルを選んだ
     if (!result.ok) {
       const { why: reason } = result;
       setNotice({ tell: ({ t: { notices } }) => ({ 'too-large': notices.tooLarge(kilobytes(MAX_BYTES)), 'not-text': notices.notText, unreadable: notices.unreadableFile })[reason] });
@@ -210,7 +208,7 @@ export function BuildScreen({ draft, machine, turn, language, onRun }: BuildScre
     if (key !== 'z' && !redo) return;
     event.preventDefault();
     const { activeElement } = document;
-    if (pending !== null && activeElement instanceof HTMLElement) {
+    if (pending && activeElement instanceof HTMLElement) {
       // 打ちかけの文字があれば、まずそれを捨てる
       activeElement.blur();
       activeElement.focus();
@@ -252,7 +250,7 @@ export function BuildScreen({ draft, machine, turn, language, onRun }: BuildScre
         <div className="flex flex-wrap items-center gap-2">
           <Button
             tone="run"
-            disabled={made === null || pending !== null}
+            disabled={made === null || pending}
             describedBy={VERDICT}
             onClick={() => {
               if (made === null) return;
@@ -387,7 +385,7 @@ export function BuildScreen({ draft, machine, turn, language, onRun }: BuildScre
           </Panel>
         </div>
         <div className="grid">
-          <CheckPanel findings={findings} unfinished={pending !== null} rows={made === null ? null : rowsOf(made, outlook)} base={base} centerings={centerings} onCenter={center} onSpot={goTo} words={words} />
+          <CheckPanel findings={findings} unfinished={pending} rows={made === null ? null : rowsOf(made, outlook)} base={base} centerings={centerings} onCenter={center} onSpot={goTo} words={words} />
         </div>
       </main>
       <footer className="py-1.5 text-xs text-muted">{text.footer}</footer>

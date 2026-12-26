@@ -58,6 +58,9 @@ function isStopwatch(movement: MechanicalMovement, state: State, stopwatch: Stop
   }
 }
 
+/** 計算の順が違うと、終わりの桁の丸めだけ、上限を超えることがある。そのぶんの余裕 */
+const ROUNDING = 1 + 1e-12;
+
 /** 輪列の位置が、外した部品と合っているか。 */
 function isTrain(movement: MechanicalMovement, { beat }: State, { fork, click }: Faults, train: Train | undefined): boolean {
   if (!fork && !click) return train === undefined;
@@ -69,7 +72,7 @@ function isTrain(movement: MechanicalMovement, { beat }: State, { fork, click }:
   const { spring, bodies, escapeBody, escapement } = movement;
   // ゼンマイのトルクは、残りに比例して変わるので、いちばん強いのは、満巻きか、ほどけ切ったところ
   const fastest = (Math.max(spring.torqueFull, spring.torqueEmpty) * (bodies[escapeBody]?.torqueRatio ?? 0) * SPIN_SECONDS) / escapement.wheel.inertia;
-  return click ? train.speed === 0 : within(train.speed, 0, fastest);
+  return click ? train.speed === 0 : within(train.speed, 0, fastest * ROUNDING);
 }
 
 /** 欠けた歯が、この状態までに欠いたものとして、ありうるか。at は、欠いたときに通っていた歯の数に 2 を足したもの。 */

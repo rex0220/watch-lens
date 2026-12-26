@@ -18,8 +18,11 @@ export const wordsFor = (language: Language, text: Text): Words => ({ language, 
 /** 角穴車か。巻き上げの組の 2 つ目 */
 const isRatchet = ({ links }: Build, index: number): boolean => links.some(({ type, ends }) => type === 'winding' && ends[1] === index);
 
-/** 名前に添える ID。同じ ID の部品がほかにもあれば、何番目の部品かも書く */
-const idText = ({ parts }: Build, { id, index }: BuildPart, { t: { parts: t } }: Words): string => (parts.some((each) => each.id === id && each.index !== index) ? t.sameId(shown(id), index + 1) : shown(id));
+/** 名前に添える ID。同じ ID の部品がほかにもあれば、何番目の部品かも書く。ID が無ければ、何番目かだけ */
+export function idText({ parts }: Build, { id, index }: BuildPart, { t: { parts: t } }: Words): string {
+  if (id === '') return t.nth(index + 1);
+  return parts.some((each) => each.id === id && each.index !== index) ? t.sameId(shown(id), index + 1) : shown(id);
+}
 
 /** 部品の種類の名前。針なら、どの針か */
 function kindName({ type, json, index }: BuildPart, words: Words): string {
@@ -32,8 +35,12 @@ function kindName({ type, json, index }: BuildPart, words: Words): string {
 export function groupName(build: Build, { name, parts: [first] }: Group, words: Words): string {
   if (name !== null) return words.text.name(shown(name));
   if (first === undefined) return '';
-  if (first.type !== 'gear') return kindName(first, words);
   const { parts: t } = words.t;
+  if (first.type !== 'gear') {
+    const kind = kindName(first, words);
+    // 機械式にも、クオーツにも、1 つずつしか要らない部品なので、2 つ以上あるときだけ ID を添える
+    return build.parts.some((each) => each.index !== first.index && kindName(each, words) === kind) ? t.withId(kind, idText(build, first, words)) : kind;
+  }
   return isRatchet(build, first.index) ? t.ratchet : first.id === '' ? t.nth(first.index + 1) : t.withId(t.gear, idText(build, first, words));
 }
 
@@ -57,7 +64,7 @@ export function partTitle(build: Build, index: number, words: Words): string {
   const group = groupWith(build, index);
   const label = partLabel(build, part, words);
   const placed = part.type === 'gear' && group !== null && group.name !== null ? t.onAxis(label, groupName(build, group, words)) : label;
-  return part.id === '' ? placed : t.withId(placed, idText(build, part, words));
+  return t.withId(placed, idText(build, part, words));
 }
 
 /** 接続の名前 */

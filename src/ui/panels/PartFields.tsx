@@ -1,11 +1,12 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { accepts, alongAxis, type Field, LINK_FIELDS, MAX_NAME, PART_FIELDS, type Path, VERSION } from '../../engine';
+import { usePending } from '../hooks/use-pending';
 import { beatsRule, type Build, type BuildLink, type BuildPart, chosenOf, type Chosen, type Group, groupOf, groupWith, isJson, isWritable, keyOf, linksOf, moduleEdits, modulePaths, numberText } from '../model/build';
 import { isWholeChange } from '../model/draft';
 import type { Made } from '../model/examine';
 import { type JsonEdit, type JsonNode, nodeAt, valueAt } from '../model/json-text';
 import { partColor } from '../model/parts';
-import { fieldId, groupName, linkTitle, partLabel, partTitle, type Words } from '../model/places';
+import { fieldId, groupName, idText, linkTitle, partLabel, partTitle, type Words } from '../model/places';
 import { Button } from './Button';
 
 // 「作る」の、部品の一覧と、選んだ部品の欄（BLD-03・BLD-12、docs/architecture.md 5.22）。
@@ -54,26 +55,24 @@ interface TypedInputProps {
   readonly numeric?: 'numeric' | 'decimal' | undefined;
   /** whole は、貼り付けのように、それだけで 1 回の変更か */
   readonly onWrite: (written: string, whole: boolean) => void;
-  /** 打ちかけで、まだ書けない文字がある欄。無くなったら null。描くたびに変わらない関数にする */
-  readonly onPending: (path: Path | null) => void;
+  /** 打ちかけで、まだ書けない文字があるか。描くたびに変わらない関数にする */
+  readonly onPending: (pending: boolean) => void;
   readonly onLeave: () => void;
 }
 /** 打つ欄。書けるようになった文字だけを JSON に書き、途中のもの（空、`-`、`0.`、日本語の変換中）は、欄にだけ残す。離れたら、JSON の値に戻す。 */
 function TypedInput({ path, written, show = (each) => each, read, wrong, disabled = false, wide = false, numeric, onWrite, onPending, onLeave }: TypedInputProps) {
   /** 打っている文字と、そのとき JSON に書いてあった文字と、まだ書けない途中のものか。「元に戻す」などで JSON のほうが変わったら、打った文字は捨てる */
-  const [typed, setTyped] = useState<{ readonly text: string; readonly over: string; readonly unread: boolean } | null>(null);
+  const [typed, setTyped] = useState<{ readonly text: string; readonly over: string; readonly state: 'written' | 'composing' | 'unread' } | null>(null);
   const id = fieldId(path);
   const current = typed !== null && typed.over === written ? typed : null;
-  const marked = wrong || current?.unread === true;
+  const marked = wrong || current?.state === 'unread';
+  usePending(current !== null && current.state !== 'written', onPending);
   const take = (text: string, composing: boolean, whole: boolean): void => {
     const value = composing ? null : read(text);
-    setTyped({ text, over: value ?? written, unread: value === null && !composing });
-    onPending(value === null ? path : null);
+    setTyped({ text, over: value ?? written, state: composing ? 'composing' : value === null ? 'unread' : 'written' });
     // 同じ値でも書く。モジュールは、噛み合う歯車が違う値かもしれない。何も変わらなければ、履歴は増えない（model/draft.ts）
     if (value !== null) onWrite(value, whole);
   };
-  // 打ちかけのまま欄が消えたら（ほかの部品を選んだときなど）、打ちかけも無かったことにする
-  useEffect(() => () => onPending(null), [onPending]);
   return (
     <input
       id={id}
@@ -92,7 +91,6 @@ function TypedInput({ path, written, show = (each) => each, read, wrong, disable
       onCompositionEnd={({ currentTarget }) => take(currentTarget.value, false, false)}
       onBlur={() => {
         setTyped(null);
-        onPending(null);
         onLeave();
       }}
       className={`${INPUT} ${edge(marked)} ${wide ? 'w-56 max-w-full' : 'w-28 text-right font-mono'}`}
@@ -110,7 +108,7 @@ export interface Editing {
   readonly isWrong: (path: Path) => boolean;
   /** いくつかの値を、1 回で変える。typing は、続けて打っている欄 */
   readonly onEdit: (edits: readonly JsonEdit[], typing: Path | null) => void;
-  readonly onPending: (path: Path | null) => void;
+  readonly onPending: (pending: boolean) => void;
   readonly onLeave: () => void;
   readonly words: Words;
 }
@@ -195,7 +193,7 @@ function PartFieldset({ part, group, editing }: { readonly part: BuildPart; read
   return (
     <fieldset id={fieldId(['parts', part.index])} tabIndex={-1} className={FRAME}>
       <legend className="max-w-full px-1 text-sm font-semibold text-ink">
-        {label} {part.id === '' ? null : <span className="font-mono text-xs font-normal wrap-anywhere text-muted">{part.id}</span>}
+        {label} <span className="font-mono text-xs font-normal wrap-anywhere text-muted">{idText(build, part, words)}</span>
       </legend>
       <div className="flex flex-col gap-1.5">
         {fields.length === 0 ? <p className="m-0 text-sm text-muted">{t.parts.nothing}</p> : null}
