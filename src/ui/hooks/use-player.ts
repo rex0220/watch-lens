@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useReducer, useState } from 'react';
 import type { Movement, Pose } from '../../engine';
 import { createPace, type Pace } from '../model/pace';
 import { createPlayer, type MechanicalPlayer, type Opening, type Player, type QuartzPlayer } from '../model/player';
@@ -6,6 +6,7 @@ import { createPlayer, type MechanicalPlayer, type Opening, type Player, type Qu
 // ブラウザーの描画の時刻と、再生の状態（model/player.ts）をつなぐ。
 // 動く部品は、描画のたびに React を通さず書き換える（AD-14）。文字と表は、Run の間は毎秒 10 回まで描き直す。
 // 現在時刻を読むのは、このファイルだけ（ENG-02・5.4）。
+// 時計を進める描画の輪は、再生の状態ごとに 1 つの値（runner）に持つ（AD-52）。画面につないでいるのは、いつも 1 つだけ。
 
 /** Run の間に、文字と表を描き直す間隔（ミリ秒） */
 const REFRESH_INTERVAL = 100;
@@ -51,26 +52,29 @@ const timeOfDay = (now: number): number => {
   return ((date.getHours() * 60 + date.getMinutes()) * 60 + date.getSeconds()) * 1000 + date.getMilliseconds();
 };
 
-export function usePlayer(first: () => { readonly movement: Movement; readonly opening?: Opening | undefined }): PlayerHandle {
-  const [{ player, pace }, setPlaying] = useState((): { readonly player: Player; readonly pace: Pace } => {
-    const { movement, opening } = first();
-    const made = createPlayer(movement, { opening });
-    return { player: made, pace: createPace(made, Date.now()) };
-  });
-  const [, refresh] = useReducer((count: number) => count + 1, 0);
-  const draws = useRef(new Set<Draw>());
-  const frame = useRef(0);
+/** 1 つの再生の状態と、それを進める描画の輪（AD-52） */
+interface Runner {
+  readonly player: Player;
+  readonly pace: Pace;
+  readonly watch: Watch;
+  readonly draw: (operated: boolean) => void;
+  /** 動いていれば、輪を始める。もう回っているときと、画面につないでいないときは、何もしない */
+  readonly start: () => void;
+  /** 画面につなぎ、動いていれば輪を始める。refresh は、文字と表を描き直す関数。戻り値は、離す関数で、描画の予約も捨てる */
+  readonly attach: (refresh: () => void) => () => void;
+}
 
-  const draw = useCallback(
-    (operated: boolean): void => {
-      const { pose } = player;
-      for (const each of draws.current) each(pose, player, operated);
-    },
-    [player],
-  );
+function createRunner(player: Player, pace: Pace): Runner {
+  const draws = new Set<Draw>();
+  let frame = 0;
+  let refresh: (() => void) | null = null;
 
-  const start = useCallback((): void => {
-    if (frame.current !== 0 || !player.moving) return;
+  const draw = (operated: boolean): void => {
+    const { pose } = player;
+    for (const each of draws) each(pose, player, operated);
+  };
+  const start = (): void => {
+    if (frame !== 0 || refresh === null || !player.moving) return;
     let shown = performance.now();
     pace.start(shown);
     const next = (now: number): void => {
@@ -82,27 +86,58 @@ export function usePlayer(first: () => { readonly movement: Movement; readonly o
       const often = motion === 'run' || motion === 'live' || motion === 'skip';
       if (!often || now - shown >= REFRESH_INTERVAL) {
         shown = now;
-        refresh();
+        refresh?.();
       }
-      frame.current = stopped ? 0 : requestAnimationFrame(next);
+      frame = stopped ? 0 : requestAnimationFrame(next);
     };
-    frame.current = requestAnimationFrame(next);
-  }, [player, pace, draw]);
+    frame = requestAnimationFrame(next);
+  };
+
+  return {
+    player,
+    pace,
+    draw,
+    start,
+    watch: (each) => {
+      draws.add(each);
+      each(player.pose, player, true);
+      return () => draws.delete(each);
+    },
+    attach: (given) => {
+      refresh = given;
+      start();
+      return () => {
+        refresh = null;
+        cancelAnimationFrame(frame);
+        frame = 0;
+      };
+    },
+  };
+}
+
+export function usePlayer(first: () => { readonly movement: Movement; readonly opening?: Opening | undefined }): PlayerHandle {
+  const [runner, setRunner] = useState((): Runner => {
+    const { movement, opening } = first();
+    const made = createPlayer(movement, { opening });
+    return createRunner(made, createPace(made, Date.now()));
+  });
+  const { player, watch } = runner;
+  const [, refresh] = useReducer((count: number) => count + 1, 0);
 
   const act = useCallback(
     (change: (player: Player) => void): void => {
       // 押したときまでの時間を進め切れなければ、Pause と「ストップ」のほかは効かない（5.4・5.16）
       const now = performance.now();
-      pace.operate(Date.now(), now, () => performance.now() < now + BUDGET);
-      change(player);
-      draw(true);
+      runner.pace.operate(Date.now(), now, () => performance.now() < now + BUDGET);
+      change(runner.player);
+      runner.draw(true);
       refresh();
-      start();
+      runner.start();
     },
-    [player, pace, draw, start],
+    [runner],
   );
 
-  const sync = useCallback((): void => act((target) => target.sync(timeOfDay(pace.reached))), [act, pace]);
+  const sync = useCallback((): void => act((target) => target.sync(timeOfDay(runner.pace.reached))), [act, runner]);
 
   const open = useCallback<PlayerHandle['open']>(
     (movement, { opening, live = false, timed = player.timed } = {}) => {
@@ -111,28 +146,13 @@ export function usePlayer(first: () => { readonly movement: Movement; readonly o
       made.setTimed(timed);
       const now = Date.now();
       if (live) made.sync(timeOfDay(now), false); // 前の時計の続きなので、合わせる動きは見せない
-      setPlaying({ player: made, pace: createPace(made, now) });
-    },
-    [player],
-  );
-
-  const watch = useCallback<Watch>(
-    (each) => {
-      draws.current.add(each);
-      each(player.pose, player, true);
-      return () => draws.current.delete(each);
+      setRunner(createRunner(made, createPace(made, now)));
     },
     [player],
   );
 
   // 画面が消えたとき、再生の状態を作り直したときは、前の描画の予約を捨てる
-  useEffect(() => {
-    start();
-    return () => {
-      cancelAnimationFrame(frame.current);
-      frame.current = 0;
-    };
-  }, [start]);
+  useEffect(() => runner.attach(refresh), [runner]);
 
   // OS で「視差効果を減らす」を選んでいる人には、Step と巻く動きを省いて結果だけを出す
   useEffect(() => {

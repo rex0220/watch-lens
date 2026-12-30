@@ -21,8 +21,10 @@ export function frame(milliseconds = 16): void {
     for (const draw of due) draw(clock.now);
   });
 }
+/** 予約された描画の数 */
+export const bookings = (): number => frames.size;
 /** 予約された描画があるか */
-export const isBooked = (): boolean => frames.size > 0;
+export const isBooked = (): boolean => bookings() > 0;
 export function resetClock(cost = 0): void {
   frames.clear();
   Object.assign(clock, { now: 0, spent: 0, cost });
