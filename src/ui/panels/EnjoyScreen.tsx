@@ -1,9 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Text } from '../../text';
 import type { Demo } from '../hooks/use-demo';
 import { type Turn, useShown } from '../hooks/use-orbit';
 import type { PlayerHandle } from '../hooks/use-player';
 import { useTicker } from '../hooks/use-ticker';
+import { useWakeLock } from '../hooks/use-wake-lock';
 import { INTERVALS, intervalOf } from '../model/demo';
 import { faultNames } from '../model/lab';
 import { trialNames } from '../model/trial';
@@ -24,6 +25,8 @@ interface EnjoyScreenProps extends PlayerHandle {
   /** もう片方の種類（機械式かクオーツ）の時計の文。欄の幅をそろえるのに使う */
   readonly other: Text;
   readonly demo: Demo;
+  /** 音を待たせているか */
+  readonly quiet: RefObject<boolean>;
   /** デモを始める */
   readonly onDemo: () => void;
   /** 「試す」へ移る。故障か、実験の知らせを押したとき */
@@ -31,6 +34,8 @@ interface EnjoyScreenProps extends PlayerHandle {
 }
 
 const SELECT = 'rounded border border-line bg-raised px-2 py-1.5 text-sm text-ink';
+/** 図の左下に重ねる知らせ。WhirlNote と同じ見た目 */
+const NOTE = 'rounded bg-panel/85 px-1.5 text-xs text-changed';
 
 /** 全画面かどうか。Esc で抜けたときも合わせる。 */
 function useFullscreen(): boolean {
@@ -75,8 +80,9 @@ function WindButton({ absent, disabled, onClick, children }: WindButtonProps) {
 }
 
 /** 「眺める」（UI-11）: 解説と数値を隠し、時計を画面いっぱいに出す。操作の欄は、機構の種類と見え方によらず、同じ並びにする（AD-54）。 */
-export function EnjoyScreen({ player, act, sync, watch, view, onView, turn, text, other, demo, onDemo, onLab }: EnjoyScreenProps) {
-  const sound = useTicker(true, watch);
+export function EnjoyScreen({ player, act, sync, watch, view, onView, turn, text, other, demo, quiet, onDemo, onLab }: EnjoyScreenProps) {
+  const sound = useTicker(true, watch, quiet);
+  const dimming = useWakeLock(demo.on, demo.layer.key);
   const full = useFullscreen();
   const [turning, setTurning] = useState(false);
   const stance = useShown(turn, (shown) => shown.stance);
@@ -205,7 +211,13 @@ export function EnjoyScreen({ player, act, sync, watch, view, onView, turn, text
       {/* つまみを開いて高さが足りなくなったら、図をつぶさずに、ページを送る */}
       <main aria-label={enjoy.label} className={`relative flex-1 py-2 ${solid && turning ? 'min-h-52' : 'min-h-0'}`}>
         <EnjoyFigure demo={demo} />
-        <WhirlNote player={player} text={text} className="pointer-events-none absolute bottom-2 left-0" />
+        <div className="pointer-events-none absolute bottom-2 left-0 flex flex-col items-start gap-1">
+          <div role="status" className="flex flex-col items-start gap-1">
+            {demo.wrong ? <p className={NOTE}>{enjoy.wrongInterval}</p> : null}
+            {dimming ? <p className={NOTE}>{enjoy.dimming}</p> : null}
+          </div>
+          <WhirlNote player={player} text={text} />
+        </div>
       </main>
     </>
   );

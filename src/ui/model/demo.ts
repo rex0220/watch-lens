@@ -44,6 +44,37 @@ export const FIRST_INTERVAL: Interval = 30;
 /** 書いてある間隔。ほかの値なら null */
 export const intervalOf = (text: string | null): Interval | null => INTERVALS.find((each) => String(each) === text) ?? null;
 
+/** アドレスの `?demo` で頼まれたこと（DEM-10） */
+export interface Asked {
+  /** URL に書いてある間隔。書いていなければ null で、覚えている間隔にする */
+  readonly interval: Interval | null;
+  /** 間隔の書き方が違うか。初めの間隔にして、知らせる */
+  readonly wrong: boolean;
+}
+/** アドレスの `?` から後ろを、`demo` の値と、ほかの指定に分ける。ほかの指定は、文字も順も変えない */
+function divide(search: string): { readonly values: readonly string[]; readonly rest: string } {
+  const values: string[] = [];
+  const kept: string[] = [];
+  for (const part of search === '' ? [] : search.replace(/^\?/, '').split('&')) {
+    // 頭に `&` を付けないと、`?demo` という名前の `?` が落ち、`demo` と取り違える
+    const [entry] = new URLSearchParams(`&${part}`);
+    if (entry?.[0] === 'demo') values.push(entry[1]);
+    else kept.push(part);
+  }
+  return { values, rest: kept.length === 0 ? '' : `?${kept.join('&')}` };
+}
+/** `?demo` で開いたページか。search は `location.search`。書いていなければ null */
+export function askedDemo(search: string): Asked | null {
+  const { values } = divide(search);
+  if (values.length === 0) return null;
+  const [value] = values;
+  if (values.length === 1 && value === '') return { interval: null, wrong: false };
+  const interval = values.length === 1 ? intervalOf(value!) : null;
+  return interval === null ? { interval: FIRST_INTERVAL, wrong: true } : { interval, wrong: false };
+}
+/** `demo` だけを除いた、アドレスの `?` から後ろ。コピーする URL に使う */
+export const withoutDemo = (search: string): string => divide(search).rest;
+
 /** 前の図に次の図を重ねて替える長さ（秒） */
 export const FADE = 1.5;
 /** 重ね始めてから milliseconds たったときの、重ねる割合（0〜1）。初めと終わりをゆっくりにする */

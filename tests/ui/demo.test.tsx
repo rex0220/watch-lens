@@ -1,115 +1,17 @@
 import { act, cleanup, fireEvent } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { initialState } from '../../src/engine';
-import { SAMPLE_IDS, type SampleId, sampleMovement } from '../../src/samples';
-import { HELP_TEXTS, type Language, TEXTS, textsFor } from '../../src/text';
+import { SAMPLE_IDS, sampleMovement } from '../../src/samples';
+import { HELP_TEXTS, type Language, TEXTS } from '../../src/text';
 import { arrivalOf, fresh } from '../../src/ui/model/shared-look';
 import { VOICES } from '../../src/ui/sound/voices';
 import machines from '../data/own-urls.json';
 import { levelAt, silent } from '../silent-sound';
+import { angleOf, begin, calmly, chosen, drawing, enjoy, enter, FADE, finger, front, ghost, header, isOn, minuteAt, model, nameOf, names, place, run, scenesOf, sheets, stances, startDemo, svg, t, tap, until, views } from './demo-page';
 import { button, buttonNames, choose, dialogOrNull, pickFrom, press, settle, shared, show, showShared, slide, visit } from './page';
 import { blending, bookings, frame, fullscreen, hide, resetClock, setCost } from './setup';
 
 // 「眺める」のデモを、画面全体で動かす（DEM-01〜08・11、docs/architecture.md 5.23）。時間の細かい数え方は tests/demo.test.ts、音量の細かい動きは tests/ticker-handover.test.ts。
-// テストの「いま」は、描画の時計が 0 のとき、10 時 8 分 0 秒。
-
-const t = TEXTS.ja;
-const { enjoy } = t;
-const { views, stances } = t.watch;
-/** 重なりの長さ（秒） */
-const FADE = 1.5;
-
-/** 図の層。残像があれば、先に来る */
-const sheets = (): readonly HTMLElement[] => [...document.querySelector('main')!.firstElementChild!.children] as HTMLElement[];
-const isGhost = (sheet: HTMLElement): boolean => sheet.hasAttribute('inert');
-/** いまの図の層 */
-function front(): HTMLElement {
-  const found = sheets().filter((sheet) => !isGhost(sheet));
-  expect(found).toHaveLength(1);
-  return found[0]!;
-}
-/** 残像の層。無ければ null */
-const ghost = (): HTMLElement | null => sheets().find(isGhost) ?? null;
-/** 図の中身。自動で付く ID は、出た順に付け直す */
-function drawing(sheet: HTMLElement = front()): string {
-  const ids = new Map<string, string>();
-  return sheet.innerHTML.replace(/_r_[0-9a-z]+_/g, (id) => ids.get(id) ?? ids.set(id, `_id${ids.size}_`).get(id)!);
-}
-/** 指で押せるもののうち、いま選んであるもの */
-const chosen = (name: string): string => {
-  const select = document.querySelector<HTMLSelectElement>(`select[aria-label="${name}"]`)!;
-  return select.options[select.selectedIndex]!.textContent;
-};
-const header = (): HTMLSelectElement => document.querySelector<HTMLSelectElement>('header select')!;
-const model = (): string => [...header().querySelectorAll('option')].find(({ selected }) => selected)!.textContent;
-const place = (): readonly string[] => [model(), chosen(t.watch.view), chosen(t.watch.stance)];
-const isOn = (): boolean => button(enjoy.demo).getAttribute('aria-pressed') === 'true';
-/** seconds 秒、each ミリ秒おきの描画で進める */
-const run = (seconds: number, each = 250): void => {
-  for (let left = seconds * 1000; left > 0; left -= each) frame(Math.min(each, left));
-};
-/** 「眺める」を開き、15 秒おきにする */
-const enter = (sample: SampleId | null = null, start: Parameters<typeof show>[0] = {}): void => {
-  localStorage.setItem('watch-lens-demo', '15');
-  show(start);
-  if (sample !== null) choose(sample);
-  press(t.modes.enjoy);
-};
-/** デモを始める。初めの描画は時刻を置くだけなので、すぐに 1 回描いて、そこから数えさせる */
-const startDemo = (): void => {
-  press(enjoy.demo);
-  frame(0);
-};
-/** デモを始めて、始めの重なりを終える */
-const begin = (sample: SampleId | null = null): void => {
-  enter(sample);
-  startDemo();
-  run(FADE);
-};
-/** モデルの名前。日本語の画面では、機構の名前と同じ */
-const nameOf = (sample: SampleId): string => sampleMovement(sample).name;
-/** 動く時計のモデルの名前。一覧の順 */
-const names = SAMPLE_IDS.filter((id) => id !== 'stopwatch-1').map(nameOf);
-/** 1 つのモデルの場面。見え方と見方 */
-const scenesOf = (name: string): readonly (readonly [string, string, string])[] => [
-  [name, views.dial, stances.front],
-  [name, views.skeleton, stances.front],
-  [name, name === nameOf('quartz-1') ? textsFor('ja', 'quartz').watch.views.escapement : views.escapement, stances.front],
-  [name, views.skeleton, stances.solid],
-  [name, views.skeleton, stances.spread],
-];
-const finger = (type: 'pointerDown' | 'pointerMove' | 'pointerUp', target: Element, more: object = {}): void =>
-  void fireEvent[type](target, { pointerId: 1, isPrimary: true, button: 0, buttons: type === 'pointerUp' ? 0 : 1, clientX: 100, clientY: 100, ...more });
-/** マウスで押す */
-const tap = (target: Element): void => {
-  finger('pointerDown', target);
-  finger('pointerUp', target);
-  fireEvent.click(target);
-};
-/** 図で、いちばん手前の svg */
-const svg = (): Element => front().querySelector('svg')!;
-const angleOf = (hand: 'hour' | 'minute' | 'second', sheet = front()): number => Number(/rotate\(([^)]*)\)/.exec(sheet.querySelector(`[data-hand="${hand}"]`)!.closest('g[transform*="rotate"]')!.getAttribute('transform')!)![1]);
-/** 描画の時計で seconds 秒のときの、分針の向き（10 時 8 分から） */
-const minuteAt = (seconds: number): number => (48 + seconds / 10) % 360;
-/** 「動きを減らす」の設定。後から替えられる */
-const calmly = (first: boolean): ((matches: boolean) => void) => {
-  const { matchMedia } = window;
-  const heard = new Set<() => void>();
-  const calm = { matches: first, addEventListener: (_: string, listen: () => void) => heard.add(listen), removeEventListener: (_: string, listen: () => void) => heard.delete(listen) };
-  vi.stubGlobal('matchMedia', (query: string) => (query.includes('reduced-motion') ? calm : matchMedia(query)));
-  return (matches) => {
-    calm.matches = matches;
-    act(() => heard.forEach((listen) => listen()));
-  };
-};
-const arrive = (): Promise<void> => act(async () => void (await new Promise((done) => setImmediate(done))));
-/** 後から届く結果で、そうなるまで待つ */
-async function until(done: () => boolean): Promise<void> {
-  for (let count = 0; !done(); count += 1) {
-    if (count > 5000) throw new Error('届きません');
-    await arrive();
-  }
-}
 
 describe('場面と順（DEM-01・DEM-02・DEM-05）', () => {
   it('25 の場面が決めた順に替わり、ひと回りして初めに戻る。モデルが替わった直後から、針はいまの時刻を指す', () => {
@@ -699,7 +601,7 @@ describe('キーボードと読み上げ（DEM-11）', () => {
     frame(0);
     for (let i = 0; i < 5 * 25; i += 1) {
       run(3, 750);
-      expect([i, [...document.querySelectorAll('[role="status"], [role="alert"], [aria-live]')].map(({ textContent }) => textContent)]).toEqual([i, ['']]);
+      expect([i, [...document.querySelectorAll('[role="status"], [role="alert"], [aria-live]')].map(({ textContent }) => textContent)]).toEqual([i, ['', '']]);
       const copies = [...document.querySelectorAll('.invisible')];
       expect([i, copies.length]).toEqual([i, copies.some((copy) => copy.textContent === TEXTS[language].controls.wind) ? 3 : 2]); // 見え方・速さと、クオーツの「1 巻き巻く」
       for (const hidden of [...copies, ...sheets().slice(0, -1)]) expect([i, hidden.hasAttribute('inert'), hidden.getAttribute('aria-hidden')]).toEqual([i, true, 'true']);

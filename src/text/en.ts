@@ -679,6 +679,8 @@ export const en: Text = {
       'Shows the views and the models in turn. Each watch starts in its initial state, so the current history, faults and experiment settings are lost. Using anything other than the sound, full screen or interval controls stops the switching.',
     interval: 'Switching interval',
     intervals: { 15: 'every 15 s', 30: 'every 30 s', 60: 'every 60 s' },
+    dimming: 'The screen may turn off after a while.',
+    wrongInterval: 'Give demo in the URL just one value: 15, 30 or 60. The demo started at every 30 s.',
   },
   share: {
     copy: 'Copy URL',

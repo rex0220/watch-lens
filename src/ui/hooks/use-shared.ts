@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { MAX_URL, type OwnRefusal } from '../../share';
+import { type Asked, askedDemo, withoutDemo } from '../model/demo';
 import type { Figure, Layout } from '../model/look';
 import { pack } from '../model/pack';
 import type { Player } from '../model/player';
@@ -18,12 +19,19 @@ export function readAddress(): Arrival | Promise<Arrival> {
   const text = location.hash.replace(/^#/, '');
   return text === '' ? plain() : arrive(text, firstFigure());
 }
-/** ページを開いたとき。機構の入った URL だけは、展開し終えてから始める。待つ間に `#` の後ろが変わったら、そちらを読む（まだ、下の useAddressChange が聞いていない） */
-export function openAddress(start: (arrival: Arrival) => void): void {
-  const { hash } = location;
-  const read = readAddress();
-  if (!(read instanceof Promise)) return start(read);
-  void read.then((arrival) => (location.hash === hash ? start(arrival) : openAddress(start)));
+/**
+ * ページを開いたとき。機構の入った URL だけは、展開し終えてから始める。待つ間に `#` の後ろが変わったら、そちらを読む（まだ、下の useAddressChange が聞いていない）。
+ * demo は、`?demo` で頼まれたこと。`#` の後ろに何かあれば共有 URL なので、null。初めのアドレスで 1 度だけ決め、待つ間に `#` の後ろが消えても、決め直さない（DEM-10）。
+ */
+export function openAddress(start: (arrival: Arrival, demo: Asked | null) => void): void {
+  const demo = location.hash === '' ? askedDemo(location.search) : null;
+  const open = (): void => {
+    const { hash } = location;
+    const read = readAddress();
+    if (!(read instanceof Promise)) return start(read, demo);
+    void read.then((arrival) => (location.hash === hash ? start(arrival, demo) : open()));
+  };
+  open();
 }
 /** すぐに読めるもの。機構の入った URL は、main.tsx が、読み終えてから App に渡す */
 export function firstArrival(): Arrival {
@@ -36,7 +44,9 @@ export type AddressRefusal = OwnRefusal | 'preparing' | 'cannot-pack';
 /** いまの状態と見え方の URL。packed は、縮めた機構（usePacked）。モデルなら使わない。作れなければ、そのわけ */
 export function addressOf({ source }: Machine, packed: Packed, player: Player, look: SharedLook, layout: Layout): { readonly address: string } | AddressRefusal {
   const figure = firstFigure();
-  const address = (text: string): { readonly address: string } => ({ address: `${location.href.split('#')[0]}#${text}` });
+  const [page = ''] = location.href.split('#');
+  const query = page.includes('?') ? page.indexOf('?') : page.length;
+  const address = (text: string): { readonly address: string } => ({ address: `${page.slice(0, query)}${withoutDemo(page.slice(query))}#${text}` });
   if (source.kind === 'model') {
     const text = shareText(source.id, player, look, figure, layout);
     return text === null ? 'too-far' : address(text);

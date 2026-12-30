@@ -3,7 +3,7 @@ import { StrictMode } from 'react';
 import { SAMPLE_IDS, type SampleId } from '../../src/samples';
 import { HELP_TEXTS, type Language, TEXTS } from '../../src/text';
 import { App } from '../../src/ui/App';
-import { readAddress } from '../../src/ui/hooks/use-shared';
+import { openAddress, readAddress } from '../../src/ui/hooks/use-shared';
 import type { Layout } from '../../src/ui/model/look';
 import type { Arrival } from '../../src/ui/model/shared-look';
 import { copied, frame, isBooked } from './setup';
@@ -29,6 +29,19 @@ export function show({ language = 'ja', layout = 'fit', hash = '' }: Start = {},
 export async function showShared(start: Start & { readonly hash: string }): Promise<void> {
   history.replaceState(null, '', `/${start.hash}`);
   show(start, await readAddress());
+}
+
+/** address を、main.tsx と同じように開く。`?demo` を読むのは、このときだけ（DEM-10）。機構の入った URL なら、読み終えてから始まる */
+export function openPage(address: string, language: Language = 'ja'): void {
+  localStorage.setItem('watch-lens-language', language);
+  history.replaceState(null, '', address);
+  openAddress((given, demo) =>
+    render(
+      <StrictMode>
+        <App given={given} demo={demo} />
+      </StrictMode>,
+    ),
+  );
 }
 
 /** ボタンの名前。頭の「▶ 」「⏸ 」は省く。ストップウォッチのボタンは、3 つの名前を重ねて、幅をそろえてあるので、見えているものだけを読む */

@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom';
 import type { Faults, Movement } from '../../engine';
 import type { SampleId } from '../../samples';
 import type { Text } from '../../text';
-import { createCounter, type Drawn, firstFacing, FIRST_INTERVAL, firstSpot, type Interval, intervalOf, nextSpot, SCENES, type Spot } from '../model/demo';
+import { type Asked, createCounter, type Drawn, firstFacing, FIRST_INTERVAL, firstSpot, type Interval, intervalOf, nextSpot, SCENES, type Spot } from '../model/demo';
 import type { EnjoyView } from '../model/look';
 import { recall, remember } from './settings';
 import { animated, createTurn, type Turn } from './use-orbit';
@@ -30,6 +30,8 @@ export interface Layer {
 export interface Demo {
   readonly on: boolean;
   readonly interval: Interval;
+  /** `?demo` の間隔の書き方が違うか。デモが止まるまで知らせる */
+  readonly wrong: boolean;
   /** 間隔を選ぶ。覚える。デモは続け、いまの場面の初めから数え直す */
   readonly choose: (interval: Interval) => void;
   /** 始める。model は、いまの、公開しているモデル。ほかの機構なら null */
@@ -50,6 +52,8 @@ interface DemoOptions {
   readonly picture: Picture;
   /** 機構を見分ける文字。機構が替わったら、図の中で覚えているものを、初めに戻す（5.22） */
   readonly machine: string;
+  /** `?demo` で開いたページなら、頼まれたこと。初めから、一覧の初めのモデルの文字盤でデモが動いている */
+  readonly asked: Asked | null;
   readonly onView: (view: EnjoyView) => void;
   /** モデルを、初めの状態から、いまの時刻に合わせて開く */
   readonly onModel: (model: SampleId) => void;
@@ -59,14 +63,16 @@ interface DemoOptions {
 const overlaps = (): boolean => animated() && CSS.supports('mix-blend-mode', 'plus-lighter') && !document.hidden;
 const nothing = (): void => {};
 
-export function useDemo({ picture, machine, onView, onModel }: DemoOptions): Demo {
-  const [on, setOn] = useState(false);
-  const [interval, setChosen] = useState<Interval>(() => intervalOf(recall('demo')) ?? FIRST_INTERVAL);
+export function useDemo({ picture, machine, asked, onView, onModel }: DemoOptions): Demo {
+  const [on, setOn] = useState(asked !== null);
+  const [wrong, setWrong] = useState(asked?.wrong === true);
+  // URL で決めた間隔は、覚えない
+  const [interval, setChosen] = useState<Interval>(() => asked?.interval ?? intervalOf(recall('demo')) ?? FIRST_INTERVAL);
   const [trail, setTrail] = useState<Layer | null>(null);
   /** 図の層の番号。場面が替わるごとに進める */
   const [serial, renew] = useReducer((count: number) => count + 1, 0);
   const [counter] = useState(createCounter);
-  const spot = useRef<Spot | null>(null);
+  const spot = useRef<Spot | null>(asked === null ? null : firstSpot(null));
   const front = useRef<HTMLDivElement>(null);
   const back = useRef<HTMLDivElement>(null);
   const layer: Layer = { key: `${machine}/${serial}`, picture };
@@ -111,6 +117,7 @@ export function useDemo({ picture, machine, onView, onModel }: DemoOptions): Dem
   );
   const stop = useCallback((): void => {
     setOn(false);
+    setWrong(false);
     clear();
   }, [clear]);
   const choose = useCallback(
@@ -162,5 +169,5 @@ export function useDemo({ picture, machine, onView, onModel }: DemoOptions): Dem
     };
   }, [on, counter, clear]);
 
-  return { on, interval, choose, start, stop, layer, trail, front, back };
+  return { on, interval, wrong, choose, start, stop, layer, trail, front, back };
 }

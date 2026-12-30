@@ -8,8 +8,10 @@ import { useTurn } from './hooks/use-orbit';
 import { useDemo } from './hooks/use-demo';
 import { useDraft } from './hooks/use-draft';
 import { PoseContext, usePlayer } from './hooks/use-player';
+import { useQuiet } from './hooks/use-ticker';
 import { addressOf, firstArrival, useAddressChange, usePacked } from './hooks/use-shared';
 import { useLayout } from './hooks/use-layout';
+import { type Asked, SCENES } from './model/demo';
 import { CLOSED_HELP, helpModel, helpPlace, helpTop, type HelpView } from './model/help';
 import { barsLab, type EnjoyView, type Figure, isStopwatch, type LabValues, type Layers, type LayerSets, layerSide, LAYOUTS, type Mode, modeAfter, revealing, switchMode, type Values, type View } from './model/look';
 import type { PartKey } from './model/parts';
@@ -30,8 +32,8 @@ import { ShareButton } from './panels/ShareButton';
 type Others = Readonly<Partial<Record<'own' | 'shared', Machine>>>;
 const withMachine = (others: Others, machine: Machine): Others => (machine.source.kind === 'model' ? others : { ...others, [machine.source.kind]: machine });
 
-/** 画面の全体（docs/architecture.md 5.10・5.14・5.17・5.22）。「学ぶ」と「試す」には、「1 画面」と「全部並べる」の 2 つの配置がある。given は、機構の入った URL から始めるときに、読み終えたもの */
-export function App({ given }: { readonly given?: Arrival }) {
+/** 画面の全体（docs/architecture.md 5.10・5.14・5.17・5.22）。「学ぶ」と「試す」には、「1 画面」と「全部並べる」の 2 つの配置がある。given は、機構の入った URL から始めるときに、読み終えたもの。demo は、`?demo` で開いたときに、頼まれたこと（5.23） */
+export function App({ given, demo: asked = null }: { readonly given?: Arrival; readonly demo?: Asked | null }) {
   const [language, setLanguage] = useLanguage();
   const [first] = useState(() => given ?? firstArrival());
   const [machine, setMachine] = useState<Machine>(first.machine);
@@ -39,14 +41,14 @@ export function App({ given }: { readonly given?: Arrival }) {
   /** 動かした機構を数える番号。中身の替わった機構を見分ける（5.22） */
   const serial = useRef(0);
   const [problem, setProblem] = useState<ShareProblem | null>(first.problem);
-  const handle = usePlayer(() => ({ movement: first.machine.movement, opening: first.opening }));
+  const handle = usePlayer(() => ({ movement: first.machine.movement, opening: first.opening, live: asked !== null, timed: asked !== null }));
   const draft = useDraft();
   const packed = usePacked(machine);
-  const [mode, setMode] = useState<Mode>(first.look.mode);
+  const [mode, setMode] = useState<Mode>(asked === null ? first.look.mode : 'enjoy');
   /** 「試す」を選べないわけを、出しているか（LAB-12） */
   const [barred, setBarred] = useState(false);
   const [view, setView] = useState<View>(first.look.view);
-  const [enjoyView, setEnjoyView] = useState<EnjoyView>('skeleton');
+  const [enjoyView, setEnjoyView] = useState<EnjoyView>(asked === null ? 'skeleton' : SCENES[0].view);
   const [layers, setLayers] = useState<LayerSets>(first.look.layers);
   const turn = useTurn(first.look.facing);
   const [selected, setSelected] = useState<PartKey | null>(first.look.selected);
@@ -56,6 +58,7 @@ export function App({ given }: { readonly given?: Arrival }) {
   const [labValues, setLabValues] = useState<LabValues>(first.look.labValues);
   const [help, setHelp] = useState<HelpView>(CLOSED_HELP);
   const helpButton = useRef<HTMLButtonElement>(null);
+  const quiet = useQuiet(asked !== null);
   const { player, act, watch, open, sync, runner } = handle;
   const { movement } = player;
   const text = textsFor(language, movement.kind, isModel(machine.source));
@@ -100,6 +103,7 @@ export function App({ given }: { readonly given?: Arrival }) {
   const demo = useDemo({
     picture: { runner, movement, faults: player.record.state.faults, view: enjoyView, turn, text },
     machine: machineKey(machine),
+    asked,
     onView: setEnjoyView,
     onModel: (id) => {
       setBarred(false);
@@ -211,6 +215,7 @@ export function App({ given }: { readonly given?: Arrival }) {
             text={text}
             other={textsFor(language, movement.kind === 'quartz' ? 'mechanical' : 'quartz')}
             demo={demo}
+            quiet={quiet}
             onDemo={startDemo}
             onLab={() => changeMode('lab')}
           />

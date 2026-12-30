@@ -42,9 +42,35 @@ function setFullscreen(element: Element | null): Promise<void> {
 
 /** 2 枚の図の色を足して重ねられるブラウザーか（`plus-lighter`） */
 export const blending = { allowed: true };
+/** 消灯の防止の札。画面を隠すか、`letGo` を呼ぶと、ブラウザーが手放す */
+class Hold extends EventTarget {
+  released = false;
+  release(): Promise<void> {
+    if (!this.released) {
+      this.released = true;
+      this.dispatchEvent(new Event('release'));
+    }
+    return Promise.resolve();
+  }
+}
+/** 消灯の防止。allowed でなければ断る。holds は、渡した札の全部 */
+export const waking = { allowed: true, asked: 0, holds: [] as Hold[] };
+/** いま持っている札の数 */
+export const held = (): number => waking.holds.filter(({ released }) => !released).length;
+/** ブラウザーが、札を手放す（省電力など） */
+export const letGo = (): void => act(() => waking.holds.forEach((hold) => void hold.release()));
+const askHold = (): Promise<Hold> => {
+  waking.asked += 1;
+  if (!waking.allowed) return Promise.reject(new DOMException('断る', 'NotAllowedError'));
+  const hold = new Hold();
+  waking.holds.push(hold);
+  return Promise.resolve(hold);
+};
+
 /** 画面を隠すか、戻す（ほかのタブを見る、など） */
 export function hide(hidden: boolean): void {
   Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+  if (hidden) letGo();
   act(() => void document.dispatchEvent(new Event('visibilitychange')));
 }
 
@@ -71,6 +97,8 @@ beforeEach(() => {
   copied.length = 0;
   Object.assign(fullscreen, { allowed: true, element: null });
   blending.allowed = true;
+  Object.assign(waking, { allowed: true, asked: 0, holds: [] });
+  Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: askHold } });
   Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
   vi.stubGlobal('CSS', { supports: (property: string, value: string) => property === 'mix-blend-mode' && value === 'plus-lighter' && blending.allowed });
   vi.spyOn(performance, 'now').mockImplementation(() => clock.now + (clock.spent += clock.cost));

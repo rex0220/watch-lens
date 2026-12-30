@@ -39,7 +39,7 @@ const enjoyScreen = (player: MechanicalPlayer): string => {
   const turn = createTurn(FRONT);
   vi.stubGlobal('document', { fullscreenElement: null });
   try {
-    return renderToStaticMarkup(createElement(EnjoyScreen, { ...handle(player), view: 'skeleton', onView: nothing, turn, onLab: nothing, other: ja, demo: stillDemo(player, { turn, text: ja }), onDemo: nothing }));
+    return renderToStaticMarkup(createElement(EnjoyScreen, { ...handle(player), view: 'skeleton', onView: nothing, turn, onLab: nothing, other: ja, demo: stillDemo(player, { turn, text: ja }), onDemo: nothing, quiet: { current: false } }));
   } finally {
     vi.unstubAllGlobals();
   }

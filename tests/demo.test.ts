@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { initialState } from '../src/engine';
 import { MECHANICAL_IDS, SAMPLE_IDS, sampleMovement } from '../src/samples';
-import { createCounter, DEMO_IDS, type Drawn, FADE, firstFacing, firstSpot, INTERVALS, intervalOf, nextSpot, SCENES, type Spot } from '../src/ui/model/demo';
+import { askedDemo, createCounter, DEMO_IDS, type Drawn, FADE, firstFacing, firstSpot, INTERVALS, intervalOf, nextSpot, SCENES, type Spot, withoutDemo } from '../src/ui/model/demo';
 import { createPace } from '../src/ui/model/pace';
 import { createPlayer } from '../src/ui/model/player';
 import { createTurntable } from '../src/ui/model/turntable';
+import { randomNumbers } from './helpers';
 
-// 「眺める」のデモの、場面と数え方（DEM-01〜05・DEM-09、docs/architecture.md 5.23）。画面につないだ動きは tests/ui/demo.test.tsx。
+// 「眺める」のデモの、場面と数え方（DEM-01〜05・DEM-09・DEM-10、docs/architecture.md 5.23）。画面につないだ動きは tests/ui/demo.test.tsx。
 
 const HOUR = 3_600_000;
 /** 満巻きから 42 時間動く時計 */
@@ -52,6 +53,86 @@ describe('場面と順（DEM-01・DEM-02）', () => {
   it('間隔は 15・30・60 秒だけを受け取る', () => {
     expect(INTERVALS.map((each) => intervalOf(String(each)))).toEqual([15, 30, 60]);
     for (const text of [null, '', '0', '45', '015', '15 ', '1e1', '30.0', 'NaN']) expect([text, intervalOf(text)]).toEqual([text, null]);
+  });
+});
+
+describe('アドレスの `?demo`（DEM-10）', () => {
+  const saved = { interval: null, wrong: false };
+  const wrong = { interval: 30, wrong: true };
+  it.each([
+    ['?demo', saved],
+    ['?demo=', saved],
+    ['?demo&', saved],
+    ['?&demo', saved],
+    ['?x=1&demo', saved],
+    ['?%64emo', saved],
+    ['?demo=15', { interval: 15, wrong: false }],
+    ['?demo=30', { interval: 30, wrong: false }],
+    ['?demo=60&utm_source=x', { interval: 60, wrong: false }],
+    ['?%64%65mo=%31%35', { interval: 15, wrong: false }],
+    // 値が違うか、2 つ以上なら、30 秒で始めて知らせる
+    ['?demo=45', wrong],
+    ['?demo=015', wrong],
+    ['?demo=15+', wrong],
+    ['?demo=15=', wrong],
+    ['?demo=%', wrong],
+    ['?demo=on', wrong],
+    ['?demo&demo', wrong],
+    ['?demo=15&demo=15', wrong],
+    ['?demo=&x&%64emo=60', wrong],
+    // 名前が違えば、デモではない
+    ['', null],
+    ['?', null],
+    ['?x=demo', null],
+    ['?Demo', null],
+    ['?DEMO=15', null],
+    ['?demos', null],
+    ['?+demo', null],
+    ['?demo+=15', null],
+    ['?%2564emo', null],
+    ['??demo=15', null],
+    // 2 つ目からの `?` は、名前の一部
+    ['?x=1&?demo=60&demo=15', { interval: 15, wrong: false }],
+    ['?demo&?demo=15', saved],
+  ])('%s', (search, asked) => {
+    expect(askedDemo(search)).toEqual(asked);
+  });
+
+  it('コピーする URL からは `demo` だけを除き、ほかの指定は、文字も順も変えない', () => {
+    for (const [search, rest] of [
+      ['?demo', ''],
+      ['?demo=15&demo=60', ''],
+      ['?%64emo=x', ''],
+      ['?a=1&demo&b=2', '?a=1&b=2'],
+      ['?demo=15&a=%E3%81%82&b=c+d&A', '?a=%E3%81%82&b=c+d&A'],
+      ['?a=1&&demo&', '?a=1&&'],
+      ['?demo&?demo=15', '??demo=15'],
+      ['?a=%&demo=%', '?a=%'],
+      ['?Demo&demos=1&x=demo', '?Demo&demos=1&x=demo'],
+      ['?a=1&&b', '?a=1&&b'],
+      ['?', '?'],
+      ['', ''],
+    ])
+      expect([search, withoutDemo(search!)]).toEqual([search, rest]);
+  });
+
+  it('どの書き方でも、読み方は `URLSearchParams` と同じで、除いた後には `demo` だけが無い', () => {
+    const next = randomNumbers(20261230);
+    const words = ['demo', '%64emo', 'Demo', 'x', '', '?', '=', '=', '&', '&', '&', '15', '30', '%31%35', '45', '+', '%', '%2', 'あ', '%E3%81'];
+    let found = 0;
+    for (let i = 0; i < 20_000; i += 1) {
+      const search = `?${Array.from({ length: 1 + Math.floor(next() * 9) }, () => words[Math.floor(next() * words.length)]).join('')}`;
+      const all = [...new URLSearchParams(search)];
+      const values = all.filter(([name]) => name === 'demo').map(([, value]) => value);
+      const asked = askedDemo(search);
+      if (values.length > 0) found += 1;
+      const known = values.length === 1 ? intervalOf(values[0]!) : null;
+      expect([search, asked]).toEqual([search, values.length === 0 ? null : values.length === 1 && values[0] === '' ? saved : known === null ? wrong : { interval: known, wrong: false }]);
+      const rest = withoutDemo(search);
+      expect([search, askedDemo(rest), [...new URLSearchParams(rest)]]).toEqual([search, null, all.filter(([name]) => name !== 'demo')]);
+      if (values.length === 0) expect(rest).toBe(search);
+    }
+    expect(found).toBeGreaterThan(1000);
   });
 });
 

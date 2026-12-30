@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import { createTicker } from '../sound/ticker';
 import { isVoice, type Voice } from '../sound/voices';
 import { recall, remember } from './settings';
@@ -12,8 +12,32 @@ interface Sound {
   readonly choose: (voice: Voice) => void;
 }
 
-/** チクタクの音（UI-11）。「眺める」の間だけ鳴らす。初めは切っておき、入り切りと種類は、選んだら覚える。 */
-export function useTicker(enjoying: boolean, watch: Watch): Sound {
+/**
+ * 音を待たせているか（DEM-10）。`?demo` で開いたページ（waits）では、どこかで初めの click か keydown を受けるまで、音の部品を作らない。開いただけの音を許すブラウザーでも、鳴らさないため。
+ * ページに 1 つだけ持つ。デモが止まっても、モデルが替わっても、終わらない。
+ */
+export function useQuiet(waits: boolean): RefObject<boolean> {
+  const quiet = useRef(waits);
+  useEffect(() => {
+    // どのボタンの働きよりも、先に受ける
+    const wake = (): void => {
+      quiet.current = false;
+      leave();
+    };
+    const leave = (): void => {
+      document.removeEventListener('click', wake, true);
+      document.removeEventListener('keydown', wake, true);
+    };
+    if (!quiet.current) return;
+    document.addEventListener('click', wake, true);
+    document.addEventListener('keydown', wake, true);
+    return leave;
+  }, []);
+  return quiet;
+}
+
+/** チクタクの音（UI-11）。「眺める」の間だけ鳴らす。初めは切っておき、入り切りと種類は、選んだら覚える。quiet の間は、入れてあっても待つ */
+export function useTicker(enjoying: boolean, watch: Watch, quiet: RefObject<boolean>): Sound {
   const [on, setOn] = useState(() => recall('sound') === 'on');
   const [voice, setVoice] = useState<Voice>(() => {
     const saved = recall('voice');
@@ -30,7 +54,7 @@ export function useTicker(enjoying: boolean, watch: Watch): Sound {
     if (!active) return;
     // ブラウザーは、利用者が何か押すまで音を出させない。前に入れていた人にも、次に押したときから鳴らす
     const unlock = (): void => ticker.unlock();
-    unlock();
+    if (!quiet.current) unlock();
     const hide = (): void => {
       if (document.hidden) ticker.cancel();
     };
@@ -47,7 +71,7 @@ export function useTicker(enjoying: boolean, watch: Watch): Sound {
       leave();
       ticker.cancel();
     };
-  }, [active, ticker, watch]);
+  }, [active, ticker, watch, quiet]);
 
   // 「眺める」から離れたら、音の部品も閉じる。次に入ったときに作り直す
   useEffect(() => () => ticker.close(), [ticker]);

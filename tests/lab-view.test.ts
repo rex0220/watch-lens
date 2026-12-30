@@ -140,7 +140,7 @@ describe('故障の名前と、効き目（LAB-02・LAB-11）', () => {
       const turn = createTurn(FRONT);
       vi.stubGlobal('document', { fullscreenElement: null });
       try {
-        return html(EnjoyScreen, { ...handle(player), view: 'skeleton', onView: nothing, turn, onLab: nothing, other: ja, demo: stillDemo(player, { turn, text: ja }), onDemo: nothing });
+        return html(EnjoyScreen, { ...handle(player), view: 'skeleton', onView: nothing, turn, onLab: nothing, other: ja, demo: stillDemo(player, { turn, text: ja }), onDemo: nothing, quiet: { current: false } });
       } finally {
         vi.unstubAllGlobals();
       }

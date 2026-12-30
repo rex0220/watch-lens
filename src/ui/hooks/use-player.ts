@@ -128,11 +128,26 @@ function createRunner(player: Player, pace: Pace): Runner {
   };
 }
 
-export function usePlayer(first: () => { readonly movement: Movement; readonly opening?: Opening | undefined }): PlayerHandle & { readonly runner: Runner } {
+interface Start {
+  readonly opening?: Opening | undefined;
+  readonly live?: boolean | undefined;
+  readonly timed?: boolean | undefined;
+}
+/** 再生の状態を作る。before は、前の時計。live なら、針を合わせて動かす */
+function begin(movement: Movement, { opening, live = false, timed = false }: Start, before?: Player): Runner {
+  const made = createPlayer(movement, { opening });
+  if (made.kind === before?.kind) made.setSpeed(before.speed);
+  made.setTimed(timed);
+  const now = Date.now();
+  if (live) made.sync(timeOfDay(now), false); // 合わせる動きは見せない
+  return createRunner(made, createPace(made, now));
+}
+
+/** first は、初めの時計と、その開き方 */
+export function usePlayer(first: () => Start & { readonly movement: Movement }): PlayerHandle & { readonly runner: Runner } {
   const [runner, setRunner] = useState((): Runner => {
-    const { movement, opening } = first();
-    const made = createPlayer(movement, { opening });
-    return createRunner(made, createPace(made, Date.now()));
+    const { movement, ...start } = first();
+    return begin(movement, start);
   });
   const { player, watch } = runner;
   const [, refresh] = useReducer((count: number) => count + 1, 0);
@@ -153,14 +168,7 @@ export function usePlayer(first: () => { readonly movement: Movement; readonly o
   const sync = useCallback((): void => act((target) => target.sync(timeOfDay(runner.pace.reached))), [act, runner]);
 
   const open = useCallback<PlayerHandle['open']>(
-    (movement, { opening, live = false, timed = player.timed } = {}) => {
-      const made = createPlayer(movement, { opening });
-      if (made.kind === player.kind) made.setSpeed(player.speed);
-      made.setTimed(timed);
-      const now = Date.now();
-      if (live) made.sync(timeOfDay(now), false); // 前の時計の続きなので、合わせる動きは見せない
-      setRunner(createRunner(made, createPace(made, now)));
-    },
+    (movement, { opening, live, timed = player.timed } = {}) => setRunner(begin(movement, { opening, live, timed }, player)),
     [player],
   );
 
