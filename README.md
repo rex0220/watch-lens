@@ -55,7 +55,7 @@ The interface is in English and Japanese.
 - The stopwatch cannot have faults. A hand that jumps because of a missing tooth is assumed to do so in no time.
 - *Build* runs watches that show the time with hands; the stopwatch cannot be copied. A movement has at most 100 parts, 200 connections and 10,000 teeth in all. The checks tell you whether the movement can be calculated and run. They do not tell you whether parts would collide or whether it could really be made.
 
-Everything runs in the browser. The state of the watch and your settings are not sent to a server; your language, layout, sound and demo interval preferences and your draft in *Build* are stored locally. The instructions for an AI are only copied, not sent from the page. It has been tested in Chrome on macOS.
+Everything runs in the browser. The state of the watch and your settings are not sent to a server; your language, layout, sound and demo interval preferences and your draft in *Build* are stored locally. The instructions for an AI are only copied, not sent from the page. It has been tested in Chrome and Safari on macOS.
 
 ## Development
 
