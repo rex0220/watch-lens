@@ -3,12 +3,12 @@
 // `[名前]` は、画面の辞書の文字と一字ずつ同じにする（頭の「▶ 」「⏸ 」は省く。tests/help.test.ts が比べる）。見出しと題には、印を使わない。
 
 export type HelpTab = 'start' | 'screen' | 'time' | 'models' | 'parts' | 'words';
-/** 「はじめに」の文を選ぶ値。ストップウォッチとクオーツは、「学ぶ」でも「眺める」でも同じ文。クオーツの「試す」は、別の文 */
+/** 「はじめに」の文を選ぶ値。ストップウォッチとクオーツは、「学ぶ」でも「眺める」でも同じ文（「眺める」には、デモの手順だけを足す）。クオーツの「試す」は、別の文 */
 export type HelpTopic = 'learn' | 'lab' | 'build' | 'enjoy' | 'stopwatch' | 'quartz' | 'quartzLab';
 /** 「画面の見かた」の行 */
 export type ScreenRow =
   | 'button' | 'stage' | 'figures' | 'views' | 'enjoyViews' | 'stances' | 'layers' | 'clock' | 'meters' | 'timing'
-  | 'part' | 'force' | 'energy' | 'faults' | 'timegrapher' | 'jumps' | 'sound' | 'fullscreen' | 'notice' | 'layout'
+  | 'part' | 'force' | 'energy' | 'faults' | 'timegrapher' | 'jumps' | 'sound' | 'fullscreen' | 'demo' | 'notice' | 'layout'
   // クオーツだけの行
   | 'stretch' | 'motorFigures' | 'motorViews' | 'motor' | 'motorLayers' | 'power' | 'motorForce' | 'uses' | 'trial' | 'pulses' | 'trialNotice'
   // 「作る」の行（5.22）
@@ -17,6 +17,8 @@ export type ScreenRow =
 export type ScreenName = string | { readonly fit: string; readonly all: string };
 /** 名前と説明。3 つ目は、見どころ */
 export type HelpRow = readonly [name: string, text: string, look?: string];
+/** 手順の 1 つ。すること、起きること */
+export type HelpStep = readonly [action: string, result: string];
 export interface HelpSection {
   readonly heading: string;
   readonly rows: readonly HelpRow[];
@@ -35,7 +37,9 @@ export interface HelpTexts {
     readonly intro: Readonly<Record<HelpTopic, string>>;
     /** 手順を始める前に、そろえておくこと。「眺める」は、入ったときに動かし始めるので、要らない */
     readonly before: Readonly<Record<Exclude<HelpTopic, 'enjoy'>, string>>;
-    readonly steps: Readonly<Record<HelpTopic, readonly (readonly [action: string, result: string])[]>>;
+    readonly steps: Readonly<Record<HelpTopic, readonly HelpStep[]>>;
+    /** 「眺める」のときだけ、どの種類の時計の手順にも足す（5.23） */
+    readonly demo: HelpStep;
     readonly notes: readonly string[];
   };
   readonly screen: { readonly intro: string; readonly rows: Readonly<Record<ScreenRow, readonly [name: ScreenName, text: string]>> };
@@ -135,6 +139,7 @@ export const helpJa: HelpTexts = {
         ['[実時間] を押す', '針がいまの時刻に合い、[針の遅れ] は 0 秒に戻ります。'],
       ],
     },
+    demo: ['[眺める] で、[デモ] を押す', '見え方が順に替わり、ひと回りすると、次のモデルに替わります。もう一度押すか、図やほかのボタンを押すと、自動の切り替えが止まります。[♪ 音] と音の種類、[全画面]、切り替えの間隔は、続けたまま変えられます。この案内を開いても、切り替えは止まります。'],
     notes: [
       'この案内を閉じて試し、もう一度開くと、続きから読めます。',
       '[1 画面] で、窓の幅が狭いときは、[Reset]・[速度]・[進める]・[実時間] などは [ほかの操作] の中にあります。',
@@ -162,6 +167,7 @@ export const helpJa: HelpTexts = {
       jumps: ['[針の飛び]', '歯が欠けたところで、針が飛んだ回数と、飛んだ時間です。欠いた歯車によっては、針は飛びません。'],
       sound: ['[♪ 音]', 'チクタクの音を、入れたり切ったりします。'],
       fullscreen: ['[全画面]', '画面いっぱいに出します。{Esc} か [全画面をやめる] で戻ります。使えないブラウザーでは、出ません。'],
+      demo: ['[デモ]', '[文字盤]・[重ねる]・[脱進機]（クオーツでは [モーター]）・[立体]・[分解] の順に見せて、次のモデルに替えます。替える間隔は、となりの欄で選べます。時計は初めの状態から始まり、それまでの履歴・故障・実験の設定は消えます。ストップウォッチと、自分の機構・共有された機構は出ません。見ていたときは、一覧の初めのモデルから始まります。'],
       notice: ['「故障あり」', '入れた故障が残っているときに出ます。押すと、[試す] に移ります。'],
       layout: ['[1 画面]・[全部並べる]', '[1 画面] は、窓 1 つに収め、値は選んだものだけを出します。[全部並べる] は、すべての値を縦に並べます。'],
       stretch: ['「実際の約 170 倍に延ばして表示」など', 'いまの段階を、実際の何倍の長さに引き伸ばして見せているか。1 秒のうち、ローターが動くのは 0.02 秒ほどなので、段階ごとに違う倍率にしています。[Step] と [Step Back] では、[数える] は、実際より速く進めます。[速度] で [実際の速さ] も選べます。'],
@@ -263,14 +269,17 @@ export const helpJa: HelpTexts = {
     },
     {
       heading: 'ほかの人に見せる',
-      rows: [['[URL をコピー]', 'いまの状態と見え方を開くリンクを作ります。1 ビートの中の位置、入れた故障、故障を入れる前の時計、クオーツの実験の設定と針の遅れ、図の向きや選んだ部品も、同じになります。言語、[1 画面] か [全部並べる]、速さ、音は、開いた人の設定のままです。窓の幅や配置が違うと、大きく見る図と、選んで出す値は変わることがあります。履歴は入りません。[故障の無い時計を開く] が出ているときは、故障を入れる前の時計が分からないので、リンクにも入りません。']],
+      rows: [
+        ['[URL をコピー]', 'いまの状態と見え方を開くリンクを作ります。1 ビートの中の位置、入れた故障、故障を入れる前の時計、クオーツの実験の設定と針の遅れ、図の向きや選んだ部品も、同じになります。言語、[1 画面] か [全部並べる]、速さ、音は、開いた人の設定のままです。窓の幅や配置が違うと、大きく見る図と、選んで出す値は変わることがあります。履歴は入りません。[故障の無い時計を開く] が出ているときは、故障を入れる前の時計が分からないので、リンクにも入りません。'],
+        ['デモの URL', 'アドレスを `https://rex0220.github.io/watch-lens/?demo` にして開くと、デモから始まります。`?demo=15` のように、間隔（15・30・60 秒）も決められます。開いただけでは、音は鳴らず、全画面にもなりません。音を入れてあれば、ページのどこかをクリックするか、キーを押すと、鳴り始めます。[全画面] が出ていれば、押すと画面いっぱいになります。'],
+      ],
     },
     {
       heading: '消えるものと、残るもの',
       rows: [
-        ['時計の状態と履歴', '時計を替えるか、ページを閉じるか読み直すと、消えます。残したいときは、[URL をコピー] でリンクにします。'],
+        ['時計の状態と履歴', '時計を替えるか、[デモ] を始めるか、ページを閉じるか読み直すと、消えます。残したいときは、[URL をコピー] でリンクにします。'],
         ['作りかけの機構', '[作る] で変えた機構は、このブラウザーに 1 つだけ残ります。[モデル] の一覧の [自分の機構] と [共有された機構] は、読み直すと消えます。いくつも残したいときは [ファイルに書き出す] を、ほかの人に渡したいときは [URL をコピー] を使います。リンクには、機構がまるごと入ります。大きすぎて入らない機構では、わけが出ます。'],
-        ['画面の設定', '言語、[1 画面] か [全部並べる]、音の入り切りと種類は、ブラウザーが覚えます。'],
+        ['画面の設定', '言語、[1 画面] か [全部並べる]、音の入り切りと種類、[デモ] の間隔は、ブラウザーが覚えます。URL で決めた間隔は、覚えません。'],
       ],
     },
   ],

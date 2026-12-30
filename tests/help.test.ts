@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { beatFrom, DEFAULT_HISTORY_LIMIT, initialState, inspect, type MechanicalMovement, type MechanicalReading, toNumber } from '../src/engine';
 import { MECHANICAL_IDS, SAMPLE_IDS, sampleMovement } from '../src/samples';
 import { BUILD_TEXTS, HELP_TEXTS, type HelpTopic, type Language, LANGUAGES, type ScreenRow, TEXTS, textsFor } from '../src/text';
-import { CLOSED_HELP, HELP_TABS, type HelpModel, helpModel, helpParts, helpPlace, helpTop, README_URLS, screenRows, tabAfterKey, topicOf } from '../src/ui/model/help';
+import { CLOSED_HELP, HELP_TABS, type HelpModel, helpModel, helpParts, helpPlace, helpTop, README_URLS, screenRows, startSteps, tabAfterKey, topicOf } from '../src/ui/model/help';
 import { LAYOUTS, MODES } from '../src/ui/model/look';
 import { partKeys, partName } from '../src/ui/model/parts';
 import { createPlayer } from '../src/ui/model/player';
@@ -81,7 +81,7 @@ describe('案内の文（HLP-06）', () => {
     for (const language of languages) {
       const { start, time, models, parts, words } = HELP_TEXTS[language];
       const lists: readonly (readonly string[])[] = [
-        ...Object.values(start.steps).map((steps) => steps.map(([action]) => action)),
+        ...SCREENS.map(({ mode, model }) => startSteps(start, mode, model).map(([action]) => action)),
         start.notes,
         ...[time, models, parts, words].flatMap((sections) => [sections.map(({ heading }) => heading), ...sections.map(({ rows }) => rows.map(([name]) => name))]),
       ];
@@ -233,17 +233,17 @@ describe('案内の中身（HLP-02・HLP-03）', () => {
       ['lab', 'clock', 'fit', `faults timegrapher jumps stage figures ${drawings} clock meters energy part layout`],
       ['lab', 'clock', 'all', `faults timegrapher jumps stage ${drawings} clock meters energy part force layout`],
       ['build', 'clock', 'fit', build],
-      ['enjoy', 'clock', 'fit', 'enjoyViews stances sound fullscreen notice'],
+      ['enjoy', 'clock', 'fit', 'enjoyViews stances sound fullscreen demo notice'],
       ['learn', 'stopwatch', 'fit', `button stage figures ${drawings} timing meters part force energy layout`],
       ['learn', 'stopwatch', 'all', `button stage ${drawings} timing meters part force energy layout`],
       ['build', 'stopwatch', 'fit', build],
-      ['enjoy', 'stopwatch', 'fit', 'button enjoyViews stances sound fullscreen'],
+      ['enjoy', 'stopwatch', 'fit', 'button enjoyViews stances sound fullscreen demo'],
       ['learn', 'quartz', 'fit', `stage stretch motorFigures ${motor} part motorForce uses layout`],
       ['learn', 'quartz', 'all', `stage stretch ${motor} part motorForce uses layout`],
       ['lab', 'quartz', 'fit', `trial pulses stage stretch motorFigures ${motor} uses part layout`],
       ['lab', 'quartz', 'all', `trial pulses stage stretch ${motor} uses part motorForce layout`],
       ['build', 'quartz', 'fit', build],
-      ['enjoy', 'quartz', 'fit', 'motorViews stances sound fullscreen trialNotice'],
+      ['enjoy', 'quartz', 'fit', 'motorViews stances sound fullscreen demo trialNotice'],
     ]);
     // どの行も、どこかの画面で出る
     const used = new Set<ScreenRow>(SCREENS.flatMap(({ mode, model, layout }) => screenRows(mode, model, layout)));
@@ -254,6 +254,20 @@ describe('案内の中身（HLP-02・HLP-03）', () => {
     const topics = ['learn', 'learn', 'lab', 'lab', 'build', 'enjoy', 'stopwatch', 'stopwatch', 'build', 'stopwatch', 'quartz', 'quartz', 'quartzLab', 'quartzLab', 'build', 'quartz'] satisfies HelpTopic[];
     expect(SCREENS.map(({ mode, model }) => topicOf(mode, model))).toEqual(topics);
     expect(SAMPLE_IDS.map((id) => helpModel(sampleMovement(id)))).toEqual(['clock', 'clock', 'clock', 'clock', 'stopwatch', 'quartz']);
+  });
+
+  it('デモの手順は、「眺める」のときだけ、どの種類の時計にも出る。機械式の時計では、「学ぶ」へ戻る終わりの手順の前、ほかは終わり（HLP-03・DEM-11）', () => {
+    const told = { ja: ['[眺める] で、[デモ] を押す', '[学ぶ] を選んで、[Pause] を押す'], en: ['In [Watch], press [Demo]', 'Choose [Learn] and press [Pause]'] } as const;
+    for (const language of languages) {
+      const { start } = HELP_TEXTS[language];
+      const [demo, back] = told[language];
+      const lists = SCREENS.map(({ mode, model }) => [mode, model, startSteps(start, mode, model).map(([action]) => action)] as const);
+      const ends = lists.filter(([mode]) => mode === 'enjoy').map(([, model, list]) => [model, list.length, list.indexOf(demo), list.at(-1)]);
+      expect(ends).toEqual([['clock', 6, 4, back], ['stopwatch', 6, 5, demo], ['quartz', 10, 9, demo]]);
+      expect(lists.filter(([mode, , list]) => mode !== 'enjoy' && list.includes(demo))).toEqual([]);
+      // ほかの手順は、抜けも、入れ替わりもしない
+      for (const [mode, model, list] of lists) expect(list.filter((action) => action !== demo)).toEqual(start.steps[topicOf(mode, model)].map(([action]) => action));
+    }
   });
 
   it('くわしい説明は、画面の言語の README', () => {

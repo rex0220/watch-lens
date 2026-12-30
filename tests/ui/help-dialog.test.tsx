@@ -91,7 +91,9 @@ describe('`?` のボタン（HLP-01）', () => {
     expect(buttonNames(dialog().querySelector('[role="tablist"]')!)).toEqual(HELP_TABS.map((id) => texts.tabs[id]));
     expect(document.activeElement).toBe(tab('start', language));
     // 「はじめに」は、この表示の手順（HLP-03）
-    const steps = texts.start.steps[topicOf(mode, model)];
+    // デモの手順は、「眺める」のときだけ。機械式の時計では、終わりの手順の前に出る（DEM-11）
+    const steps = [...texts.start.steps[topicOf(mode, model)]];
+    if (mode === 'enjoy') steps.splice({ clock: 4, stopwatch: 5, quartz: 9 }[model], 0, texts.start.demo);
     expect([...content().querySelectorAll('ol > li')].map((each) => each.textContent)).toEqual(steps.map(([action, result], i) => `${i + 1}${plain(action)}${plain(result)}`));
     // 「画面の見かた」は、この表示と配置の行
     fireEvent.click(tab('screen', language));

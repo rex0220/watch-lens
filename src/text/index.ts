@@ -18,7 +18,7 @@ export { ASKED, type AskFacts } from './ask-ai-ja';
 export type { BuildTexts } from './build-ja';
 export type { CheckTexts } from './check-ja';
 export type { PulseMark } from './ja';
-export type { HelpRow, HelpSection, HelpTab, HelpTexts, HelpTopic, ScreenRow } from './help-ja';
+export type { HelpRow, HelpSection, HelpStep, HelpTab, HelpTexts, HelpTopic, ScreenRow } from './help-ja';
 
 // 言語ごとの辞書と、解説の値から文を作る関数（docs/architecture.md 5.7、AD-19）。
 

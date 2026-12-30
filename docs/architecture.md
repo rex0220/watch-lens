@@ -1,6 +1,6 @@
 # Watch Lens 設計書
 
-版 0.74（v1.9.0 まで公開した。5.23 は v1.10.0 の設計）　2026-12-30
+版 0.75（v1.9.0 まで公開した。5.23 は v1.10.0 の設計）　2026-12-30
 
 要件の正本は [requirements.md](requirements.md)。本書は作り方を決める。動きを変えるときは、先に本書を直す。
 
@@ -1323,18 +1323,18 @@ v=3&m=small-second-1&beat=…&wound=…&hands=…&swing=…&elapsed=…&faults=0
 
 **表示と、出す文**
 
-ストップウォッチかどうかは、機構の `control` の有無で決める（5.16）。クオーツかどうかは、機構の `kind` で決める（5.21）。「はじめに」は、ストップウォッチなら、表示によらずその手順を出す。クオーツは、「試す」だけを別の手順にする。「画面の見かた」の行（付録 D.3）は、配置でも変わる。次のとおり。
+ストップウォッチかどうかは、機構の `control` の有無で決める（5.16）。クオーツかどうかは、機構の `kind` で決める（5.21）。「はじめに」は、ストップウォッチなら、表示によらずその手順を出す。クオーツは、「試す」だけを別の手順にする。v1.10.0 から、「眺める」には、どの種類の時計でもデモの手順を足す（5.23）。「画面の見かた」の行（付録 D.3）は、配置でも変わる。次のとおり。
 
 | 表示 | 「はじめに」 | 「画面の見かた」の行（*は「1 画面」だけ、†は「全部並べる」だけ） |
 |---|---|---|
 | 学ぶ | `learn` | `stage` `figures`* `views` `stances` `layers` `clock` `meters` `part` `force` `energy` `layout` |
 | 試す | `lab` | `faults` `timegrapher` `jumps` `stage` `figures`* `views` `stances` `layers` `clock` `meters` `energy` `part` `force`† `layout` |
-| 眺める | `enjoy` | `enjoyViews` `stances` `sound` `fullscreen` `notice` |
+| 眺める | `enjoy` | `enjoyViews` `stances` `sound` `fullscreen` `demo` `notice` |
 | 学ぶ（ストップウォッチ） | `stopwatch` | `button` `stage` `figures`* `views` `stances` `layers` `timing` `meters` `part` `force` `energy` `layout` |
-| 眺める（ストップウォッチ） | `stopwatch` | `button` `enjoyViews` `stances` `sound` `fullscreen` |
+| 眺める（ストップウォッチ） | `stopwatch` | `button` `enjoyViews` `stances` `sound` `fullscreen` `demo` |
 | 学ぶ（クオーツ） | `quartz` | `stage` `stretch` `motorFigures`* `motor` `views` `stances` `motorLayers` `clock` `power` `part` `motorForce` `uses` `layout` |
 | 試す（クオーツ） | `quartzLab` | `trial` `pulses` `stage` `stretch` `motorFigures`* `motor` `views` `stances` `motorLayers` `clock` `power` `uses` `part` `motorForce`† `layout` |
-| 眺める（クオーツ） | `quartz` | `motorViews` `stances` `sound` `fullscreen` `trialNotice` |
+| 眺める（クオーツ） | `quartz` | `motorViews` `stances` `sound` `fullscreen` `demo` `trialNotice` |
 
 残りの 4 つのタブは、どの表示でも同じ文を出す。「部品の役割」にも、開いているモデルに無い部品を含めて、すべて載せる。どのモデルの部品かは、文に書く。
 
@@ -2698,7 +2698,7 @@ README の、ブラウザーに覚えておくものにも、デモの間隔を�
 | `tests/demo.test.ts`・`tests/wake-lock.test.ts`、`tests/ui/demo.test.tsx`・`demo-url.test.tsx`・`demo-awake.test.tsx`（新） | 下の表。画面のテストで使う読み取り方と動かし方は、`tests/ui/demo-page.ts` に分ける |
 | `tests/ui/loop.test.tsx`（新）、`tests/ui/setup.ts` | 描画の輪の数。予約された描画を数える、画面を隠す、重ねられないブラウザー、模擬の消灯の防止 |
 | `tests/ticker-handover.test.ts`・`tests/silent-sound.ts`（新） | 時計が替わるときの音の引き渡しと、音の出ない部品（`tests/ticker.test.ts` から分けた） |
-| `tests/ui/page.tsx`、`tests/help.test.ts`、`tests/ui/help-dialog.test.tsx` | 写しと残像を数えない。「眺める」の手順と行の期待値（実装と同じ関数からは作らず、決まった文と位置で書く） |
+| `tests/ui/page.tsx`、`tests/help.test.ts`、`tests/ui/help-dialog.test.tsx`、`tests/ui/help-demo.test.tsx`（新） | 写しと残像を数えない。「眺める」の手順と行の期待値（実装と同じ関数からは作らず、決まった文と位置で書く） |
 
 **確かめること**
 
@@ -2725,7 +2725,7 @@ README の、ブラウザーに覚えておくものにも、デモの間隔を�
 1. 描画の輪を runner に分ける。動きは何も変えず、ここで一度区切る（済み。付録 C.36）
 2. `model/demo.ts` と、デモの始め方・止め方・重ね方、操作の欄、音の引き渡し（済み。付録 C.37）
 3. 消灯の防止、`?demo`、コピーする URL（済み。付録 C.38）
-4. 案内、README
+4. 案内、README（済み。付録 C.39）
 5. Chrome と Safari での確認と記録 → Codex のレビューと裁定 → オーナーの確認の後に公開
 
 **オーナーに確かめた点**
@@ -4500,6 +4500,25 @@ Codex の環境では、DOM の無いテストで 1〜3 件が落ちたが、分
 - 本番用の JavaScript の本体は 489 kB。
 - Safari と、実際のブラウザーの窓での確認は、順の 5 で行う。Safari では、`?demo` で開いた直後に消灯の知らせが出ることと、何か押すと消えることを見る。
 
+### C.39 案内と README（v1.10.0 の実装の 4）
+
+2026-12-30、5.23 の実装の順の 4 を作った。使い方の案内に、デモの手順・「デモ」の行・デモの URL を足し、消えるものと残るものの文を直した。README にも、日本語と英語で足した。文は 5.23 の表のとおりで、変えたものは無い。
+
+**テスト**: 18 件を足して、1,805 件（画面 466、そのほか 1,339）。いまのテストで直したのは、「画面の見かた」の行の並びと、「眺める」の手順の期待値だけ。
+
+- 足した `tests/ui/help-demo.test.tsx` は、案内の文から `[名前]` と URL を取り出し、それをそのまま押すか開くかして、書いたとおりになるかを見る。始めるときのモデルは、スモールセコンド・8 日巻き・クオーツ・ストップウォッチ・共有された機構の 5 つ。日本語と英語
+- PC の負荷が高いときに、`tests/quartz-lab.test.ts` の 1 件が 30 秒の時間切れになった。ふだんは 6 秒ほどで終わる。動かし直すと、すべて通った
+
+**わざと壊す検査**: 12 通り（手順の位置、足し忘れ、行の忘れ、URL・間隔・順・名前の書き違い）の全部を見つけた。
+
+**画面なしの Chrome で見たこと**（Apple M6、本番用のビルド）
+
+- 日本語と英語、スモールセコンド・ストップウォッチ・クオーツで、案内を読み、閉じて、「デモ」をマウスで押した。始まり、ひと回りすると次のモデルに替わり、案内を開くと止まる
+- 文を足した 3 つのタブは、幅と高さが 320 × 360・320 × 568・390 × 780・740 × 360・1280 × 800 の窓で、横にはみ出さない。長い URL は、途中で折り返す
+- エラーも警告も無い
+
+本番用の JavaScript は、本体が 489 kB、案内の文が 87 kB。
+
 ## 付録 D. 使い方の案内の文
 
 v1.5.0 で画面に出す文（HLP-01〜07）。作り方は 5.18。`[名前]` は、画面にある名前の印で、画面では色を付けて出す。`{Esc}` はキーの印。実装した後は、`src/text/help-ja.ts`・`help-en.ts` を正本とし、この付録は直さない。
@@ -4782,3 +4801,4 @@ v1.5.0 で画面に出す文（HLP-01〜07）。作り方は 5.18。`[名前]` �
 | 0.72 | 2026-12-30 | v1.10.0 の実装の 1（描画の輪を runner に分ける）を済ませ、付録 C.36 に記録した。5.23 に、止めた runner は後から操作されても輪を始めないことと、足したテストを書いた |
 | 0.73 | 2026-12-30 | v1.10.0 の実装の 2（デモの本体）を済ませ、付録 C.37 に記録した。5.23 の、1 回の描画で決めることの順を直し（時計が止まったかを、追い付いている途中かより先に見る）、ファイルの表を、作ったものに合わせた |
 | 0.74 | 2026-12-30 | v1.10.0 の実装の 3（消灯の防止、`?demo`、コピーする URL）を済ませ、付録 C.38 に記録した。5.23 の消灯の防止に、何か押したときにも頼むことと、そのわけ（Safari）を足した |
+| 0.75 | 2026-12-30 | v1.10.0 の実装の 4（案内と README）を済ませ、付録 C.39 に記録した。5.18 の、表示ごとの行の表に「デモ」を足した |

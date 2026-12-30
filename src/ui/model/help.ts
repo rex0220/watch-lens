@@ -1,5 +1,5 @@
 import type { Movement } from '../../engine';
-import type { HelpTab, HelpTopic, Language, ScreenRow } from '../../text';
+import type { HelpStep, HelpTab, HelpTexts, HelpTopic, Language, ScreenRow } from '../../text';
 import { isStopwatch, type Layout, type Mode } from './look';
 
 // 使い方の案内の、文によらない決まり（docs/architecture.md 5.18）。文は src/text/help-ja.ts・help-en.ts。
@@ -14,6 +14,15 @@ export const helpModel = (movement: Movement): HelpModel => (movement.kind === '
 /** 「はじめに」と題に、どの文を出すか。「作る」はモデルによらない。ほかは、ストップウォッチは表示によらず、クオーツは「試す」だけ別にする */
 export const topicOf = (mode: Mode, model: HelpModel): HelpTopic => (mode === 'build' || model === 'clock' ? mode : model === 'quartz' && mode === 'lab' ? 'quartzLab' : model);
 
+/** 「はじめに」の手順。「眺める」では、デモの手順も入れる（5.23）。「学ぶ」へ戻る終わりの手順があれば、その前に */
+export function startSteps({ steps, demo }: HelpTexts['start'], mode: Mode, model: HelpModel): readonly HelpStep[] {
+  const topic = topicOf(mode, model);
+  const plain = steps[topic];
+  if (mode !== 'enjoy') return plain;
+  const at = plain.length - (topic === 'enjoy' ? 1 : 0);
+  return [...plain.slice(0, at), demo, ...plain.slice(at)];
+}
+
 const DRAWING = ['views', 'stances', 'layers'] as const satisfies readonly ScreenRow[];
 
 /** 「画面の見かた」に出す行。いまの表示と配置の画面にあるものだけを、並べる順で返す（5.18 の表） */
@@ -21,14 +30,14 @@ export function screenRows(mode: Mode, model: HelpModel, layout: Layout): readon
   const fit = layout === 'fit';
   if (mode === 'build') return ['run', 'undo', 'copy', 'draft', 'contents', 'json', 'ask', 'checks', 'figuresOf', 'files', 'saved'];
   if (model === 'quartz') {
-    if (mode === 'enjoy') return ['motorViews', 'stances', 'sound', 'fullscreen', 'trialNotice'];
+    if (mode === 'enjoy') return ['motorViews', 'stances', 'sound', 'fullscreen', 'demo', 'trialNotice'];
     const shown: readonly ScreenRow[] = ['stage', 'stretch', ...(fit ? (['motorFigures'] as const) : []), 'motor', 'views', 'stances', 'motorLayers', 'clock', 'power'];
     if (mode === 'lab') return ['trial', 'pulses', ...shown, 'uses', 'part', ...(fit ? [] : (['motorForce'] as const)), 'layout'];
     return [...shown, 'part', 'motorForce', 'uses', 'layout'];
   }
   const timing = model === 'stopwatch';
   const button: readonly ScreenRow[] = timing ? ['button'] : [];
-  if (mode === 'enjoy') return [...button, 'enjoyViews', 'stances', 'sound', 'fullscreen', ...(timing ? [] : (['notice'] as const))];
+  if (mode === 'enjoy') return [...button, 'enjoyViews', 'stances', 'sound', 'fullscreen', 'demo', ...(timing ? [] : (['notice'] as const))];
   const drawings: readonly ScreenRow[] = ['stage', ...(fit ? (['figures'] as const) : []), ...DRAWING];
   if (mode === 'lab') return ['faults', 'timegrapher', 'jumps', ...drawings, 'clock', 'meters', 'energy', 'part', ...(fit ? [] : (['force'] as const)), 'layout'];
   return [...button, ...drawings, timing ? 'timing' : 'clock', 'meters', 'part', 'force', 'energy', 'layout'];

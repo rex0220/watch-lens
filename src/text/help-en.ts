@@ -92,6 +92,7 @@ export const helpEn: HelpTexts = {
         ['Press [Real time]', 'The hands are set to the current time, and [Hands behind] returns to 0 s.'],
       ],
     },
+    demo: ['In [Watch], press [Demo]', 'The views change in turn, and after each round the next model appears. Press it again, or press the drawing or another button, to stop the automatic changes. You can change [♪ Sound], the type of sound, [Full screen] and the interval without stopping it. Opening this guide stops it too.'],
     notes: [
       'Close this help to try a step, then open it again to go on from where you were.',
       'With [One screen] in a narrow window, [Reset], [Speed], [Advance], [Real time] and others are under [More controls].',
@@ -119,6 +120,7 @@ export const helpEn: HelpTexts = {
       jumps: ['[Hand jumps]', 'How many times the hands jumped at a missing tooth, and by how much time. With some wheels, no hand jumps.'],
       sound: ['[♪ Sound]', 'Turns the ticking on and off.'],
       fullscreen: ['[Full screen]', 'Fills the whole screen. Press {Esc} or [Leave full screen] to return. It does not appear if your browser cannot do this.'],
+      demo: ['[Demo]', 'Shows [Dial], [Overlay], [Escapement] ([Motor] in the quartz watch), [3D] and [Exploded] in turn, then moves on to the next model. Choose how often it changes in the box next to it. Each watch starts in its initial state, so the history, faults and experiment settings are lost. The stopwatch, your own movement and shared movements are not shown. If you were looking at one of them, the demo starts with the first model in the list.'],
       notice: ['“Faults: …”', 'Appears while there are still faults in the watch. Press it to go to [Lab].'],
       layout: ['[One screen], [All panels]', '[One screen] fits into the window and shows only the values you choose. [All panels] lists every value down the page.'],
       stretch: ['“Shown about 170× longer than real” and the like', 'How much longer the current stage is shown than it really takes. Within each second the rotor moves for only about 0.02 s, so each stage has its own factor. With [Step] and [Step Back], [Count] runs faster than real. You can also choose [Real speed] under [Speed].'],
@@ -220,14 +222,17 @@ export const helpEn: HelpTexts = {
     },
     {
       heading: 'Showing someone else',
-      rows: [['[Copy URL]', 'Makes a link that opens the current state and view: the same position within the beat, the same faults, the watch before those faults, the settings of the quartz experiments and how far its hands are behind, and the same angle and chosen part in the drawing. The language, [One screen] or [All panels], the speed and the sound stay as the other person has them. In a different window size or layout, another drawing may be shown large, and other values may be in view. The history is not included. While [Open a watch without faults] is showing, the watch before the faults is not known, so the link cannot include it.']],
+      rows: [
+        ['[Copy URL]', 'Makes a link that opens the current state and view: the same position within the beat, the same faults, the watch before those faults, the settings of the quartz experiments and how far its hands are behind, and the same angle and chosen part in the drawing. The language, [One screen] or [All panels], the speed and the sound stay as the other person has them. In a different window size or layout, another drawing may be shown large, and other values may be in view. The history is not included. While [Open a watch without faults] is showing, the watch before the faults is not known, so the link cannot include it.'],
+        ['The demo URL', 'Open `https://rex0220.github.io/watch-lens/?demo` to start with the demo. You can set the interval too (15, 30 or 60 seconds), as in `?demo=15`. Opening it does not start the sound or full screen. If the sound is on, you hear it once you click anywhere on the page or press a key. If [Full screen] is there, press it to fill the screen.'],
+      ],
     },
     {
       heading: 'What is lost and what is kept',
       rows: [
-        ['The state of the watch and the history', 'Lost when you change the watch, or close or reload the page. To keep a state, make a link with [Copy URL].'],
+        ['The state of the watch and the history', 'Lost when you change the watch, start the [Demo], or close or reload the page. To keep a state, make a link with [Copy URL].'],
         ['Your draft of a movement', 'One movement that you changed in [Build] stays in this browser. [My movement] and [Shared movement] in the list under [Model] are lost when you reload the page. To keep several, use [Export to file]; to give one to someone else, use [Copy URL]. The link contains the whole movement. If it is too large for a link, you are told so.'],
-        ['Your settings', 'The browser remembers the language, [One screen] or [All panels], and whether the sound is on and which one it is.'],
+        ['Your settings', 'The browser remembers the language, [One screen] or [All panels], whether the sound is on and which one it is, and the interval of the [Demo]. It does not remember an interval given in the URL.'],
       ],
     },
   ],

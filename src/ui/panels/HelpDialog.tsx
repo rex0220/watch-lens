@@ -1,6 +1,6 @@
 import { type KeyboardEvent, memo, type PointerEvent, useEffect, useId, useRef } from 'react';
 import { HELP_TEXTS, type HelpRow, type HelpSection, type HelpTab, type HelpTexts, type Language } from '../../text';
-import { HELP_TABS, type HelpModel, helpParts, README_URLS, screenRows, tabAfterKey, topicOf } from '../model/help';
+import { HELP_TABS, type HelpModel, helpParts, README_URLS, screenRows, startSteps, tabAfterKey, topicOf } from '../model/help';
 import type { Layout, Mode } from '../model/look';
 
 // 使い方の案内のダイアログ（HLP-01〜05、docs/architecture.md 5.18）。
@@ -71,7 +71,8 @@ const Sections = ({ sections }: { readonly sections: readonly HelpSection[] }) =
   ));
 
 /** 「はじめに」: 番号の付いた手順と、補足 */
-function Start({ start, topic }: { readonly start: HelpTexts['start']; readonly topic: ReturnType<typeof topicOf> }) {
+function Start({ start, mode, model }: { readonly start: HelpTexts['start']; readonly mode: Mode; readonly model: HelpModel }) {
+  const topic = topicOf(mode, model);
   return (
     <>
       <p className="m-0 mb-3">
@@ -84,7 +85,7 @@ function Start({ start, topic }: { readonly start: HelpTexts['start']; readonly 
       )}
       {/* 印の無い並びを、並びとして読み上げないブラウザーがあるので、role を書く。番号は、並びの順で伝わる */}
       <ol role="list" className="m-0 list-none p-0">
-        {start.steps[topic].map(([action, result], index) => (
+        {startSteps(start, mode, model).map(([action, result], index) => (
           <li key={action} className="flex gap-3 border-t border-raised py-1.5">
             <span aria-hidden="true" className="flex size-6 shrink-0 items-center justify-center rounded-full bg-raised font-semibold">
               {index + 1}
@@ -129,7 +130,7 @@ interface HelpDialogProps {
 
 function Content({ mode, model, layout, language, tab }: Pick<HelpDialogProps, 'mode' | 'model' | 'layout' | 'language' | 'tab'>) {
   const { start, screen, ...sections } = HELP_TEXTS[language];
-  if (tab === 'start') return <Start start={start} topic={topicOf(mode, model)} />;
+  if (tab === 'start') return <Start start={start} mode={mode} model={model} />;
   if (tab !== 'screen') return <Sections sections={sections[tab]} />;
   const rows = screenRows(mode, model, layout).map((id): HelpRow => {
     const [name, text] = screen.rows[id];
