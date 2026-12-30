@@ -6,8 +6,8 @@ import { useEffect, useRef, useState } from 'react';
 export type Hold = Pick<WakeLockSentinel, 'released' | 'release' | 'addEventListener'>;
 
 interface Keeper {
-  /** 頼む。頼んでいる間、持っている間、画面が隠れている間は、何もしない */
-  readonly ask: () => void;
+  /** 頼む。頼んでいる間、持っている間、画面が隠れている間は、何もしない。ただし、人が押したとき（pressed）は、押さずに頼んだものの返事を待たずに、頼み直す */
+  readonly ask: (pressed?: boolean) => void;
   /** 持っていれば返す。頼んでいる途中のものは、届いてから返す */
   readonly drop: () => void;
 }
@@ -19,7 +19,8 @@ interface Keeper {
 export function createKeeper(request: (() => Promise<Hold>) | null, isHidden: () => boolean, tell: (failed: boolean) => void): Keeper {
   /** 頼むたびと、返すたびに進める番号 */
   let turn = 0;
-  let asking = false;
+  /** 返事を待っている頼み */
+  let asking: 'pressed' | 'unpressed' | null = null;
   let held: Hold | null = null;
   const giveBack = (hold: Hold): void => void hold.release().catch(() => {});
 
@@ -34,28 +35,28 @@ export function createKeeper(request: (() => Promise<Hold>) | null, isHidden: ()
     tell(false);
   };
   return {
-    ask() {
-      if (asking || held !== null || isHidden()) return;
+    ask(pressed = false) {
+      if (held !== null || isHidden() || asking === 'pressed' || (asking === 'unpressed' && !pressed)) return;
       if (request === null) return tell(true);
       const mine = (turn += 1);
-      asking = true;
+      asking = pressed ? 'pressed' : 'unpressed';
       request().then(
         (hold) => {
           if (mine !== turn) return giveBack(hold);
-          asking = false;
+          asking = null;
           if (hold.released) tell(true);
           else receive(hold);
         },
         () => {
           if (mine !== turn) return;
-          asking = false;
+          asking = null;
           tell(true);
         },
       );
     },
     drop() {
       turn += 1;
-      asking = false;
+      asking = null;
       const hold = held;
       held = null;
       if (hold !== null) giveBack(hold);
@@ -68,7 +69,7 @@ const requestOf = ({ wakeLock }: { readonly wakeLock?: WakeLock }): (() => Promi
 
 /**
  * wanted の間、画面を消灯させない。戻り値は、防げていないか。
- * 断られてもすぐには頼み直さない。次に頼むのは、画面に戻ったとき、scene が替わったとき、何か押したとき。Safari は、押した直後でないと、初めの 1 回を断る。
+ * 断られてもすぐには頼み直さない。次に頼むのは、画面に戻ったとき、scene が替わったとき、何か押したとき。Safari は、頼むのが、人が押した直後でないと、初めの 1 回を断る。
  */
 export function useWakeLock(wanted: boolean, scene: string): boolean {
   const [failed, setFailed] = useState(false);
@@ -79,14 +80,15 @@ export function useWakeLock(wanted: boolean, scene: string): boolean {
     keeper.current = made;
     const { ask, drop } = made;
     const see = (): void => (document.hidden ? drop() : ask());
+    const press = (): void => ask(true);
     document.addEventListener('visibilitychange', see);
     // 押したことで全画面になると、「押した直後」が使われてしまうことがあるので、ボタンより先に受ける
-    document.addEventListener('click', ask, true);
-    document.addEventListener('keydown', ask, true);
+    document.addEventListener('click', press, true);
+    document.addEventListener('keydown', press, true);
     return () => {
       document.removeEventListener('visibilitychange', see);
-      document.removeEventListener('click', ask, true);
-      document.removeEventListener('keydown', ask, true);
+      document.removeEventListener('click', press, true);
+      document.removeEventListener('keydown', press, true);
       drop();
       keeper.current = null;
       setFailed(false);

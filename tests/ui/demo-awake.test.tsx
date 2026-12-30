@@ -154,6 +154,19 @@ describe('消灯の防止（DEM-09）', () => {
     expect([isOn(), held(), notes()]).toEqual([true, 1, []]);
   });
 
+  it.each(['click', 'keyDown'] as const)('そのブラウザーで、開いたときの頼みの返事が届く前に押しても（%s）、持てて、知らせは出ない', async (kind) => {
+    waking.allowed = false;
+    openPage('/?demo=15');
+    const { asked } = waking;
+    // 断る返事は、まだ届いていない
+    waking.allowed = true;
+    if (kind === 'click') fireEvent.click(button(enjoy.sound));
+    else fireEvent.keyDown(document.body, { key: 'Shift' });
+    expect(waking.asked).toBe(asked + 1);
+    await arrive();
+    expect([isOn(), held(), notes()]).toEqual([true, 1, []]);
+  });
+
   it('見えているのにブラウザーが手放したら知らせ、次の場面で持ち直す', async () => {
     await start();
     letGo();

@@ -99,10 +99,10 @@ export interface Counter {
   begin(): void;
   /** 場面が替わった。間隔を数え直す。fading なら、重ねる動きも始める */
   turn(fading: boolean): void;
-  /** 間隔を替えた。数え直すが、重ねる動きは続ける */
-  restart(): void;
-  /** 画面を隠した。戻った後の初めの描画では、時刻を置き直すだけにする */
-  hide(): void;
+  /** 時刻 at に、間隔を替えた。その時から数え直すが、重ねる動きは続ける */
+  restart(at: number): void;
+  /** 画面を隠したか、戻した。次の描画では、時刻を置き直すだけにする */
+  pause(): void;
   /** 重ねる動きを打ち切る */
   settle(): void;
   /**
@@ -117,6 +117,8 @@ export function createCounter(): Counter {
   let before: number | null = null;
   /** この場面で数えた時間（ミリ秒） */
   let passed = 0;
+  /** 間隔を替えた時刻（ミリ秒）。それより前は、間隔に数えない */
+  let since = -Infinity;
   /** 重ね始めてからの時間（ミリ秒）。重ねていなければ null */
   let faded: number | null = null;
   return {
@@ -129,10 +131,11 @@ export function createCounter(): Counter {
       passed = 0;
       faded = fading ? 0 : null;
     },
-    restart() {
+    restart(at) {
       passed = 0;
+      since = at;
     },
-    hide() {
+    pause() {
       before = null;
     },
     settle() {
@@ -140,7 +143,8 @@ export function createCounter(): Counter {
     },
     draw({ at, behind, stopped }, interval) {
       // 上限は付けない。描画の遅い機械で、間隔が延びてしまう
-      const elapsed = before === null ? 0 : Math.max(0, at - before);
+      const from = before ?? at;
+      const elapsed = Math.max(0, at - from);
       before = at;
       let share: number | null = null;
       if (faded !== null) {
@@ -151,7 +155,7 @@ export function createCounter(): Counter {
       // 止まったかを先に見る。追い付きながら止まった描画が、その時計の最後の知らせになる
       if (stopped) return { share, next: 'model' };
       if (behind) return { share, next: null };
-      passed += elapsed;
+      passed += Math.max(0, at - Math.max(from, since));
       return { share, next: passed >= interval * 1000 ? 'scene' : null };
     },
   };

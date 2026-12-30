@@ -116,6 +116,36 @@ describe('消灯の防止の札（DEM-09）', () => {
     }
   });
 
+  it('押さずに頼んだものの返事を待つ間に押したら、待たずに頼み直す。前のものは、断られても知らせず、届いたら返す。押して頼んだものは、重ねて頼まない', async () => {
+    for (const refused of [false, true]) {
+      const { keeper, state, asks, told, live } = browser();
+      keeper.ask();
+      keeper.ask(true);
+      keeper.ask(true);
+      keeper.ask();
+      expect([refused, state.asked]).toEqual([refused, 2]);
+      const [old, now] = asks;
+      if (refused) old!.refuse();
+      else old!.grant();
+      await settled();
+      // 前のものの返事で、押して頼んだものを待たなくなることは無い
+      keeper.ask(true);
+      expect([refused, state.asked, told, live().length]).toEqual([refused, 2, [], 0]);
+      const paper = now!.grant();
+      await settled();
+      keeper.ask(true);
+      expect([refused, state.asked, told, live()[0] === paper, live().length]).toEqual([refused, 2, [false], true, 1]);
+    }
+    // 押して頼んでも断られたら、知らせる。次に押せば、また頼む
+    const { keeper, state, asks, told } = browser();
+    keeper.ask(true);
+    asks.shift()!.refuse();
+    await settled();
+    expect([state.asked, told]).toEqual([1, [true]]);
+    keeper.ask(true);
+    expect(state.asked).toBe(2);
+  });
+
   it('画面が隠れている間は頼まない。使えないブラウザーでは、頼むたびに知らせるだけ', () => {
     const { keeper, state, told } = browser();
     state.hidden = true;
@@ -151,6 +181,8 @@ describe('消灯の防止の札（DEM-09）', () => {
       let failed = false;
       /** 返事を待っている、いまの頼み。止めるか隠すと、いまのものではなくなる */
       let waiting: (typeof asks)[number] | null = null;
+      /** それが、押して頼んだものか */
+      let byHand = false;
       let paper: Paper | null = null;
       const before = (): boolean => told.at(-1) ?? false;
       let shown = false;
@@ -158,12 +190,16 @@ describe('消灯の防止の札（DEM-09）', () => {
         if (told.length > 0) shown = before();
         told.length = 0;
       };
-      const ask = (): void => {
-        const wants = on && !state.hidden && waiting === null && paper === null;
+      const ask = (pressed = false): void => {
+        const again = waiting !== null && pressed && !byHand;
+        const wants = on && !state.hidden && paper === null && (waiting === null || again);
         const asked = state.asked;
-        if (on) keeper.ask();
+        if (on) keeper.ask(pressed);
         expect(state.asked - asked).toBe(wants ? 1 : 0);
-        if (wants) waiting = asks.at(-1)!;
+        if (!wants) return;
+        if (again) count('返事を待つ間に押す');
+        waiting = asks.at(-1)!;
+        byHand = pressed;
       };
       const drop = (): void => {
         keeper.drop();
@@ -187,7 +223,7 @@ describe('消灯の防止の札（DEM-09）', () => {
             break;
           case 1:
             // 場面が替わったか、何か押した
-            ask();
+            ask(next() < 0.5);
             break;
           case 2: {
             if (state.hidden) {
@@ -245,7 +281,7 @@ describe('消灯の防止の札（DEM-09）', () => {
       }
     }
     // どの出来事も、十分に起きている
-    expect(new Set(seen.keys())).toEqual(new Set(['いまの頼みに手放した札', 'いまの頼みに断り', 'いまの頼みに札', '前の頼みに手放した札', '前の頼みに断り', '前の頼みに札', '戻る', '手放される', '手放してから隠れる', '止める', '隠れてから手放す']));
+    expect(new Set(seen.keys())).toEqual(new Set(['いまの頼みに手放した札', 'いまの頼みに断り', 'いまの頼みに札', '前の頼みに手放した札', '前の頼みに断り', '前の頼みに札', '戻る', '手放される', '手放してから隠れる', '止める', '隠れてから手放す', '返事を待つ間に押す']));
     for (const [what, times] of seen) expect([what, times > 20]).toEqual([what, true]);
   });
 });

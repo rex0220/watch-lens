@@ -179,6 +179,41 @@ describe('`?demo` で開く（DEM-10）', () => {
     expect(isOn()).toBe(false);
   });
 
+  it('機構の入った URL を展開して始めた後に、もう一度は読まない。開いてすぐの操作が、戻されない', async () => {
+    openPage(`/${OWN}`);
+    await until(() => document.querySelector('main') !== null);
+    press(t.modes.enjoy);
+    const name = model();
+    for (let i = 0; i < 200; i += 1) await arrive();
+    expect([isLearning(), model()]).toEqual([false, name]);
+  });
+
+  it('画面が聞き始める前に `#` の後ろが変わっても、いまのアドレスの状態になる。始まりかけたデモは止まる', async () => {
+    show();
+    const a = await shared();
+    choose('low-beat-1');
+    const b = await shared();
+    cleanup();
+    for (const [first, then, at] of [['', b, 2], [a, b, 2], [b, '', 0], [OWN, b, 2]] as const) {
+      openPage(`/?demo${first}`, 'ja', () => visit(`?demo${then}`));
+      await until(() => document.querySelector('main') !== null);
+      await arrive();
+      expect([first, then, isLearning(), model(), location.hash]).toEqual([first, then, true, names[at], then]);
+      frame(0);
+      run(40, 1000);
+      // 聞き直しは 1 度だけ。その後の移動も、いつもどおり聞く
+      expect([first, then, isLearning(), model()]).toEqual([first, then, true, names[at]]);
+      visit(`?demo${a}`);
+      expect([first, then, model()]).toEqual([first, then, names[0]]);
+      cleanup();
+    }
+    // 機構の入った URL へ移ったときは、展開し終えたら開く
+    openPage('/?demo', 'ja', () => visit(`?demo${OWN}`));
+    expect(isOn()).toBe(false);
+    await until(() => isLearning());
+    expect(names).not.toContain(model());
+  });
+
   it('止めても、モデルを選んでも、アドレスの `?demo` は残る。前に開いた `#` の後ろだけを消す', async () => {
     openPage('/?a=1&demo=15');
     frame(0);
@@ -193,13 +228,18 @@ describe('`?demo` で開く（DEM-10）', () => {
     expect([location.search, location.hash]).toEqual(['?a=1&demo=15', '']);
   });
 
-  it('main.tsx も、同じように始める', async () => {
+  // `?` を付けると、main.tsx だけを、もう一度読み込める
+  it.each([
+    ['同じように始める', '../../src/ui/main', ''],
+    ['画面が聞き始める前に `#` の後ろが変わったら、読み直す', '../../src/ui/main?again', '#v=1&m=small-second-1&beat=8'],
+  ])('main.tsx も、%s', async (_, entry, then) => {
     const roots: Root[] = [];
     vi.doMock('react-dom/client', async (actual) => {
       const client = await actual<typeof Client>();
       const createRoot: typeof Client.createRoot = (...given) => {
         const root = client.createRoot(...given);
         roots.push(root);
+        if (then !== '') visit(`?demo=60${then}`);
         return root;
       };
       return { ...client, createRoot };
@@ -209,8 +249,9 @@ describe('`?demo` で開く（DEM-10）', () => {
     localStorage.setItem('watch-lens-language', 'ja');
     history.replaceState(null, '', '/?demo=60');
     try {
-      await act(async () => void (await import('../../src/ui/main')));
-      expect([roots.length, isLearning(), isOn(), interval()]).toEqual([1, false, true, enjoy.intervals[60]]);
+      await act(async () => void (await import(/* @vite-ignore */ entry)));
+      expect([roots.length, isLearning()]).toEqual([1, then !== '']);
+      if (then === '') expect([isOn(), interval()]).toEqual([true, enjoy.intervals[60]]);
     } finally {
       act(() => roots.forEach((root) => root.unmount()));
       box.remove();

@@ -7,10 +7,10 @@ import './theme.css';
 const root = document.getElementById('root');
 if (root === null) throw new Error('#root がありません');
 
-openAddress((given, demo) =>
+openAddress((given, demo, hash) =>
   createRoot(root).render(
     <StrictMode>
-      <App given={given} demo={demo} />
+      <App given={given} demo={demo} hash={hash} />
     </StrictMode>,
   ),
 );

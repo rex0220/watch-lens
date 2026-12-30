@@ -164,7 +164,7 @@ function demo(ticks: Iterable<Tick>, interval: number, budget = 400, hours = 42)
   let { player, pace } = open(0, hours);
   pace.start(0);
   for (const { frame, date, hidden = false } of ticks) {
-    if (hidden) counter.hide();
+    if (hidden) counter.pause();
     if (!player.moving) throw new Error(`輪が終わったまま、替わりません（${frame} ミリ秒）`);
     let left = budget;
     const { behind } = player;
@@ -215,16 +215,35 @@ describe('間隔の数え方（DEM-03）', () => {
 
   const drawn = (at: number, change: Partial<Drawn> = {}): Drawn => ({ at, behind: false, stopped: false, ...change });
 
-  it('間隔を替えたら 0 から数え直す。重なりは、やり直さない', () => {
+  it('間隔を替えたら、替えた時刻から数え直す。描画の間が空いていても、替える前の時間は入らない。重なりは、やり直さない', () => {
     const counter = createCounter();
     counter.begin();
     counter.turn(true);
     counter.draw(drawn(0), 15);
     const { share } = counter.draw(drawn(500), 15);
-    counter.restart();
+    counter.restart(500);
     expect(counter.draw(drawn(500), 15)).toEqual({ share, next: null });
     expect(counter.draw(drawn(15_499), 15).next).toBeNull();
     expect(counter.draw(drawn(15_500), 15).next).toBe('scene');
+    for (const gap of [16, 1000, 14_999, 15_000, 40_000]) {
+      for (const part of [0, 0.5, 1]) {
+        counter.begin();
+        counter.turn(true);
+        counter.draw(drawn(0), 15);
+        counter.draw(drawn(200), 15);
+        const chosen = 200 + gap * part;
+        counter.restart(chosen);
+        // 重なりは、替える前の時間も進む
+        const after = counter.draw(drawn(200 + gap), 15);
+        const grown = Math.min(1, (200 + gap) / 1500);
+        expect([gap, part, after.share]).toEqual([gap, part, expect.closeTo(3 * grown ** 2 - 2 * grown ** 3, 9)]);
+        if (chosen + 15_000 <= 200 + gap) {
+          expect([gap, part, after.next]).toEqual([gap, part, 'scene']);
+          continue;
+        }
+        expect([gap, part, after.next, counter.draw(drawn(chosen + 14_999.5), 15).next, counter.draw(drawn(chosen + 15_000), 15).next]).toEqual([gap, part, null, null, 'scene']);
+      }
+    }
   });
 });
 
@@ -250,7 +269,7 @@ describe('重ねる割合（DEM-04）', () => {
     const at = (time: number): number | null => counter.draw({ at: time, behind: true, stopped: false }, 15).share;
     expect(at(0)).toBe(0);
     const half = at(750);
-    counter.hide();
+    counter.pause();
     expect([at(9_000_000), half]).toEqual([half, expect.closeTo(0.5, 9)]);
     expect([at(9_000_750), at(9_000_800)]).toEqual([1, null]);
     counter.turn(true);

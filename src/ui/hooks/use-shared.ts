@@ -21,15 +21,15 @@ export function readAddress(): Arrival | Promise<Arrival> {
 }
 /**
  * ページを開いたとき。機構の入った URL だけは、展開し終えてから始める。待つ間に `#` の後ろが変わったら、そちらを読む（まだ、下の useAddressChange が聞いていない）。
- * demo は、`?demo` で頼まれたこと。`#` の後ろに何かあれば共有 URL なので、null。初めのアドレスで 1 度だけ決め、待つ間に `#` の後ろが消えても、決め直さない（DEM-10）。
+ * start には、読んだときの `#` から後ろも渡す。demo は、`?demo` で頼まれたこと。`#` の後ろに何かあれば共有 URL なので、null。初めのアドレスで 1 度だけ決め、待つ間に `#` の後ろが消えても、決め直さない（DEM-10）。
  */
-export function openAddress(start: (arrival: Arrival, demo: Asked | null) => void): void {
+export function openAddress(start: (arrival: Arrival, demo: Asked | null, hash: string) => void): void {
   const demo = location.hash === '' ? askedDemo(location.search) : null;
   const open = (): void => {
     const { hash } = location;
     const read = readAddress();
-    if (!(read instanceof Promise)) return start(read, demo);
-    void read.then((arrival) => (location.hash === hash ? start(arrival, demo) : open()));
+    if (!(read instanceof Promise)) return start(read, demo, hash);
+    void read.then((arrival) => (location.hash === hash ? start(arrival, demo, hash) : open()));
   };
   open();
 }
@@ -78,10 +78,10 @@ export function usePacked(machine: Machine): Packed {
 }
 
 /**
- * 開いた後に `#` の後ろが変わったら、知らせる。無くなったとき（ブラウザーの「戻る」など）も。onLeave は、読み始める前に呼ぶ。機構の入った URL は、展開し終えるまで届かないので、その間に画面が先へ進まないように。
+ * 開いた後に `#` の後ろが変わったら、知らせる。無くなったとき（ブラウザーの「戻る」など）も。opened は、初めの画面を作るために読んだ、アドレスの `#` から後ろ。onLeave は、読み始める前に呼ぶ。機構の入った URL は、展開し終えるまで届かないので、その間に画面が先へ進まないように。
  * 戻り値は、ほかの機構を選んだときに呼ぶ関数。前に開いた URL の値をアドレスから消し（読み込み直したときに、前の状態へ戻らないように）、まだ届いていない機構は待たない。
  */
-export function useAddressChange(onLeave: () => void, onChange: (arrival: Arrival) => void): () => void {
+export function useAddressChange(opened: string, onLeave: () => void, onChange: (arrival: Arrival) => void): () => void {
   /** 読み込みの番号。いちばん新しいものの結果だけを使う。アドレスの文字では、A → B → A と移ったときに見分けられない */
   const asked = useRef(0);
   const listen = useCallback((): void => {
@@ -94,7 +94,11 @@ export function useAddressChange(onLeave: () => void, onChange: (arrival: Arriva
         if (turn === asked.current) onChange(arrival);
       });
   }, [onLeave, onChange]);
+  /** 聞き始めたときに、アドレスがこれと違っていたら、聞く前に変わっている。1 度だけ見る */
+  const seen = useRef<string | null>(opened);
   useEffect(() => {
+    if (seen.current !== null && location.hash !== seen.current) listen();
+    seen.current = null;
     addEventListener('hashchange', listen);
     return () => removeEventListener('hashchange', listen);
   }, [listen]);

@@ -191,19 +191,37 @@ describe('重ねて替える（DEM-04）', () => {
     expect(place()).not.toEqual(now);
   });
 
-  it('画面を隠している間は、間隔に数えない。隠れたまま描いたら、重ねずに替える', () => {
+  // 10 分なら 1 回の描画で追い付き、0.6 秒なら追い付く途中にならない
+  it.each([0, 1, 80].flatMap((count) => [600, 600_000].map((wait) => [count, wait] as const)))('画面を隠している間は、描画が %i 回届いても、間隔に数えない。戻った %i ミリ秒後の描画から、残りを数える', (count, wait) => {
     begin();
     run(10 - FADE);
     const now = place();
     hide(true);
+    for (let i = 0; i < count; i += 1) frame(250);
+    expect([place(), sheets().length]).toEqual([now, 1]);
     hide(false);
-    frame(600_000); // 1 回の描画で追い付く
+    frame(wait);
     run(4.75);
     expect(place()).toEqual(now);
-    hide(true);
-    frame(0);
     run(0.25);
-    expect([place(), sheets().length]).toEqual([scenesOf(names[0]!)[1], 1]);
+    expect([place(), sheets().length]).toEqual([scenesOf(names[0]!)[1], 2]);
+  });
+
+  it('隠している間に描画が届いて時計が止まったら、重ねずに次のモデルへ替わり、戻っても固まらない', () => {
+    begin('low-beat-1');
+    run(5);
+    hide(true);
+    // 42 時間ぶんを、隠れたまま動かし切る
+    for (let i = 0; model() === names[2] && i < 200; i += 1) frame(4 * 3600_000);
+    expect([place(), sheets().length, isOn()]).toEqual([scenesOf(names[3]!)[0], 1, true]);
+    frame(60_000);
+    expect(place()).toEqual(scenesOf(names[3]!)[0]);
+    hide(false);
+    frame(0);
+    run(14.75);
+    expect(place()).toEqual(scenesOf(names[3]!)[0]);
+    run(0.25);
+    expect(place()).toEqual(scenesOf(names[3]!)[1]);
   });
 
   it('重なりの途中で、動きを減らす設定にするか、画面を隠すと、その場で 1 枚になり、前の時計も止まる。デモは続く', () => {
@@ -268,6 +286,20 @@ describe('間隔（DEM-03）', () => {
     expect(place()).toEqual(scenesOf(names[0]!)[1]);
     run(0.25);
     expect(place()).toEqual(scenesOf(names[0]!)[2]);
+  });
+
+  it('描画が途切れているところで選んでも、選ぶ前の時間は、新しい間隔に入れない', () => {
+    begin();
+    // 次の描画は 16 秒後で、その 1 秒前に選ぶ
+    const read = vi.mocked(performance.now).getMockImplementation()!;
+    vi.mocked(performance.now).mockImplementation(() => read() + 15_000);
+    pickFrom(enjoy.interval, '15');
+    vi.mocked(performance.now).mockImplementation(read);
+    frame(16_000);
+    run(13.75);
+    expect(place()).toEqual(scenesOf(names[0]!)[0]);
+    run(0.25);
+    expect(place()).toEqual(scenesOf(names[0]!)[1]);
   });
 });
 
@@ -464,6 +496,35 @@ describe('止める（DEM-08）', () => {
     expect([one(), bookings()]).toEqual([[1, '', false], 1]);
   });
 
+  it.each([
+    ['立体の、重なりの途中', 45.5],
+    ['立体の、場面の途中', 50],
+    ['分解の、重なりの途中', 60.5],
+    ['分解の、場面の途中', 65],
+  ])('%sで図を引くと、止まった後も向きが変わり、離すとそのままになる', (_, seconds) => {
+    begin();
+    run(seconds - FADE);
+    const [sheet, figure, now] = [front(), svg(), place()];
+    const pose = (): string => sheet.querySelector('[data-layer="face"] > g')!.getAttribute('transform')!;
+    const first = pose();
+    finger('pointerDown', figure);
+    // 押し始めても、同じ図のまま、向きは飛ばない
+    expect([isOn(), sheets().length, front() === sheet, svg() === figure, pose()]).toEqual([false, 1, true, true, first]);
+    const seen = new Set([first]);
+    for (const clientX of [80, 60, 40]) {
+      finger('pointerMove', figure, { clientX });
+      frame();
+      seen.add(pose());
+    }
+    expect(seen.size).toBe(4);
+    const turned = pose();
+    finger('pointerUp', figure, { clientX: 40 });
+    fireEvent.click(figure);
+    finger('pointerMove', figure, { clientX: 140, buttons: 0 });
+    run(20);
+    expect([isOn(), place(), pose()]).toEqual([false, now, turned]);
+  });
+
   it('ほかの表示へ移っても止まり、戻っても始まらない', () => {
     for (const mode of [t.modes.learn, t.modes.lab, t.modes.build]) {
       begin();
@@ -524,6 +585,36 @@ describe('止める（DEM-08）', () => {
     run(160, 500);
     expect(model()).not.toBe(names[0]);
     expect([button(enjoy.sound), control(enjoy.voice), button(enjoy.fullscreen), button(enjoy.demo), control(enjoy.interval)].map((each, i) => each === kept[i])).toEqual([true, true, true, true, true]);
+  });
+
+  /** 要素、離したときにブラウザーが届けるもの、その結果 */
+  const uses: Readonly<Record<string, readonly [find: () => HTMLElement, finish: (target: HTMLElement) => void, read: () => unknown]>> = {
+    音: [() => button(enjoy.sound), (target) => fireEvent.click(target), () => [button(enjoy.sound).getAttribute('aria-pressed'), localStorage.getItem('watch-lens-sound')]],
+    音の種類: [() => control(enjoy.voice), (target) => fireEvent.change(target, { target: { value: VOICES[2]! } }), () => [control(enjoy.voice).value, localStorage.getItem('watch-lens-voice')]],
+    全画面: [() => fullButton(), (target) => fireEvent.click(target), () => fullscreen.element !== null],
+    間隔: [() => control(enjoy.interval), (target) => fireEvent.change(target, { target: { value: '60' } }), () => [control(enjoy.interval).value, localStorage.getItem('watch-lens-demo')]],
+    デモ: [() => button(enjoy.demo), (target) => fireEvent.click(target), isOn],
+  };
+  const spans = { 場面: [10, 8], モデル: [70, 8] } as const;
+  const held = Object.entries(uses).flatMap(([name, use]) => Object.entries(spans).map(([what, span]) => [name, what, use, span] as const));
+  it.each(held)('「%s」を押している間に%sが替わっても、離すと、そのとおりに効く', (name, _, [find, finish, read], [before, across]) => {
+    vi.stubGlobal('AudioContext', function Context() {
+      return silent(0, 4000).open();
+    });
+    begin();
+    run(before - FADE);
+    const target = find();
+    const [was, there] = [read(), place()];
+    target.focus();
+    finger('pointerDown', target);
+    run(across);
+    expect([isOn(), place()]).not.toEqual([true, there]);
+    expect([isOn(), read(), document.activeElement === target]).toEqual([true, was, true]);
+    const now = place();
+    finger('pointerUp', target);
+    finish(target);
+    expect(read()).not.toEqual(was);
+    expect([isOn(), place(), find() === target, document.activeElement === target]).toEqual([name !== 'デモ', now, true, true]);
   });
 
   it('選べない「立体」や「図の向き」を押しても、止まるだけで、図の向きは変わらない', () => {

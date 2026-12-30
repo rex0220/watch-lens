@@ -31,17 +31,18 @@ export async function showShared(start: Start & { readonly hash: string }): Prom
   show(start, await readAddress());
 }
 
-/** address を、main.tsx と同じように開く。`?demo` を読むのは、このときだけ（DEM-10）。機構の入った URL なら、読み終えてから始まる */
-export function openPage(address: string, language: Language = 'ja'): void {
+/** address を、main.tsx と同じように開く。`?demo` を読むのは、このときだけ（DEM-10）。機構の入った URL なら、読み終えてから始まる。early は、アドレスを読んでから、画面が `#` の後ろを聞き始めるまでに起きること */
+export function openPage(address: string, language: Language = 'ja', early = (): void => {}): void {
   localStorage.setItem('watch-lens-language', language);
   history.replaceState(null, '', address);
-  openAddress((given, demo) =>
+  openAddress((given, demo, hash) => {
+    early();
     render(
       <StrictMode>
-        <App given={given} demo={demo} />
+        <App given={given} demo={demo} hash={hash} />
       </StrictMode>,
-    ),
-  );
+    );
+  });
 }
 
 /** ボタンの名前。頭の「▶ 」「⏸ 」は省く。ストップウォッチのボタンは、3 つの名前を重ねて、幅をそろえてあるので、見えているものだけを読む */

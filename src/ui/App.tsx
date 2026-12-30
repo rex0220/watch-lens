@@ -32,8 +32,8 @@ import { ShareButton } from './panels/ShareButton';
 type Others = Readonly<Partial<Record<'own' | 'shared', Machine>>>;
 const withMachine = (others: Others, machine: Machine): Others => (machine.source.kind === 'model' ? others : { ...others, [machine.source.kind]: machine });
 
-/** 画面の全体（docs/architecture.md 5.10・5.14・5.17・5.22）。「学ぶ」と「試す」には、「1 画面」と「全部並べる」の 2 つの配置がある。given は、機構の入った URL から始めるときに、読み終えたもの。demo は、`?demo` で開いたときに、頼まれたこと（5.23） */
-export function App({ given, demo: asked = null }: { readonly given?: Arrival; readonly demo?: Asked | null }) {
+/** 画面の全体（docs/architecture.md 5.10・5.14・5.17・5.22）。「学ぶ」と「試す」には、「1 画面」と「全部並べる」の 2 つの配置がある。given は、機構の入った URL から始めるときに、読み終えたもの。demo は、`?demo` で開いたときに、頼まれたこと（5.23）。hash は、given を読んだときの、アドレスの `#` から後ろ */
+export function App({ given, demo: asked = null, hash = location.hash }: { readonly given?: Arrival; readonly demo?: Asked | null; readonly hash?: string }) {
   const [language, setLanguage] = useLanguage();
   const [first] = useState(() => given ?? firstArrival());
   const [machine, setMachine] = useState<Machine>(first.machine);
@@ -111,7 +111,7 @@ export function App({ given, demo: asked = null }: { readonly given?: Arrival; r
       open(sampleMovement(id), { live: true, timed: true });
     },
   });
-  const leaveAddress = useAddressChange(demo.stop, change);
+  const leaveAddress = useAddressChange(hash, demo.stop, change);
   const startDemo = (): void => {
     leaveAddress();
     demo.start(machine.source.kind === 'model' ? machine.source.id : null);

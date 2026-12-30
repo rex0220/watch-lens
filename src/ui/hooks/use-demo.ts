@@ -124,7 +124,7 @@ export function useDemo({ picture, machine, asked, onView, onModel }: DemoOption
     (next: Interval): void => {
       remember('demo', String(next));
       setChosen(next);
-      counter.restart();
+      counter.restart(performance.now());
     },
     [counter],
   );
@@ -133,7 +133,8 @@ export function useDemo({ picture, machine, asked, onView, onModel }: DemoOption
   useEffect(() => {
     if (!on) return;
     return runner.follow((drawn: Drawn) => {
-      const { share, next } = counter.draw(drawn, latest.current.interval);
+      // 隠れている間に描いても、追い付いている途中と同じに、間隔には数えない
+      const { share, next } = counter.draw(document.hidden ? { ...drawn, behind: true } : drawn, latest.current.interval);
       if (share !== null) {
         front.current?.style.setProperty('opacity', String(share));
         back.current?.style.setProperty('opacity', String(1 - share));
@@ -149,23 +150,22 @@ export function useDemo({ picture, machine, asked, onView, onModel }: DemoOption
   const leaving = trail === null || trail.picture.runner === runner ? null : trail.picture.runner;
   useEffect(() => leaving?.attach(nothing), [leaving]);
 
-  // 画面を隠したときと、「動きを減らす」設定に変わったときは、残像をその場で捨てる
+  // 画面を隠したときと、「動きを減らす」設定に変わったときは、残像をその場で捨てる。隠していた時間は、戻した時にも切り離す
   useEffect(() => {
     if (!on) return;
     const calm = matchMedia('(prefers-reduced-motion: reduce)');
     const settle = (): void => {
       if (calm.matches) clear();
     };
-    const hide = (): void => {
-      if (!document.hidden) return;
-      counter.hide();
-      clear();
+    const see = (): void => {
+      counter.pause();
+      if (document.hidden) clear();
     };
     calm.addEventListener('change', settle);
-    document.addEventListener('visibilitychange', hide);
+    document.addEventListener('visibilitychange', see);
     return () => {
       calm.removeEventListener('change', settle);
-      document.removeEventListener('visibilitychange', hide);
+      document.removeEventListener('visibilitychange', see);
     };
   }, [on, counter, clear]);
 

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { sampleMovement } from '../src/samples';
 import { DEMO_IDS } from '../src/ui/model/demo';
 import { createPlayer, type Player } from '../src/ui/model/player';
+import { soundsIn, type StrikeKind } from '../src/ui/model/sounds';
 import { VOICES } from '../src/ui/sound/voices';
 import { type Booked, type Box, EDGE, levelAt, pending, play, start } from './silent-sound';
 
@@ -32,6 +33,22 @@ describe('時計が替わるときの、音の引き渡し（DEM-06・AD-55）',
       return false;
     });
   const DELAYS = [0, 0.05, 0.2, 0.3];
+  /** 決まった 1 ビートの長さ（秒）。クオーツは 1 秒。針を合わせた直後の、半端な長さは使わない */
+  const beatOf = (id: (typeof DEMO_IDS)[number]): number => {
+    const movement = sampleMovement(id);
+    return movement.kind === 'quartz' ? 1 : 3600 / movement.beatsPerHour;
+  };
+  /** 時計 player から、音の時計の時刻 from から until までに鳴り始めるはずの音。予約のしくみ（schedule.ts）を通さず、ビートを順にたどって求める */
+  const due = (player: Player, from: number, until: number, delay: number): readonly (readonly [StrikeKind, number])[] => {
+    const found: (readonly [StrikeKind, number])[] = [];
+    let start = from - player.seconds - delay;
+    for (const { beat } of player.coming()) {
+      if (start > until) break;
+      for (const { kind, at } of soundsIn(beat)) if (start + at >= from && start + at < until) found.push([kind, start + at]);
+      start += beat.seconds;
+    }
+    return found;
+  };
 
   it.each(VOICES)('%s: 次の時計の最初の音より後に、前の時計の音は聞こえない。間は、2 つの時計の 1 ビートの和まで', (voice) => {
     for (const [index, id] of DEMO_IDS.entries()) {
@@ -41,17 +58,23 @@ describe('時計が替わるときの、音の引き渡し（DEM-06・AD-55）',
           const box = start(delay, RATE);
           box.ticker.choose(voice);
           const first = live(id, 0);
-          const longest = [first, live(next, 0)].reduce((sum, { beat }) => sum + beat!.seconds, 0);
+          const longest = beatOf(id) + beatOf(next);
           // 1 ビートの中の、いろいろな時に替える
           const seconds = 1.5 + (moment * longest) / 12;
           play(first, box, seconds);
           const known = box.log.booked.length;
+          const { now } = box.log;
           const second = live(next, seconds * 1000);
+          const wanted = due(live(next, seconds * 1000), now, now + 2.4, delay);
           box.ticker.follow(second, true);
           play(second, box, 2.5);
           const { before, after } = split(box, known);
           expect([id, delay, moment, leaks(before, after[0]!.at)]).toEqual([id, delay, moment, false]);
           expect(after[0]!.at - before.at(-1)!.at).toBeLessThanOrEqual(longest);
+          // 初めの音から、抜けも重なりも無い
+          const heard = after.filter(({ at }) => at < now + 2.4);
+          expect([id, delay, moment, heard.map(({ voice }) => voice.split('/')[1])]).toEqual([id, delay, moment, wanted.map(([kind]) => kind)]);
+          expect(Math.max(...heard.map(({ at }, i) => Math.abs(at - wanted[i]![1])))).toBeLessThan(0.001);
           expect(after.every((each) => levelAt(each.volume, each.at) === 1)).toBe(true); // 次の時計の音は、小さくしない
           expect(box.log.volumes.filter(({ connected }) => connected)).toHaveLength(1);
         }
