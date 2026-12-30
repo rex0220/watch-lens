@@ -214,6 +214,24 @@ describe('`?demo` で開く（DEM-10）', () => {
     expect(names).not.toContain(model());
   });
 
+  it('読んだ後に、同じ移動の知らせが遅れて届いても、もう一度は読まない。その間の操作が、戻されない', async () => {
+    show();
+    choose('low-beat-1');
+    const hash = await shared();
+    cleanup();
+    openPage('/?demo', 'ja', () => history.replaceState(null, '', `/?demo${hash}`));
+    expect([isLearning(), model()]).toEqual([true, names[2]]);
+    press(t.modes.enjoy);
+    visit(`?demo${hash}`);
+    expect([isLearning(), model()]).toEqual([false, names[2]]);
+    // ほかのモデルを選んで、アドレスから消えた後も同じ。それから同じ URL へ移れば、また読む
+    choose('small-second-1');
+    visit('?demo');
+    expect([isLearning(), model()]).toEqual([false, names[0]]);
+    visit(`?demo${hash}`);
+    expect([isLearning(), model()]).toEqual([true, names[2]]);
+  });
+
   it('止めても、モデルを選んでも、アドレスの `?demo` は残る。前に開いた `#` の後ろだけを消す', async () => {
     openPage('/?a=1&demo=15');
     frame(0);

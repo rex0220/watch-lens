@@ -192,15 +192,18 @@ describe('重ねて替える（DEM-04）', () => {
   });
 
   // 10 分なら 1 回の描画で追い付き、0.6 秒なら追い付く途中にならない
-  it.each([0, 1, 80].flatMap((count) => [600, 600_000].map((wait) => [count, wait] as const)))('画面を隠している間は、描画が %i 回届いても、間隔に数えない。戻った %i ミリ秒後の描画から、残りを数える', (count, wait) => {
+  it.each([0, 1, 80].flatMap((count) => [600, 600_000].flatMap((wait) => ['知らせ', '描画'].map((first) => [count, wait, first] as const))))('画面を隠している間は、描画が %i 回届いても、間隔に数えない。戻った %i ミリ秒後の描画から、残りを数える（%sが先に届く）', (count, wait, first) => {
     begin();
     run(10 - FADE);
     const now = place();
     hide(true);
     for (let i = 0; i < count; i += 1) frame(250);
     expect([place(), sheets().length]).toEqual([now, 1]);
-    hide(false);
+    if (first === '描画') vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    else hide(false);
     frame(wait);
+    if (first === '描画') hide(false);
+    frame(0);
     run(4.75);
     expect(place()).toEqual(now);
     run(0.25);
@@ -588,16 +591,16 @@ describe('止める（DEM-08）', () => {
   });
 
   /** 要素、離したときにブラウザーが届けるもの、その結果 */
-  const uses: Readonly<Record<string, readonly [find: () => HTMLElement, finish: (target: HTMLElement) => void, read: () => unknown]>> = {
-    音: [() => button(enjoy.sound), (target) => fireEvent.click(target), () => [button(enjoy.sound).getAttribute('aria-pressed'), localStorage.getItem('watch-lens-sound')]],
-    音の種類: [() => control(enjoy.voice), (target) => fireEvent.change(target, { target: { value: VOICES[2]! } }), () => [control(enjoy.voice).value, localStorage.getItem('watch-lens-voice')]],
-    全画面: [() => fullButton(), (target) => fireEvent.click(target), () => fullscreen.element !== null],
-    間隔: [() => control(enjoy.interval), (target) => fireEvent.change(target, { target: { value: '60' } }), () => [control(enjoy.interval).value, localStorage.getItem('watch-lens-demo')]],
-    デモ: [() => button(enjoy.demo), (target) => fireEvent.click(target), isOn],
+  const uses: Readonly<Record<string, readonly [find: () => HTMLElement, finish: (target: HTMLElement) => void, read: () => unknown, done: unknown]>> = {
+    音: [() => button(enjoy.sound), (target) => fireEvent.click(target), () => [button(enjoy.sound).getAttribute('aria-pressed'), localStorage.getItem('watch-lens-sound')], ['true', 'on']],
+    音の種類: [() => control(enjoy.voice), (target) => fireEvent.change(target, { target: { value: VOICES[2]! } }), () => [control(enjoy.voice).value, localStorage.getItem('watch-lens-voice')], [VOICES[2], VOICES[2]]],
+    全画面: [() => fullButton(), (target) => fireEvent.click(target), () => fullscreen.element !== null, true],
+    間隔: [() => control(enjoy.interval), (target) => fireEvent.change(target, { target: { value: '60' } }), () => [control(enjoy.interval).value, localStorage.getItem('watch-lens-demo')], ['60', '60']],
+    デモ: [() => button(enjoy.demo), (target) => fireEvent.click(target), isOn, false],
   };
   const spans = { 場面: [10, 8], モデル: [70, 8] } as const;
   const held = Object.entries(uses).flatMap(([name, use]) => Object.entries(spans).map(([what, span]) => [name, what, use, span] as const));
-  it.each(held)('「%s」を押している間に%sが替わっても、離すと、そのとおりに効く', (name, _, [find, finish, read], [before, across]) => {
+  it.each(held)('「%s」を押している間に%sが替わっても、離すと、そのとおりに効く', (name, _, [find, finish, read, done], [before, across]) => {
     vi.stubGlobal('AudioContext', function Context() {
       return silent(0, 4000).open();
     });
@@ -613,7 +616,8 @@ describe('止める（DEM-08）', () => {
     const now = place();
     finger('pointerUp', target);
     finish(target);
-    expect(read()).not.toEqual(was);
+    expect(was).not.toEqual(done);
+    expect(read()).toEqual(done);
     expect([isOn(), place(), find() === target, document.activeElement === target]).toEqual([name !== 'デモ', now, true, true]);
   });
 
@@ -640,7 +644,7 @@ describe('止める（DEM-08）', () => {
     // 機構の無い URL は、すぐに開く
     cleanup();
     begin();
-    visit('');
+    visit('#v=1&m=small-second-1&beat=8');
     expect(document.querySelector('main[aria-label="時計を眺める"]')).toBeNull();
     run(100, 1000);
     expect(model()).toBe(names[0]);

@@ -135,6 +135,8 @@ export function useDemo({ picture, machine, asked, onView, onModel }: DemoOption
     return runner.follow((drawn: Drawn) => {
       // 隠れている間に描いても、追い付いている途中と同じに、間隔には数えない
       const { share, next } = counter.draw(document.hidden ? { ...drawn, behind: true } : drawn, latest.current.interval);
+      // 戻した知らせより先に描画が届いても、隠していた時間を数えない
+      if (document.hidden) counter.pause();
       if (share !== null) {
         front.current?.style.setProperty('opacity', String(share));
         back.current?.style.setProperty('opacity', String(1 - share));

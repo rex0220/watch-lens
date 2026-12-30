@@ -84,7 +84,12 @@ export function usePacked(machine: Machine): Packed {
 export function useAddressChange(opened: string, onLeave: () => void, onChange: (arrival: Arrival) => void): () => void {
   /** 読み込みの番号。いちばん新しいものの結果だけを使う。アドレスの文字では、A → B → A と移ったときに見分けられない */
   const asked = useRef(0);
+  /** いまの画面を作るために読んだ、アドレスの `#` から後ろ。同じものは、読み直さない。聞き始める前に変わっていても、知らせが遅れて届いても、1 つの移動では 1 度だけ読む */
+  const seen = useRef(opened);
   const listen = useCallback((): void => {
+    const { hash } = location;
+    if (hash === seen.current) return;
+    seen.current = hash;
     const turn = (asked.current += 1);
     onLeave();
     const read = readAddress();
@@ -94,16 +99,15 @@ export function useAddressChange(opened: string, onLeave: () => void, onChange: 
         if (turn === asked.current) onChange(arrival);
       });
   }, [onLeave, onChange]);
-  /** 聞き始めたときに、アドレスがこれと違っていたら、聞く前に変わっている。1 度だけ見る */
-  const seen = useRef<string | null>(opened);
   useEffect(() => {
-    if (seen.current !== null && location.hash !== seen.current) listen();
-    seen.current = null;
+    // 聞く前に変わっていたら、いま読む
+    listen();
     addEventListener('hashchange', listen);
     return () => removeEventListener('hashchange', listen);
   }, [listen]);
   return useCallback((): void => {
     asked.current += 1;
     if (location.hash !== '') history.replaceState(null, '', location.pathname + location.search);
+    seen.current = '';
   }, []);
 }

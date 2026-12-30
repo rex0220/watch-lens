@@ -214,7 +214,7 @@ describe('開いた後に `#` が変わったとき（SHR-01・SHR-03）', () =>
       frame();
     },
     ストップウォッチ: () => {
-      choose('stopwatch-1');
+      if (![...document.querySelectorAll('select')].some(({ value }) => value === 'stopwatch-1')) choose('stopwatch-1');
       press('試す'); // 選べないわけが出る
       press('スタート');
       frame();
@@ -275,6 +275,8 @@ describe('開いた後に `#` が変わったとき（SHR-01・SHR-03）', () =>
 
   describe('図を押している間に変わったら、前の画面で始めた操作は、そこで終わる', () => {
     /** 立体で、二番車を選んだ、小秒針の時計 */
+    /** 並べ方だけが違う、同じ時計の URL。アドレスが変わらなければ、ブラウザーは知らせを出さない */
+    const again = (hash: string): string => `#pick=body-2&${hash.slice(1).replace('&pick=body-2', '')}`;
     const small = async (): Promise<string> => {
       show();
       press(watch.stances.solid);
@@ -302,7 +304,7 @@ describe('開いた後に `#` が変わったとき（SHR-01・SHR-03）', () =>
       release(figure());
       expectSame(screen(), seen);
       finger('pointerDown', partOf('body-2'));
-      visit(hash); // 同じ時計を、もう一度開く
+      visit(again(hash)); // 同じ時計を、もう一度開く
       release(partOf('body-2'));
       expectSame(screen(), seen);
       // 前の時計で、離し終えた部品も残らない（指やマウスを使わない押し方では、クリックだけが届く）
@@ -325,7 +327,7 @@ describe('開いた後に `#` が変わったとき（SHR-01・SHR-03）', () =>
       finger('pointerMove', figure(), 130);
       const pulled = await shared();
       expect(pulled).not.toBe(hash);
-      visit(hash);
+      visit(again(hash));
       finger('pointerMove', figure(), 160);
       expect(await shared()).toBe(hash);
       release(figure());
@@ -370,12 +372,15 @@ describe('開いた後に `#` が変わったとき（SHR-01・SHR-03）', () =>
     });
   });
 
-  it.each(Object.entries(others))('%s: `#` の後ろが無くなったら（ブラウザーの「戻る」など）、初めの画面になる。知らせも残らない', async (_name, before) => {
+  it.each(Object.entries(others))('%s: `#` の後ろが無くなったら（ブラウザーの「戻る」など）、初めの画面になる。知らせも残らない', async (name, before) => {
     show();
     const first = screen();
     const hash = await shared();
+    // モデルを選ぶと `#` の後ろは消えるので、ストップウォッチは、その URL から始める
+    if (name === 'ストップウォッチ') choose('stopwatch-1');
+    const from = await shared();
     cleanup();
-    show();
+    show({ hash: from });
     before();
     visit('');
     expect([location.hash, button('Pause').disabled, document.querySelector('[role="alert"]')]).toEqual(['', true, null]);
