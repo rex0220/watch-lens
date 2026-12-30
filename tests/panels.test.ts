@@ -13,6 +13,7 @@ import { DialFace } from '../src/ui/panels/DialParts';
 import { EnjoyScreen } from '../src/ui/panels/EnjoyScreen';
 import { MeterValues } from '../src/ui/panels/MetersPanel';
 import { StagePanel } from '../src/ui/panels/StagePanel';
+import { stillDemo } from './still-demo';
 
 // 画面の部品を HTML にして確かめる（付録 B.21）。操作と描画の時刻は通らないので、それらは Chrome で確かめる。
 
@@ -35,9 +36,10 @@ const handle = (player: MechanicalPlayer) => ({ player, act: nothing, sync: noth
 const stagePanel = (player: MechanicalPlayer): string => renderToStaticMarkup(createElement(StagePanel, handle(player)));
 /** 「眺める」。向きを変える動きは使わない。全画面かどうかを初めに調べるので、その間だけ代わりを置く */
 const enjoyScreen = (player: MechanicalPlayer): string => {
+  const turn = createTurn(FRONT);
   vi.stubGlobal('document', { fullscreenElement: null });
   try {
-    return renderToStaticMarkup(createElement(EnjoyScreen, { ...handle(player), view: 'skeleton', onView: nothing, turn: createTurn(FRONT), onLab: nothing, machine: 'model' }));
+    return renderToStaticMarkup(createElement(EnjoyScreen, { ...handle(player), view: 'skeleton', onView: nothing, turn, onLab: nothing, other: ja, demo: stillDemo(player, { turn, text: ja }), onDemo: nothing }));
   } finally {
     vi.unstubAllGlobals();
   }

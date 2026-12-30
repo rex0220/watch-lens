@@ -1,12 +1,13 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useReducer, useState } from 'react';
 import type { Movement, Pose } from '../../engine';
+import type { Drawn } from '../model/demo';
 import { createPace, type Pace } from '../model/pace';
 import { createPlayer, type MechanicalPlayer, type Opening, type Player, type QuartzPlayer } from '../model/player';
 
 // ブラウザーの描画の時刻と、再生の状態（model/player.ts）をつなぐ。
 // 動く部品は、描画のたびに React を通さず書き換える（AD-14）。文字と表は、Run の間は毎秒 10 回まで描き直す。
 // 現在時刻を読むのは、このファイルだけ（ENG-02・5.4）。
-// 時計を進める描画の輪は、再生の状態ごとに 1 つの値（runner）に持つ（AD-52）。画面につないでいるのは、いつも 1 つだけ。
+// 時計を進める描画の輪は、再生の状態ごとに 1 つの値（runner）に持つ（AD-52）。画面につないでいるのは、ふだんは 1 つだけで、デモでモデルが替わる間だけ、前の時計も続けて動かす。
 
 /** Run の間に、文字と表を描き直す間隔（ミリ秒） */
 const REFRESH_INTERVAL = 100;
@@ -53,7 +54,7 @@ const timeOfDay = (now: number): number => {
 };
 
 /** 1 つの再生の状態と、それを進める描画の輪（AD-52） */
-interface Runner {
+export interface Runner {
   readonly player: Player;
   readonly pace: Pace;
   readonly watch: Watch;
@@ -62,12 +63,15 @@ interface Runner {
   readonly start: () => void;
   /** 画面につなぎ、動いていれば輪を始める。refresh は、文字と表を描き直す関数。戻り値は、離す関数で、描画の予約も捨てる */
   readonly attach: (refresh: () => void) => () => void;
+  /** 描画のたびに、時計を進めて描いた後に 1 度だけ知らせる。知らせる相手は 1 つ。戻り値は、やめる関数 */
+  readonly follow: (tell: (drawn: Drawn) => void) => () => void;
 }
 
 function createRunner(player: Player, pace: Pace): Runner {
   const draws = new Set<Draw>();
   let frame = 0;
   let refresh: (() => void) | null = null;
+  let tell: ((drawn: Drawn) => void) | null = null;
 
   const draw = (operated: boolean): void => {
     const { pose } = player;
@@ -79,6 +83,7 @@ function createRunner(player: Player, pace: Pace): Runner {
     pace.start(shown);
     const next = (now: number): void => {
       const deadline = performance.now() + BUDGET;
+      const { behind } = player;
       pace.draw(Date.now(), now, () => performance.now() < deadline);
       draw(false);
       const stopped = !player.moving;
@@ -89,6 +94,8 @@ function createRunner(player: Player, pace: Pace): Runner {
         refresh?.();
       }
       frame = stopped ? 0 : requestAnimationFrame(next);
+      // 次の予約の後に知らせる。知らせを受けて、この輪が画面から離されることもある
+      tell?.({ at: now, behind: behind || player.behind, stopped: player.stopped !== null });
     };
     frame = requestAnimationFrame(next);
   };
@@ -112,10 +119,16 @@ function createRunner(player: Player, pace: Pace): Runner {
         frame = 0;
       };
     },
+    follow: (given) => {
+      tell = given;
+      return () => {
+        if (tell === given) tell = null;
+      };
+    },
   };
 }
 
-export function usePlayer(first: () => { readonly movement: Movement; readonly opening?: Opening | undefined }): PlayerHandle {
+export function usePlayer(first: () => { readonly movement: Movement; readonly opening?: Opening | undefined }): PlayerHandle & { readonly runner: Runner } {
   const [runner, setRunner] = useState((): Runner => {
     const { movement, opening } = first();
     const made = createPlayer(movement, { opening });
@@ -164,5 +177,5 @@ export function usePlayer(first: () => { readonly movement: Movement; readonly o
     return () => calm.removeEventListener('change', apply);
   }, [player, act]);
 
-  return { player, act, sync, watch, open };
+  return { player, act, sync, watch, open, runner };
 }

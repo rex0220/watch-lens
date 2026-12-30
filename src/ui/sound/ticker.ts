@@ -9,6 +9,8 @@ import { type Voice, wave } from './voices';
 const SHIFT = 0.03;
 /** 鳴り始めるまでの時間がこれより短い音は、もう鳴ったものとみなし、止めない（秒）。音はまとめて作られるので、調べてから止めるまでの間に鳴り始めることがある */
 const EDGE = 0.02;
+/** 前の時計の音を、次の時計の最初の音の手前で消す長さ（秒） */
+const SOFT = 0.01;
 
 /** 種類 1 つぶんの、鳴らせる音。鍵は、入りヅメの側（0）か出ヅメの側（1）かと、3 つの音のどれか */
 const buffersOf = (context: AudioContext, voice: Voice): ReadonlyMap<string, AudioBuffer> =>
@@ -28,7 +30,7 @@ export interface Ticker {
   unlock(): void;
   /** 音の種類を替える。予約してある、まだ鳴っていない音は、同じ時刻の新しい音に差し替える */
   choose(voice: Voice): void;
-  /** 描画のたびに呼ぶ。動いていれば、少し先までの音を予約する。operated なら、予約を取り消してからにする */
+  /** 描画のたびに呼ぶ。動いていれば、少し先までの音を予約する。operated なら、予約を取り消してからにする。時計が替わったら、前の時計の音は、次の時計の最初の音までに消す（AD-55） */
   follow(player: Player, operated: boolean): void;
   /** まだ鳴っていない音を取り消す */
   cancel(): void;
@@ -41,6 +43,10 @@ export function createTicker(open: () => AudioContext = () => new AudioContext()
   let context: AudioContext | null = null;
   let voice: Voice = 'wrist';
   let buffers: ReadonlyMap<string, AudioBuffer> = new Map();
+  /** いまの時計の音を通す、音量の部品。まだ何も予約していなければ null */
+  let volume: GainNode | null = null;
+  /** 前の時計の、音量の部品と、0 になる時刻。まだ決めていなければ Infinity */
+  const leaving = new Map<GainNode, number>();
   /** 予約した音の、鳴らし始める時刻と通し番号と、buffers の鍵 */
   const waiting = new Map<AudioBufferSourceNode, { readonly at: number; readonly order: number; readonly key: string }>();
   /** 鳴らし始めた、最後の音の通し番号。遅れの大きい出力先では、図より先に鳴らし始めるので、予約し直すときに二度鳴らさない */
@@ -66,13 +72,28 @@ export function createTicker(open: () => AudioContext = () => new AudioContext()
   const book = (audio: AudioContext, at: number, order: number, key: string): void => {
     const node = audio.createBufferSource();
     node.buffer = buffers.get(key) ?? null;
-    node.connect(audio.destination);
+    if (volume === null) {
+      volume = audio.createGain();
+      volume.connect(audio.destination);
+    }
+    node.connect(volume);
     node.onended = () => {
       // 取り消した音と、差し替えた音は、もう waiting に無い
       if (waiting.delete(node)) started = Math.max(started, order);
     };
     waiting.set(node, { at, order, key });
     node.start(at);
+  };
+  /** 残っている前の時計の音を、at までに消す。もっと早く消えるものは、そのままにする */
+  const hush = (audio: AudioContext, at: number): void => {
+    for (const [each, end] of leaving) {
+      if (end <= at) continue;
+      const from = Math.max(audio.currentTime, at - SOFT);
+      each.gain.cancelScheduledValues(0);
+      each.gain.setValueAtTime(Math.min(1, (end - from) / SOFT), from); // 消え始めていたら、その音量から
+      each.gain.linearRampToValueAtTime(0, at);
+      leaving.set(each, at);
+    }
   };
   return {
     unlock() {
@@ -110,6 +131,15 @@ export function createTicker(open: () => AudioContext = () => new AudioContext()
       const silent = audio === null || audio.state !== 'running';
       const changed = player !== followed;
       if (operated || changed || !running || behind) cancel();
+      if (changed && volume !== null) {
+        leaving.set(volume, Infinity);
+        volume = null;
+      }
+      for (const [each, end] of leaving) {
+        if (audio === null || audio.currentTime <= end) continue;
+        each.disconnect();
+        leaving.delete(each);
+      }
       // 前のビートへ戻した後や、時計を作り直した後や、ストップウォッチを同じビートから始め直した後は、同じところをもう一度鳴らしてよい。止めただけなら、鳴らし始めた音はもう鳴らさない。
       // ビートの中の割合は見ない。巻くとビートの長さが変わり、戻していなくても少し減ることがある
       if (changed || record.state.beat < reached || pushes !== pushed) started = -1;
@@ -126,11 +156,15 @@ export function createTicker(open: () => AudioContext = () => new AudioContext()
       for (const { beat: count, kind, at } of strikes) {
         const order = count * STRIKES.length + STRIKES.indexOf(kind);
         if (order <= started) continue;
+        hush(audio, at);
         book(audio, at, order, `${count % 2}/${kind}`);
       }
     },
     close() {
       cancel();
+      for (const each of [...leaving.keys(), ...(volume === null ? [] : [volume])]) each.disconnect();
+      leaving.clear();
+      volume = null;
       void context?.close();
       context = null;
     },

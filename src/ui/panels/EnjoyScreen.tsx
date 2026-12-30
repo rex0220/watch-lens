@@ -1,20 +1,19 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Text } from '../../text';
+import type { Demo } from '../hooks/use-demo';
 import { type Turn, useShown } from '../hooks/use-orbit';
 import type { PlayerHandle } from '../hooks/use-player';
 import { useTicker } from '../hooks/use-ticker';
+import { INTERVALS, intervalOf } from '../model/demo';
 import { faultNames } from '../model/lab';
 import { trialNames } from '../model/trial';
-import { ENJOY_LAYERS, ENJOY_SPREAD_LAYERS, ENJOY_VIEWS, type EnjoyView } from '../model/look';
+import { ENJOY_VIEWS, type EnjoyView } from '../model/look';
 import { type Voice, VOICES } from '../sound/voices';
-import { Button, Choices } from './Button';
-import { CloseupFigure } from './CloseupFigure';
-import { FigurePair } from './FigurePair';
+import { Button, Choices, Even } from './Button';
+import { EnjoyFigure } from './EnjoyFigure';
 import { FigureNote, OrbitControls, StanceChoice } from './OrbitControls';
 import { SpeedSelect } from './SpeedSelect';
 import { StopwatchButton } from './StopwatchButton';
-import { WatchFigure } from './WatchFigure';
-import { WatchView } from './WatchView';
 import { WhirlNote } from './WhirlNote';
 
 interface EnjoyScreenProps extends PlayerHandle {
@@ -22,13 +21,16 @@ interface EnjoyScreenProps extends PlayerHandle {
   readonly onView: (view: EnjoyView) => void;
   readonly turn: Turn;
   readonly text: Text;
-  /** 図の `key`。機構が替わったら、図の中で覚えているものを、初めに戻す（5.22）。全画面のままにするので、画面の全体は作り直さない */
-  readonly machine: string;
+  /** もう片方の種類（機械式かクオーツ）の時計の文。欄の幅をそろえるのに使う */
+  readonly other: Text;
+  readonly demo: Demo;
+  /** デモを始める */
+  readonly onDemo: () => void;
   /** 「試す」へ移る。故障か、実験の知らせを押したとき */
   readonly onLab: () => void;
 }
 
-const LAYER_SETS = { usual: ENJOY_LAYERS, spread: ENJOY_SPREAD_LAYERS } as const;
+const SELECT = 'rounded border border-line bg-raised px-2 py-1.5 text-sm text-ink';
 
 /** 全画面かどうか。Esc で抜けたときも合わせる。 */
 function useFullscreen(): boolean {
@@ -45,8 +47,35 @@ function useFullscreen(): boolean {
   return full;
 }
 
-/** 「眺める」（UI-11）: 解説と数値を隠し、時計を画面いっぱいに出す。 */
-export function EnjoyScreen({ player, act, sync, watch, view, onView, turn, text, machine, onLab }: EnjoyScreenProps) {
+interface WindButtonProps {
+  /** 巻くゼンマイの無い、クオーツか */
+  readonly absent: boolean;
+  readonly disabled: boolean;
+  readonly onClick: () => void;
+  readonly children: string;
+}
+
+/** 「1 巻き巻く」。クオーツでは、同じ幅を空けて、並びを変えない（AD-54）。ここにフォーカスがあるままクオーツに替わったら、離れるまで、選べない見た目で残す（DEM-11）。 */
+function WindButton({ absent, disabled, onClick, children }: WindButtonProps) {
+  const button = useRef<HTMLButtonElement>(null);
+  const [kept, setKept] = useState(!absent);
+  useLayoutEffect(() => setKept(!absent || (button.current !== null && document.activeElement === button.current)), [absent]);
+  if (absent && !kept) {
+    return (
+      <div aria-hidden inert className="invisible flex">
+        <Button onClick={onClick}>{children}</Button>
+      </div>
+    );
+  }
+  return (
+    <Button ref={button} disabled={disabled && !absent} fixed={absent} onClick={onClick} {...(absent ? { onBlur: () => setKept(false) } : {})}>
+      {children}
+    </Button>
+  );
+}
+
+/** 「眺める」（UI-11）: 解説と数値を隠し、時計を画面いっぱいに出す。操作の欄は、機構の種類と見え方によらず、同じ並びにする（AD-54）。 */
+export function EnjoyScreen({ player, act, sync, watch, view, onView, turn, text, other, demo, onDemo, onLab }: EnjoyScreenProps) {
   const sound = useTicker(true, watch);
   const full = useFullscreen();
   const [turning, setTurning] = useState(false);
@@ -81,7 +110,12 @@ export function EnjoyScreen({ player, act, sync, watch, view, onView, turn, text
   const switchFullscreen = (): void => {
     (full ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {});
   };
-  const shared = { movement, faults, text, className: 'block size-full min-h-0 min-w-0', selected: null, onSelect: null } as const;
+  const switchDemo = (): void => {
+    if (demo.on) return demo.stop();
+    setTurning(false);
+    onDemo();
+  };
+  const views = (names: Text, label: string | null) => <Choices label={label} current={view} choices={ENJOY_VIEWS.map((key) => ({ key, label: names.watch.views[key] }))} onChoose={onView} />;
   return (
     <>
       <section aria-label={t.title} className="flex flex-wrap items-center gap-2 border border-t-0 border-line bg-panel px-4 py-2">
@@ -97,44 +131,60 @@ export function EnjoyScreen({ player, act, sync, watch, view, onView, turn, text
             {t.sync}
           </Button>
         )}
-        {player.kind === 'quartz' ? null : (
-          <Button disabled={behind} onClick={wind}>
-            {t.wind}
-          </Button>
-        )}
-        <SpeedSelect player={player} act={act} text={text} />
-        <Choices label={text.watch.view} current={view} choices={ENJOY_VIEWS.map((key) => ({ key, label: text.watch.views[key] }))} onChoose={onView} />
-        <StanceChoice turn={turn} flat={flat} text={text} />
-        {solid ? (
-          <button type="button" aria-expanded={turning} onClick={() => setTurning(!turning)} className="rounded border border-line px-3 py-1.5 text-sm font-semibold text-ink hover:bg-raised">
-            {text.watch.orbit.open}
-          </button>
-        ) : null}
+        <WindButton absent={player.kind === 'quartz'} disabled={behind} onClick={wind}>
+          {t.wind}
+        </WindButton>
+        <SpeedSelect player={player} act={act} even text={text} />
+        <Even spare={views(other, null)}>{views(text, text.watch.view)}</Even>
+        <StanceChoice turn={turn} flat={flat} focusable text={text} />
         <button
           type="button"
-          aria-pressed={sound.on}
-          title={enjoy.soundNote}
-          onClick={sound.toggle}
-          className={`rounded border px-3 py-1.5 text-sm font-semibold ${sound.on ? 'border-here bg-here/20 text-here underline underline-offset-4' : 'border-line text-ink hover:bg-raised'}`}
+          aria-disabled={!solid || undefined}
+          aria-expanded={solid && turning}
+          onClick={solid ? () => setTurning(!turning) : undefined}
+          className={`rounded border border-line px-3 py-1.5 text-sm font-semibold ${solid ? 'text-ink hover:bg-raised' : 'cursor-not-allowed text-faint'}`}
         >
-          {enjoy.sound}
+          {text.watch.orbit.open}
         </button>
-        <select
-          aria-label={enjoy.voice}
-          title={enjoy.voice}
-          value={sound.voice}
-          onChange={({ target }) => sound.choose(target.value as Voice)}
-          className="rounded border border-line bg-raised px-2 py-1.5 text-sm text-ink"
-        >
-          {VOICES.map((voice) => (
-            <option key={voice} value={voice}>
-              {enjoy.voices[voice]}
-            </option>
-          ))}
-        </select>
-        {document.fullscreenEnabled ? (
-          <Button onClick={switchFullscreen}>{full ? enjoy.leaveFullscreen : enjoy.fullscreen}</Button>
-        ) : null}
+        {/* 使っても、デモの切り替えを止めないもの（DEM-08） */}
+        <div data-demo-keep className="contents">
+          <button
+            type="button"
+            aria-pressed={sound.on}
+            title={enjoy.soundNote}
+            onClick={sound.toggle}
+            className={`rounded border px-3 py-1.5 text-sm font-semibold ${sound.on ? 'border-here bg-here/20 text-here underline underline-offset-4' : 'border-line text-ink hover:bg-raised'}`}
+          >
+            {enjoy.sound}
+          </button>
+          <select aria-label={enjoy.voice} title={enjoy.voice} value={sound.voice} onChange={({ target }) => sound.choose(target.value as Voice)} className={SELECT}>
+            {VOICES.map((voice) => (
+              <option key={voice} value={voice}>
+                {enjoy.voices[voice]}
+              </option>
+            ))}
+          </select>
+          {document.fullscreenEnabled ? <Button onClick={switchFullscreen}>{full ? enjoy.leaveFullscreen : enjoy.fullscreen}</Button> : null}
+          <Button pressed={demo.on} fixed={behind && !demo.on} note={enjoy.demoNote} onClick={switchDemo}>
+            {enjoy.demo}
+          </Button>
+          <select
+            aria-label={enjoy.interval}
+            title={enjoy.interval}
+            value={demo.interval}
+            onChange={({ target }) => {
+              const next = intervalOf(target.value);
+              if (next !== null) demo.choose(next);
+            }}
+            className={SELECT}
+          >
+            {INTERVALS.map((each) => (
+              <option key={each} value={each}>
+                {enjoy.intervals[each]}
+              </option>
+            ))}
+          </select>
+        </div>
         <span role="status" className="text-sm text-changed">
           {notice}
         </span>
@@ -153,14 +203,8 @@ export function EnjoyScreen({ player, act, sync, watch, view, onView, turn, text
         </section>
       ) : null}
       {/* つまみを開いて高さが足りなくなったら、図をつぶさずに、ページを送る */}
-      <main key={machine} aria-label={enjoy.label} className={`relative flex-1 py-2 ${solid && turning ? 'min-h-52' : 'min-h-0'}`}>
-        {view === 'both' ? (
-          <FigurePair watch={<WatchFigure {...shared} view="dial" layers={ENJOY_LAYERS} powered={false} />} closeup={<CloseupFigure {...shared} plain />} />
-        ) : view === 'escapement' ? (
-          <CloseupFigure {...shared} plain />
-        ) : (
-          <WatchView {...shared} view={view} layers={LAYER_SETS} turn={turn} powered={false} upright={false} />
-        )}
+      <main aria-label={enjoy.label} className={`relative flex-1 py-2 ${solid && turning ? 'min-h-52' : 'min-h-0'}`}>
+        <EnjoyFigure demo={demo} />
         <WhirlNote player={player} text={text} className="pointer-events-none absolute bottom-2 left-0" />
       </main>
     </>

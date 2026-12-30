@@ -12,15 +12,16 @@ interface StanceChoiceProps {
   readonly text: Text;
 }
 
-/** 「正面・立体・分解」（UI-12） */
-export function StanceChoice({ turn, flat, text: { watch: t } }: StanceChoiceProps) {
+/** 「正面・立体・分解」（UI-12）。focusable なら、選べないときも、フォーカスを受ける（「眺める」。AD-54） */
+export function StanceChoice({ turn, flat, focusable = false, text: { watch: t } }: StanceChoiceProps & { readonly focusable?: boolean }) {
   const stance = useShown(turn, (shown) => shown.stance);
   return (
     <Choices
       label={t.stance}
       current={flat ? 'front' : stance}
       choices={STANCES.map((key) => ({ key, label: t.stances[key] }))}
-      disabled={flat}
+      disabled={flat && !focusable}
+      fixed={flat && focusable}
       onChoose={(next) => turn.act((table) => table.enter(next, animated()))}
     />
   );

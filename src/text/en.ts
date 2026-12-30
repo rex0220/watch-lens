@@ -674,6 +674,11 @@ export const en: Text = {
     soundNote: 'The tone and volume are synthetic, not recorded or calculated.',
     fullscreen: 'Full screen',
     leaveFullscreen: 'Leave full screen',
+    demo: 'Demo',
+    demoNote:
+      'Shows the views and the models in turn. Each watch starts in its initial state, so the current history, faults and experiment settings are lost. Using anything other than the sound, full screen or interval controls stops the switching.',
+    interval: 'Switching interval',
+    intervals: { 15: 'every 15 s', 30: 'every 30 s', 60: 'every 60 s' },
   },
   share: {
     copy: 'Copy URL',

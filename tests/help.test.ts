@@ -319,7 +319,7 @@ describe('「見本」から「モデル」へ（HLP-08）', () => {
   });
 
   it('画面の「モデル」は、選ぶ時計だけを指す', () => {
-    const uses = ['button.notes.zero', 'controls.timing.reset', 'lab.renewNote', 'sample', 'share.problems.unknown-sample'];
+    const uses = ['button.notes.zero', 'controls.timing.reset', 'enjoy.demoNote', 'lab.renewNote', 'sample', 'share.problems.unknown-sample'];
     for (const language of languages) expect(written(TEXTS[language]).filter(([, text]) => /モデル|\bmodels?\b/i.test(text)).map(([path]) => path).sort()).toEqual(uses);
     for (const language of languages) expect(written(textsFor(language, 'quartz')).filter(([, text]) => /モデル|\bmodels?\b/i.test(text)).map(([path]) => path).sort()).toEqual(uses);
   });

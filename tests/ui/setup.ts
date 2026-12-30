@@ -29,6 +29,8 @@ export function resetClock(cost = 0): void {
   frames.clear();
   Object.assign(clock, { now: 0, spent: 0, cost });
 }
+/** 途中から、計算に使う時間を替える */
+export const setCost = (cost: number): void => void (clock.cost = cost);
 
 /** 全画面を使えるブラウザーか。使えるときは、頼めばすぐに全画面になる */
 export const fullscreen = { allowed: true, element: null as Element | null };
@@ -36,6 +38,14 @@ function setFullscreen(element: Element | null): Promise<void> {
   fullscreen.element = element;
   document.dispatchEvent(new Event('fullscreenchange'));
   return Promise.resolve();
+}
+
+/** 2 枚の図の色を足して重ねられるブラウザーか（`plus-lighter`） */
+export const blending = { allowed: true };
+/** 画面を隠すか、戻す（ほかのタブを見る、など） */
+export function hide(hidden: boolean): void {
+  Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+  act(() => void document.dispatchEvent(new Event('visibilitychange')));
 }
 
 /** 本物のブラウザーは、`<dialog>` の close を、閉じた後の別の仕事として届ける。ためておき、`deliverClose` で届ける */
@@ -60,6 +70,9 @@ beforeEach(() => {
   resetClock();
   copied.length = 0;
   Object.assign(fullscreen, { allowed: true, element: null });
+  blending.allowed = true;
+  Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
+  vi.stubGlobal('CSS', { supports: (property: string, value: string) => property === 'mix-blend-mode' && value === 'plus-lighter' && blending.allowed });
   vi.spyOn(performance, 'now').mockImplementation(() => clock.now + (clock.spent += clock.cost));
   vi.spyOn(Date, 'now').mockImplementation(() => TODAY + clock.now);
   vi.stubGlobal('requestAnimationFrame', (draw: FrameRequestCallback): number => {

@@ -32,6 +32,7 @@ import { StagePanel } from '../src/ui/panels/StagePanel';
 import { SoundValues } from '../src/ui/panels/TimegrapherPanel';
 import { WatchFigure } from '../src/ui/panels/WatchFigure';
 import { CLOCK_IDS } from './helpers';
+import { stillDemo } from './still-demo';
 
 // 「試す」の画面に出る値と文（LAB-01〜12、docs/architecture.md 5.17）
 
@@ -136,9 +137,10 @@ describe('故障の名前と、効き目（LAB-02・LAB-11）', () => {
 
   it('「眺める」では、故障の一覧を押せる形で出す。故障が無ければ、出さない', () => {
     const enjoy = (player: MechanicalPlayer): string => {
+      const turn = createTurn(FRONT);
       vi.stubGlobal('document', { fullscreenElement: null });
       try {
-        return html(EnjoyScreen, { ...handle(player), view: 'skeleton', onView: nothing, turn: createTurn(FRONT), onLab: nothing, machine: 'model' });
+        return html(EnjoyScreen, { ...handle(player), view: 'skeleton', onView: nothing, turn, onLab: nothing, other: ja, demo: stillDemo(player, { turn, text: ja }), onDemo: nothing });
       } finally {
         vi.unstubAllGlobals();
       }

@@ -37,13 +37,17 @@ function nameOf(element: Element): string {
   for (const hidden of seen.querySelectorAll('.invisible')) hidden.remove();
   return element.getAttribute('aria-label') ?? seen.textContent.trim().replace(/^[▶⏸] /, '');
 }
+/** 操作できない写しと残像（`inert`）を除いた要素 */
+function reachable<Tag extends 'button' | 'label' | 'select'>(root: ParentNode, tag: Tag): readonly HTMLElementTagNameMap[Tag][] {
+  return [...root.querySelectorAll(tag)].filter((element) => element.closest('[inert]') === null);
+}
 /** その名前のボタン（タブも）。案内が開いていれば、root で、案内の中を指す */
 export function button(name: string, root: ParentNode = document): HTMLButtonElement {
-  const found = [...root.querySelectorAll('button')].find((element) => nameOf(element) === name);
+  const found = reachable(root, 'button').find((element) => nameOf(element) === name);
   if (found === undefined) throw new Error(`ボタン「${name}」がありません`);
   return found;
 }
-export const buttonNames = (root: ParentNode = document): readonly string[] => [...root.querySelectorAll('button')].map(nameOf);
+export const buttonNames = (root: ParentNode = document): readonly string[] => reachable(root, 'button').map(nameOf);
 /** 押す。押せないボタンなら、間違いとして止める */
 export function press(name: string, root?: ParentNode): void {
   const target = button(name, root);
@@ -57,7 +61,7 @@ export function slide(id: string, value: number): void {
 }
 /** 題名の帯の欄で、モデルを選ぶ */
 export function choose(sample: SampleId): void {
-  const select = [...document.querySelectorAll('select')].find(({ options }) => [...options].some(({ value }) => value === SAMPLE_IDS[0]));
+  const select = reachable(document, 'select').find(({ options }) => [...options].some(({ value }) => value === SAMPLE_IDS[0]));
   fireEvent.change(select!, { target: { value: sample } });
 }
 /** アドレスの `#` の後ろを書き換える */
@@ -82,7 +86,7 @@ export async function shared(language: Language = 'ja'): Promise<string> {
 
 /** 名前で指す欄 */
 export function field(name: string, root: ParentNode = document): HTMLInputElement | HTMLTextAreaElement {
-  const label = [...root.querySelectorAll('label')].find(({ textContent }) => textContent === name);
+  const label = reachable(root, 'label').find(({ textContent }) => textContent === name);
   const found = label === undefined ? root.querySelector<HTMLTextAreaElement>(`textarea[aria-label="${name}"]`) : root.querySelector<HTMLInputElement>(`#${label.htmlFor}`);
   if (found === null) throw new Error(`欄「${name}」がありません`);
   return found;

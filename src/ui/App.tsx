@@ -1,10 +1,11 @@
-import { Fragment, useCallback, useRef, useState } from 'react';
+import { Fragment, type PointerEvent, type SyntheticEvent, useCallback, useRef, useState } from 'react';
 import { energyOf, inspect } from '../engine';
-import type { SampleId } from '../samples';
+import { type SampleId, sampleMovement } from '../samples';
 import type { ShareProblem } from '../share';
 import { type HelpTab, textsFor } from '../text';
 import { useLanguage } from './hooks/use-language';
 import { useTurn } from './hooks/use-orbit';
+import { useDemo } from './hooks/use-demo';
 import { useDraft } from './hooks/use-draft';
 import { PoseContext, usePlayer } from './hooks/use-player';
 import { addressOf, firstArrival, useAddressChange, usePacked } from './hooks/use-shared';
@@ -55,7 +56,7 @@ export function App({ given }: { readonly given?: Arrival }) {
   const [labValues, setLabValues] = useState<LabValues>(first.look.labValues);
   const [help, setHelp] = useState<HelpView>(CLOSED_HELP);
   const helpButton = useRef<HTMLButtonElement>(null);
-  const { player, act, watch, open, sync } = handle;
+  const { player, act, watch, open, sync, runner } = handle;
   const { movement } = player;
   const text = textsFor(language, movement.kind, isModel(machine.source));
   /** 機構を替える。前の機構の、選んだ部品と知らせは残さない */
@@ -96,7 +97,28 @@ export function App({ given }: { readonly given?: Arrival }) {
     },
     [enter, open, turn],
   );
-  const leaveAddress = useAddressChange(change);
+  const demo = useDemo({
+    picture: { runner, movement, faults: player.record.state.faults, view: enjoyView, turn, text },
+    machine: machineKey(machine),
+    onView: setEnjoyView,
+    onModel: (id) => {
+      setBarred(false);
+      enter(modelMachine(id));
+      open(sampleMovement(id), { live: true, timed: true });
+    },
+  });
+  const leaveAddress = useAddressChange(demo.stop, change);
+  const startDemo = (): void => {
+    leaveAddress();
+    demo.start(machine.source.kind === 'model' ? machine.source.id : null);
+  };
+  /** 操作したら、デモの切り替えを止める（DEM-08）。音・全画面・間隔・デモのボタンは、数えない */
+  const operated = ({ target }: SyntheticEvent): void => {
+    if (demo.on && target instanceof Element && target.closest('[data-demo-keep]') === null) demo.stop();
+  };
+  const pressed = (event: PointerEvent): void => {
+    if (event.isPrimary && event.button === 0) operated(event);
+  };
   /** 一覧で選んだ機構。同じ機構を選び直したときも、初めの状態から開く */
   const choose = (key: string): void => {
     if (player.behind) return; // 追い付いている間は、Pause だけを受け付ける（5.4）
@@ -178,9 +200,20 @@ export function App({ given }: { readonly given?: Arrival }) {
   if (mode === 'enjoy') {
     return (
       <PoseContext value={watch}>
-        <div className="flex h-dvh flex-col px-3 pt-3">
+        {/* 押し始めた時に止める。`window` で受けると、描き直しが欄の onChange より先に走り、選んだ値が戻る（AD-53） */}
+        <div className="flex h-dvh flex-col px-3 pt-3" onPointerDownCapture={pressed} onClickCapture={operated} onChangeCapture={operated}>
           {header}
-          <EnjoyScreen {...handle} view={enjoyView} onView={setEnjoyView} turn={turn} text={text} machine={machineKey(machine)} onLab={() => changeMode('lab')} />
+          <EnjoyScreen
+            {...handle}
+            view={enjoyView}
+            onView={setEnjoyView}
+            turn={turn}
+            text={text}
+            other={textsFor(language, movement.kind === 'quartz' ? 'mechanical' : 'quartz')}
+            demo={demo}
+            onDemo={startDemo}
+            onLab={() => changeMode('lab')}
+          />
         </div>
         {guide}
       </PoseContext>
